@@ -134,7 +134,7 @@ export async function sendAidInquiry(
 
   // בקשה חדשה שנשלחה לה הודעה עוברת ל"בבירור" (רק מסטטוס ממתין)
   if (source === 'financial_aid_requests') {
-    await db.from(source).update({ status: 'inquiry', updated_at: new Date().toISOString() }).eq('id', id).eq('status', 'pending')
+    await db.from(source).update({ status: 'inquiry', updated_at: new Date().toISOString() }).eq('id', id).in('status', ['pending', 'deep_review'])
   }
   return { ok: true }
 }

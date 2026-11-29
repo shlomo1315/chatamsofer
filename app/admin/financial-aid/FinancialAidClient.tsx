@@ -10,6 +10,7 @@ import {
   sourceLabel, findPrevious, prevText, aidPersonName,
   type AidRowForMail, type AidReason, type DisplayStatus,
 } from '@/lib/aidDepartmentV2'
+import { identityFlag, IDENTITY_FLAG_LABEL } from '@/lib/aidWidows'
 
 export type AidRow = AidRowForMail & {
   status: string
@@ -23,6 +24,14 @@ export type AidRow = AidRowForMail & {
   decision_note?: string | null
   applicant_phone?: string | null
   applicant_email?: string | null
+  claimed_descendant?: boolean | null
+  match_found?: boolean | null
+  match_method?: string | null
+  deceased_date?: string | null
+  submitter?: { name?: string; relation?: string; phone?: string; email?: string } | null
+  submitter_id_number?: string | null
+  missing_docs?: string[] | null
+  duplicate_of?: string[] | null
   beneficiary?: (NonNullable<AidRowForMail['beneficiary']> & { phone?: string | null; email?: string | null; marital_status?: string | null }) | null
   documents?: { label?: string | null; kind?: string | null; file_url?: string | null; file_name?: string | null }[]
 }
@@ -287,12 +296,20 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
     ? NEED[r.aid_type as AidReason].filter(l => !isOptionalDoc(l) && !have.has(l))
     : []
   const fromLink = !r.beneficiary_id
+  // סימונים פנימיים לצוות בלבד (המגיש לא רואה אותם)
+  const idFlag = identityFlag(r)
+  const flags: string[] = [
+    ...(idFlag ? [IDENTITY_FLAG_LABEL[idFlag]] : []),
+    ...(r.missing_docs?.length ? [`חסרים מסמכים: ${r.missing_docs.join(', ')}`] : []),
+    ...(r.duplicate_of?.length ? [`ת.ז. זו מופיעה גם ב-${r.duplicate_of.length} בקשות נוספות`] : []),
+  ]
 
   const personal: [string, string | null | undefined, string?][] = [
     ['תעודת זהות', b?.id_number || r.applicant_id_number, 'num'],
     ['תאריך לידה', fmtDate(b?.birth_date || r.applicant_birth_date || String(det.birth_date ?? '')), 'num'],
     ['טלפון', b?.phone || r.applicant_phone, 'ltr'],
     ['מייל', b?.email || r.applicant_email, 'ltr'],
+    ...(r.deceased_date ? [['תאריך פטירה', fmtDate(r.deceased_date), 'num'] as [string, string, string]] : []),
     ['מצב משפחתי', b?.marital_status || String(det.marital_status ?? '')],
     ['כתובת', [b?.address ?? r.applicant_address, b?.city ?? r.applicant_city].filter(Boolean).join(', ')],
   ]
@@ -345,7 +362,7 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
         </div>
       </div>
     )
-  } else if (st === 'pending' || st === 'inquiry') {
+  } else if (st === 'pending' || st === 'deep' || st === 'inquiry') {
     action = (
       <div className="act">
         <h4>מה עושים עם הבקשה?</h4>
@@ -412,6 +429,20 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
           {action}
           {err && <p className="note" role="alert" style={{ color: 'var(--no)', marginTop: -8 }}>{err}</p>}
 
+          {flags.length > 0 && (
+            <div className="blk"><h5>לתשומת לב הצוות</h5><div className="kv">
+              {flags.map(t => <div key={t}><b>{t}</b></div>)}
+              <div className="lk"><AidIcon name="lock" size={12} /> פנימי · המגיש לא רואה את זה</div>
+            </div></div>
+          )}
+          {r.submitter?.name && (
+            <div className="blk"><h5>הוגש על ידי אחר</h5><div className="kv">
+              <div><span>שם</span><b>{r.submitter.name}</b></div>
+              <div><span>קרבה</span><b>{r.submitter.relation || '—'}</b></div>
+              <div><span>טלפון</span><b className="ltr" dir="ltr">{r.submitter.phone || '—'}</b></div>
+              <div><span>ת.ז. המגיש</span><b className="num">{r.submitter_id_number || '—'}</b></div>
+            </div></div>
+          )}
           <div className="blk"><h5>פרטים אישיים</h5><div className="kv">
             {personal.map(([l, v, c]) => <div key={l}><span>{l}</span><b className={c} dir={c === 'ltr' ? 'ltr' : undefined}>{v || '—'}</b></div>)}
           </div></div>

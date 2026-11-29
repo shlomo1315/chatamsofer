@@ -16,7 +16,7 @@ function getAdminClient() {
   return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } })
 }
 
-const STATUSES = ['approved', 'rejected', 'pending', 'inquiry'] as const
+const STATUSES = ['approved', 'rejected', 'pending', 'deep_review', 'inquiry'] as const
 
 // המזכירות שומרת סטטוס (או רק הערה פנימית). בסטטוס סופי נשלח מייל למגיש.
 export async function POST(request: NextRequest) {

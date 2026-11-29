@@ -2,7 +2,10 @@ import { guardPage } from '@/lib/pageGuard'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
 import { Beneficiary, WidowRequest, WidowSupportPayment } from '@/types'
+import Link from 'next/link'
+import CopyWidowsLink from './CopyWidowsLink'
 import PageHeader from '@/components/ui/PageHeader'
+import { WIDOW_AID_TYPES, aidStatusToWidow } from '@/lib/widowAidRows'
 import WidowsDashboard from './WidowsDashboard'
 import ExportExcelButton from '@/components/admin/ExportExcelButton'
 import { APPROVAL_LABEL_SELECT } from '@/lib/approvalLabel'
@@ -35,9 +38,12 @@ async function getData(): Promise<{ widows: Beneficiary[]; requests: WidowReques
     // ליד שם המשפחה) והמונה העליון. אין תצוגת שורת בקשה, ולכן description,
     // notes, amount, request_type והנתמך המקושר נשלפו לחינם. פרטי הבקשה
     // נשלפים ממילא בדף התיק הבודד (/admin/widows/[id]).
+    // הבקשות נמצאות בתור הסיוע (אלמנות ויתומים), ממתינה = חדשה או בבדיקה מעמיקה
     supabase
-      .from('widow_requests')
+      .from('financial_aid_requests')
       .select('beneficiary_id, status')
+      .in('aid_type', WIDOW_AID_TYPES)
+      .not('beneficiary_id', 'is', null)
       .order('created_at', { ascending: false }),
     // ⚠️ אותו סיפור בתמיכות: totalsByFamily ו"סך תמיכות כללי" סוכמים amount
     // לפי beneficiary_id בלבד. note/type/paid_at/id אינם מוצגים בלוח.
@@ -55,7 +61,7 @@ async function getData(): Promise<{ widows: Beneficiary[]; requests: WidowReques
     error = `שגיאה בטעינת תיקי המשפחות: ${widowsRes.error}`
   }
   if (requestsRes.error && requestsRes.error.code !== '42P01') {
-    console.error('[widows] widow_requests query failed:', JSON.stringify(requestsRes.error))
+    console.error('[widows] financial_aid_requests query failed:', JSON.stringify(requestsRes.error))
     error ??= `שגיאה בטעינת הבקשות: ${requestsRes.error.message}`
   }
   if (paymentsRes.error && paymentsRes.error.code !== '42P01') {
@@ -65,7 +71,8 @@ async function getData(): Promise<{ widows: Beneficiary[]; requests: WidowReques
   // ⚡ ה-selects מצומצמים בכוונה (ראו למעלה) ולכן ה-casts דרך unknown
   return {
     widows: (widowsRes.rows ?? []) as unknown as Beneficiary[],
-    requests: (requestsRes.data ?? []) as unknown as WidowRequest[],
+    requests: ((requestsRes.data ?? []) as unknown as { beneficiary_id: string; status: string }[])
+      .map(r => ({ beneficiary_id: r.beneficiary_id, status: aidStatusToWidow(r.status) })) as unknown as WidowRequest[],
     payments: (paymentsRes.data ?? []) as unknown as WidowSupportPayment[],
     error,
   }
@@ -78,6 +85,8 @@ export default async function WidowsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="אגף אלמנות ויתומים" subtitle={`${widows.length} תיקי משפחות`}>
+        <CopyWidowsLink />
+        <Link href="/admin/financial-aid" className="text-sm font-medium text-navy-dark underline">לתור הסיוע</Link>
         <ExportExcelButton type="widows" />
       </PageHeader>
       {error && (

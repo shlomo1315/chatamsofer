@@ -201,14 +201,16 @@ export default function FamilyFile({ widow, requests, payments }: { widow: Benef
               <div key={r.id} className="py-3 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs bg-sand text-navy-dark rounded-full px-2 py-0.5">{WIDOW_REQUEST_TYPE_LABELS[r.request_type]}</span>
+                    <span className="text-xs bg-sand text-navy-dark rounded-full px-2 py-0.5">{r.aidType ? (r.aidType === 'orphans' ? 'סיוע ליתומים' : 'סיוע לאלמנה') : WIDOW_REQUEST_TYPE_LABELS[r.request_type]}</span>
                     <span className={`text-xs font-medium rounded-full px-2 py-0.5 ${WIDOW_REQUEST_STATUS_COLORS[r.status]}`}>{WIDOW_REQUEST_STATUS_LABELS[r.status]}</span>
                     {r.amount ? <span className="text-xs font-bold text-slate-700 ltr-num">{fmtCur(Number(r.amount))}</span> : null}
                     <span className="text-xs text-slate-400 ltr-num">{fmtDate(r.created_at)}</span>
                   </div>
                   {r.description && <p className="text-sm text-slate-600 mt-1">{r.description}</p>}
                 </div>
-                {canEdit && r.status === 'pending' && (
+                {r.aidHref ? (
+                  <a href={r.aidHref} className="text-xs font-medium text-navy-dark underline flex-shrink-0">פתח בתור הסיוע</a>
+                ) : canEdit && r.status === 'pending' && (
                   <div className="flex gap-1.5 flex-shrink-0">
                     <button onClick={() => setReqStatus(r.id, 'approved')} disabled={busy === r.id} className="p-1.5 rounded-lg bg-green-50 text-green-600 hover:bg-green-100" title="אשר"><Check size={14} /></button>
                     <button onClick={() => setReqStatus(r.id, 'rejected')} disabled={busy === r.id} className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100" title="דחה"><X size={14} /></button>
