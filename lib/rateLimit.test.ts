@@ -79,6 +79,11 @@ describe('clientIpOrNull — IP חסר', () => {
     expect(clientIpOrNull(req({ 'x-forwarded-for': 'fake-1, fake-2, 203.0.113.7' }))).toBe('203.0.113.7')
   })
 
+  it('מאחורי CloudFront (בלי proxy באמצע): כתובת הגולש שהוא הוסיף גוברת על זיוף, כולל IPv6', () => {
+    expect(clientIpOrNull(req({ 'x-forwarded-for': '1.1.1.1, 198.51.100.4' }))).toBe('198.51.100.4')
+    expect(clientIpOrNull(req({ 'x-forwarded-for': '1.1.1.1, 2001:db8::7' }))).toBe('2001:db8::7')
+  })
+
   it('כתובת יחידה — מוחזרת כמות שהיא', () => {
     expect(clientIpOrNull(req({ 'x-forwarded-for': '203.0.113.9' }))).toBe('203.0.113.9')
   })
