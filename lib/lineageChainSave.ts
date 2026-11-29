@@ -45,8 +45,21 @@ export type SaveResult =
   | { ok: true; applied: false; reason: string; status?: string }
   | { ok: false; error: string }
 
-/** קידומת הסיבה בתיק שעבר לאישור ראשוני עם תיקון מהקישור שמחכה בתור. */
+/**
+ * קידומת הסיבה שנכתבה בין הפריסה של #837 לתיקון הזה (29.11): תיק שעבר לאישור
+ * ראשוני עם תיקון מהקישור שלא תואם. נשמרת כדי לזהות את התיקים האלה.
+ */
 export const FIX_PENDING_PREFIX = 'תיקון סדר הדורות מהקישור ממתין לאישור בתור הבקשות'
+/** קידומת הסיבה בתיק שנשאר בבדיקה מעמיקה אחרי תיקון מהקישור שלא תואם. */
+export const FIX_MISMATCH_PREFIX = 'תיקון מהקישור לא תואם לקובץ המאושר'
+
+/** "דור 3 (רבי פלוני) אינו ..." — הדור שנכשל והשם שהמשפחה שלחה בו. */
+export function mismatchReason(chain: ChainStep[], generation: number): string {
+  const name = chain.find(c => c.generation === generation)?.name?.trim()
+  const last = chain[chain.length - 1]?.generation ?? 1
+  if (generation === last && last <= EARLY_DEPTH) return `המשפחה עצמה רשומה בדור ${generation}, בתוך חמשת הדורות הראשונים`
+  return `דור ${generation}${name ? ` ("${name}")` : ''} אינו תואם את סדר הדורות המאושר`
+}
 
 interface BenRow {
   id: string
@@ -218,30 +231,26 @@ export async function saveChainFromLink(
       reviewer_name: inv.recipient_name, status: 'pending',
     })
     if (error) return { ok: false, error: 'שמירת הבקשה נכשלה. אנא נסו שוב.' }
-    // 🔴 (29.11) משפחה בבדיקה מעמיקה שתיקנה — עוברת לאישור ראשוני גם כשהתיקון
-    // לא הוחל, ולא נשארת תקועה. העץ המשותף לא משתנה: את השרשרת מאשרת המזכירות
-    // מהתור, והסיבה נשמרת בתיק כדי שבאישור הראשוני יראו שיש תיקון שמחכה.
-    let status: string | undefined
+    // 🔴 (29.11, החלטת שלמה) רק תיקון שבו 5 הדורות הראשונים נבחרו מהקובץ המאושר
+    // מעביר לאישור ראשוני. תיקון שלא תואם משאיר את התיק בבדיקה מעמיקה, והסיבה
+    // מתעדכנת לדור שנכשל ולשם שהוקלד — כדי שאפשר יהיה לענות למשפחה מה לתקן
+    // (מסך "בדוק מצב תיקון", lib/lineageFixRecheck). הסטטוס עצמו לא משתנה.
     if (ben.eligibility_status === 'deep_review') {
-      status = 'pending'
-      await admin.from('beneficiaries').update({
-        eligibility_status: status,
-        deep_review_reason: `${FIX_PENDING_PREFIX}: ${reason}`,
-      }).eq('id', ben.id)
+      await admin.from('beneficiaries').update({ deep_review_reason: `${FIX_MISMATCH_PREFIX}: ${reason}` }).eq('id', ben.id)
     }
     await deps.logActivity(admin, {
       action: 'lineage_review_queued', entityType: 'beneficiary', entityId: ben.id,
       details: {
         token: inv.token, source: 'lineage_link_editor', reason, proposed_chain: chain,
         before: { chain: ben.lineage_chain ?? null, node_id: ben.lineage_node_id, eligibility_status: ben.eligibility_status },
-        after: { eligibility_status: status ?? ben.eligibility_status },
+        after: { eligibility_status: ben.eligibility_status },
       },
     }).catch(() => {})
-    return { ok: true, applied: false, reason, ...(status ? { status } : {}) }
+    return { ok: true, applied: false, reason }
   }
 
   const early = earlyOk(chain, approved)
-  if (!early.ok) return queue(`דור ${early.generation} אינו תואם את סדר הדורות המאושר`)
+  if (!early.ok) return queue(mismatchReason(chain, early.generation))
 
   let out
   try {
