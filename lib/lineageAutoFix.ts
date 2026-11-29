@@ -20,6 +20,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { chainHasGap, statusAfterFix, type ChainNode } from './lineageChainHealth'
 import { fetchAllRows } from './fetchAllRows'
+import { syncPathRelations } from './lineageChainSave'
+import type { ChainStep } from './lineageChainEdit'
+import { invalidateLineageCache } from './lineageSync'
 import { generationsStatus, registrantGeneration, tooFewGenerations } from './minGenerations'
 
 export interface FixChainRow {
@@ -39,6 +42,8 @@ export interface AutoFixResult {
   tooFew: boolean
   /** הדור של הנרשם לפי השרשרת המתוקנת. */
   generation: number | null
+  /** כמה דורות עם תואר בן/חתן סותר בצומת משותף לא עודכנו (נשארו להכרעת המשרד). */
+  relationConflicts: number
 }
 
 /**
@@ -60,10 +65,30 @@ export async function autoApplyLineageFix(
   // ⚠️ נקרא מהעץ *אחרי* ההחלה: applyChain יוצרת צמתים חדשים, והבדיקה
   // חייבת לרוץ על המצב שנוצר ולא על זה שקדם לו.
   let needsReview = false
+  let relationConflicts = 0
   if (nodeId) {
-    const { rows } = await fetchAllRows<ChainNode>((from, to) =>
-      admin.from('lineage_nodes').select('id, parent_id, generation').range(from, to))
-    needsReview = chainHasGap(nodeId, new Map(rows.map(n => [n.id, n])))
+    const { rows } = await fetchAllRows<ChainNode & { name: string; relation?: string | null }>((from, to) =>
+      admin.from('lineage_nodes').select('id, parent_id, generation, name, relation').range(from, to))
+    const byId = new Map(rows.map(n => [n.id, n]))
+    needsReview = chainHasGap(nodeId, byId)
+
+    // 🔴 בן/חתן: applyChain מתאימה צומת קיים לפי שם בלבד, ולכן תיקון שמשנה רק
+    // את התואר (בן↔חתן) לא נכתב לעץ, והשרשרת חזרה עם התואר הישן — המשפחה
+    // "תיקנה" ואיש לא ראה שינוי. צומת משותף עם תואר סותר לא נדרס (נשאר
+    // בהצעה שנשמרה לטיפול המשרד); הצומת של המשפחה עצמה והחסרים כן מתעדכנים.
+    const path: { id: string; name: string; relation?: string | null }[] = []
+    for (let cur = byId.get(nodeId), i = 0; cur && i < 40; i++) {
+      path.unshift(cur)
+      cur = cur.parent_id ? byId.get(cur.parent_id) : undefined
+    }
+    const rel = await syncPathRelations(admin, path, chain as ChainStep[], 'fill')
+    relationConflicts = rel.conflicts.length
+    if (rel.updated) {
+      await admin.from('beneficiaries').update({
+        lineage_chain: path.map(n => ({ generation: byId.get(n.id)!.generation, name: n.name, relation: n.relation ?? null })),
+      }).eq('id', beneficiaryId)
+      invalidateLineageCache()
+    }
   }
   // 🔴 גם דורות 2–5 מול הקובץ המאושר (24.11) — לא רק דילוג. כשל בבדיקה,
   // או שרשרת שלא חוברה לצומת, = בדיקה מעמיקה. ראו lib/earlyLineageGate.
@@ -96,5 +121,5 @@ export async function autoApplyLineageFix(
   }
 
   console.log(`[lineage-autofix] ben=${beneficiaryId} node=${nodeId} gap=${needsReview}`)
-  return { applied: true, needsReview, nodeId, tooFew, generation }
+  return { applied: true, needsReview, nodeId, tooFew, generation, relationConflicts }
 }

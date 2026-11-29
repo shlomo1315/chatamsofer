@@ -86,6 +86,36 @@ function pathOf(nodes: { id: string; parent_id: string | null }[], id: string | 
   return out
 }
 
+/**
+ * כותבת לצמתי המסלול את סימון בן/חתן שהמשפחה מסרה (path[i] מול chain[i]).
+ * ⚠️ משותפת לכל מסלולי השמירה, כולל תיקון מהאזור האישי: applyChain מתאימה
+ * צומת קיים לפי שם בלבד, ובלי זה תיקון של בן↔חתן בלבד נראה למשפחה כנקלט
+ * והעץ נשאר כמות שהיה.
+ */
+export async function syncPathRelations(
+  admin: SupabaseClient,
+  path: { id: string; name: string; relation?: string | null }[],
+  chain: ChainStep[],
+  mode: 'all' | 'fill' | 'none',
+) {
+  const conflicts: { generation: number; name: string; relation: string; current: string }[] = []
+  let updated = false
+  if (mode === 'none') return { conflicts, updated }
+  for (let i = 1; i < path.length && i < chain.length; i++) {
+    const want = chain[i].relation
+    if (!want || path[i].relation === want) continue
+    const own = i === path.length - 1 && i === chain.length - 1
+    if (mode === 'fill' && path[i].relation && !own) {
+      conflicts.push({ generation: chain[i].generation, name: path[i].name, relation: want, current: path[i].relation! })
+      continue
+    }
+    await admin.from('lineage_nodes').update({ relation: want }).eq('id', path[i].id)
+    path[i].relation = want
+    updated = true
+  }
+  return { conflicts, updated }
+}
+
 /** מחילה ומחזירה את השרשרת השמורה החדשה (כפי שהעץ בנה אותה). */
 async function applyAndRefresh(
   admin: SupabaseClient, deps: SaveDeps, ben: BenRow, chain: ChainStep[], extra: Record<string, unknown>,
@@ -102,20 +132,7 @@ async function applyAndRefresh(
   //          סימון שסותר סימון קיים בצומת משותף לא נדרס; הוא חוזר ב-conflicts
   //          ונכנס לתור המזכירות. (הבאג של גולדשטיין 25.11: קודם הסימון נזרק
   //          בשקט, המשפחה קיבלה "התקבל" ובכניסה חוזרת הסימון היה חסר.)
-  const conflicts: { generation: number; name: string; relation: string; current: string }[] = []
-  if (opts.relations !== 'none') {
-    for (let i = 1; i < path.length && i < chain.length; i++) {
-      const want = chain[i].relation
-      if (!want || path[i].relation === want) continue
-      const own = i === path.length - 1 && i === chain.length - 1
-      if (opts.relations === 'fill' && path[i].relation && !own) {
-        conflicts.push({ generation: chain[i].generation, name: path[i].name, relation: want, current: path[i].relation! })
-        continue
-      }
-      await admin.from('lineage_nodes').update({ relation: want }).eq('id', path[i].id)
-      path[i].relation = want
-    }
-  }
+  const { conflicts } = await syncPathRelations(admin, path, chain, opts.relations)
 
   // 🔴 תיקון שם בדור קיים (הבאג של 25.11): applyChain מתאימה גם לפי שם הבעל
   // בלבד, ולכן "רבי עזרא ומרת gyhk rcev זלצמן" ← "רבי עזרא ומרת רחל זלצמן"
