@@ -1,0 +1,244 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: חתם סופר - שרת אחד (EC2) עם האתר ו-Supabase, מאחורי CloudFront. נבנה במקביל לתשתית הקיימת, בלי לגעת ב-ALB וב-Fargate.
+
+# 🔴 מחסנית נפרדת מ-aws/infrastructure.yml. לא משנה את המחסנית הקיימת (ALB, Fargate, WAF, DNS).
+# הדבר היחיד שנוגע במשאבים קיימים: שני כללי כניסה (SecurityGroupIngress) שמאפשרים לשרת החדש לגשת למסד ולשרת נדרים.
+#
+# סדר פעולות (אחרי אישור של שלמה):
+#   1. bash aws/single-server-taskdefs.sh   -> מדפיס שני ARN של הגדרות משימה (תזמונים כבויים)
+#   2. aws cloudformation create-change-set / deploy עם הפרמטרים (WebTaskDefArn, SupaTaskDefArn, ...) ובדיקת ה-change set
+#   3. בדיקה דרך DistributionDomain (בלי DNS ובלי שינוי באתר החי)
+#   4. ליל ההחלפה (שלב נפרד, באישור נפרד): ראו aws/MIGRATE-SINGLE-SERVER.md
+#
+# ⚠️ משימה אחת בלבד מריצה את התזמונים של instrumentation.ts (גיבוי, פריקה, סנכרונים). הגדרת המשימה
+# שנרשמת בסקריפט מכבה אותם עד ההחלפה.
+# ⚠️ בשרת אחד אין פריסה חופפת: ב-host mode הפורט תפוס, ולכן הפריסה עוצרת את הישנה ואז מרימה את החדשה (כחצי דקה).
+
+Parameters:
+  ProjectName: {Type: String, Default: chasamsofer, Description: "תגית Project לכל המשאבים"}
+  ClusterName: {Type: String, Default: chasamsofer, Description: "אשכול ה-ECS הקיים"}
+  VpcId: {Type: AWS::EC2::VPC::Id, Description: "ה-VPC הקיים (vpc-08c815b0a9bc71bba)"}
+  SubnetIds: {Type: "List<AWS::EC2::Subnet::Id>", Description: "תתי-רשת ציבוריות (subnet-0930b75bcdcfeae16, subnet-0b1e3e3f739cacf70)"}
+  DbSgId: {Type: AWS::EC2::SecurityGroup::Id, Description: "קבוצת האבטחה של המסד (DbSg). נוסף לה כלל כניסה 5432 מהשרת החדש"}
+  NedarimProxySgId: {Type: AWS::EC2::SecurityGroup::Id, Description: "קבוצת האבטחה של שרת נדרים (NedarimProxySg). נוסף לה כלל כניסה 3128 מהשרת החדש"}
+  WebTaskDefArn: {Type: String, AllowedPattern: "^arn:aws:ecs:.+:task-definition/chasamsofer-ec2:[0-9]+$", Description: "פלט שורה 1 של aws/single-server-taskdefs.sh"}
+  SupaTaskDefArn: {Type: String, AllowedPattern: "^arn:aws:ecs:.+:task-definition/chasamsofer-supabase-ec2:[0-9]+$", Description: "פלט שורה 2 של aws/single-server-taskdefs.sh"}
+  InstanceType: {Type: String, Default: t3a.medium, AllowedValues: [t3a.small, t3a.medium, t3a.large], Description: "t3a.medium = 2 ליבות ו-4GB (המלצה). אל תבחרו t4g: תמונת האתר נבנית ל-x86"}
+  RootVolumeGb: {Type: Number, Default: 30, MinValue: 20, Description: "דיסק השרת ב-GB (gp3)"}
+  EcsAmiSsmParam: {Type: "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>", Default: /aws/service/ecs/optimized-ami/amazon-linux-2023/recommended/image_id, Description: "תמונת ECS ל-x86 (מתעדכנת אוטומטית; השרת הקיים לא יוחלף בעדכון של הפרמטר אלא ביצירת שרת חדש)"}
+  DesiredServices: {Type: Number, Default: 1, AllowedValues: [0, 1], Description: "1 = השירותים רצים. 0 = עצירה"}
+  OriginVerifySecret: {Type: String, NoEcho: true, MinLength: 24, Description: "ערך כותרת X-Origin-Verify ש-CloudFront מוסיף. מונע גישה למקור דרך הפצה של חשבון אחר (נבדק ב-PR נפרד)"}
+  CloudFrontCertificateArn: {Type: String, Default: '', AllowedPattern: "^(arn:aws:acm:us-east-1:[0-9]+:certificate/[a-f0-9-]+)?$", Description: "תעודת ACM ב-us-east-1 לדומיין. ריק = כתובת הבדיקה של CloudFront בלבד (בלי כינוי)"}
+  DomainAliases: {Type: CommaDelimitedList, Default: "", Description: "כינויים להפצה (למשל chasamsofer.co.il). ריק עד ליל ההחלפה"}
+  WebAclArn: {Type: String, Default: '', Description: "ARN של WebACL גלובלי (us-east-1) לפי פסק ברוך. ריק = בלי WAF, ולא עוברים להחלפה לפני שהוא מוגדר"}
+
+Conditions:
+  HasAliases: !And
+    - !Not [!Equals [!Join ['', !Ref DomainAliases], '']]
+    - !Not [!Equals [!Ref CloudFrontCertificateArn, '']]
+  HasCert: !Not [!Equals [!Ref CloudFrontCertificateArn, '']]
+  HasWaf: !Not [!Equals [!Ref WebAclArn, '']]
+
+Mappings:
+  # מדיניות מנוהלות של CloudFront
+  Cf:
+    Policy:
+      CachingDisabled: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+      CachingOptimized: 658327ea-f89d-4fab-a63d-7e88639e58f6
+      AllViewer: 216adef6-5c7f-47e4-b989-5492eafa07d3
+
+Resources:
+  # --- רשת: כניסה רק מ-CloudFront (רשימת הקידומות המנוהלת של AWS) ---
+  ServerSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Single server - ingress from CloudFront origin-facing IPs only
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 3000, ToPort: 3000, SourcePrefixListId: pl-a3a144ca, Description: "CloudFront to web"}
+        - {IpProtocol: tcp, FromPort: 8000, ToPort: 8000, SourcePrefixListId: pl-a3a144ca, Description: "CloudFront to supabase gateway"}
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-single-server"}, {Key: Project, Value: !Ref ProjectName}, {Key: Owner, Value: shlomo}]
+
+  ServerToDb:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties: {GroupId: !Ref DbSgId, IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref ServerSg, Description: "single server to Postgres"}
+
+  ServerToNedarimProxy:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties: {GroupId: !Ref NedarimProxySgId, IpProtocol: tcp, FromPort: 3128, ToPort: 3128, SourceSecurityGroupId: !Ref ServerSg, Description: "single server to Nedarim proxy"}
+
+  # --- כתובת קבועה: CloudFront פונה אליה, והשרת מקשר אותה לעצמו בעלייה ---
+  ServerEip:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags: [{Key: Name, Value: !Sub "${ProjectName}-single-server"}, {Key: Project, Value: !Ref ProjectName}, {Key: Owner, Value: shlomo}]
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: associate-own-eip
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement: [{Effect: Allow, Action: ['ec2:AssociateAddress'], Resource: '*'}]
+      Tags: [{Key: Project, Value: !Ref ProjectName}, {Key: Owner, Value: shlomo}]
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref InstanceRole]}
+
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Sub "${ProjectName}-single-server"
+      LaunchTemplateData:
+        ImageId: !Ref EcsAmiSsmParam
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile: {Arn: !GetAtt InstanceProfile.Arn}
+        MetadataOptions: {HttpTokens: required, HttpPutResponseHopLimit: 2}
+        NetworkInterfaces:
+          - {DeviceIndex: 0, AssociatePublicIpAddress: true, Groups: [!Ref ServerSg]}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeSize: !Ref RootVolumeGb, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+        TagSpecifications:
+          - ResourceType: instance
+            Tags: [{Key: Name, Value: !Sub "${ProjectName}-single-server"}, {Key: Project, Value: !Ref ProjectName}, {Key: Owner, Value: shlomo}]
+          - ResourceType: volume
+            Tags: [{Key: Project, Value: !Ref ProjectName}, {Key: Owner, Value: shlomo}]
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -e
+            echo "ECS_CLUSTER=${ClusterName}" >> /etc/ecs/ecs.config
+            # זיכרון נוסף לשיאי עומס (4GB RAM): קובץ swap של 2GB
+            fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+            echo '/swapfile none swap sw 0 0' >> /etc/fstab
+            # קישור הכתובת הקבועה לשרת הזה (גם בשרת חלופי שעולה אחרי תקלה)
+            TOKEN=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+            IID=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+            aws ec2 associate-address --region ${AWS::Region} --allocation-id ${ServerEip.AllocationId} --instance-id "$IID" --allow-reassociation
+
+  # שרת אחד: כשהוא נופל, ה-ASG מרים חלופי (כ-3 עד 5 דקות)
+  Asg:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: !Sub "${ProjectName}-single-server"
+      MinSize: '1'
+      MaxSize: '1'
+      DesiredCapacity: '1'
+      VPCZoneIdentifier: !Ref SubnetIds
+      HealthCheckType: EC2
+      HealthCheckGracePeriod: 300
+      LaunchTemplate: {LaunchTemplateId: !Ref LaunchTemplate, Version: !GetAtt LaunchTemplate.LatestVersionNumber}
+      Tags:
+        - {Key: Project, Value: !Ref ProjectName, PropagateAtLaunch: true}
+        - {Key: Owner, Value: shlomo, PropagateAtLaunch: true}
+
+  # --- שירותי ECS על השרת. שמות נפרדים מהשירותים החיים (chasamsofer, chasamsofer-supabase) ---
+  WebService:
+    Type: AWS::ECS::Service
+    DependsOn: [Asg]
+    Properties:
+      ServiceName: !Sub "${ProjectName}-ec2"
+      Cluster: !Ref ClusterName
+      LaunchType: EC2
+      TaskDefinition: !Ref WebTaskDefArn
+      DesiredCount: !Ref DesiredServices
+      EnableECSManagedTags: true
+      PropagateTags: SERVICE
+      # פורט 3000 ב-host mode: אי אפשר שתי גרסאות יחד, לכן עוצרים ואז מרימים
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 0
+        MaximumPercent: 100
+        DeploymentCircuitBreaker: {Enable: true, Rollback: true}
+
+  SupaService:
+    Type: AWS::ECS::Service
+    DependsOn: [Asg]
+    Properties:
+      ServiceName: !Sub "${ProjectName}-supabase-ec2"
+      Cluster: !Ref ClusterName
+      LaunchType: EC2
+      TaskDefinition: !Ref SupaTaskDefArn
+      DesiredCount: !Ref DesiredServices
+      EnableECSManagedTags: true
+      PropagateTags: SERVICE
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 0
+        MaximumPercent: 100
+        DeploymentCircuitBreaker: {Enable: true, Rollback: true}
+
+  # --- CloudFront ---
+  # שמירת עותקים רק של /_next/static/*. כל השאר ללא מטמון, כדי שגולש לא יראה עמוד של גולש אחר.
+  # CloudFront מוסיף את כתובת הגולש בסוף x-forwarded-for, ולכן lib/rateLimit.ts (הערך האחרון) נשאר נכון.
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      Tags: [{Key: Project, Value: !Ref ProjectName}, {Key: Owner, Value: shlomo}]
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub "${ProjectName} single server"
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        Aliases: !If [HasAliases, !Ref DomainAliases, !Ref 'AWS::NoValue']
+        ViewerCertificate: !If
+          - HasCert
+          - {AcmCertificateArn: !Ref CloudFrontCertificateArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021}
+          - {CloudFrontDefaultCertificate: true}
+        WebACLId: !If [HasWaf, !Ref WebAclArn, !Ref 'AWS::NoValue']
+        Origins:
+          - Id: web
+            DomainName: !Join ['', ['ec2-', !Join ['-', !Split ['.', !Ref ServerEip]], '.', !Ref 'AWS::Region', '.compute.amazonaws.com']]
+            CustomOriginConfig: {HTTPPort: 3000, OriginProtocolPolicy: http-only, OriginReadTimeout: 120, OriginKeepaliveTimeout: 60}
+            OriginCustomHeaders: [{HeaderName: X-Origin-Verify, HeaderValue: !Ref OriginVerifySecret}]
+          - Id: supabase
+            DomainName: !Join ['', ['ec2-', !Join ['-', !Split ['.', !Ref ServerEip]], '.', !Ref 'AWS::Region', '.compute.amazonaws.com']]
+            CustomOriginConfig: {HTTPPort: 8000, OriginProtocolPolicy: http-only, OriginReadTimeout: 120, OriginKeepaliveTimeout: 60}
+            OriginCustomHeaders: [{HeaderName: X-Origin-Verify, HeaderValue: !Ref OriginVerifySecret}]
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          CachePolicyId: !FindInMap [Cf, Policy, CachingDisabled]
+          OriginRequestPolicyId: !FindInMap [Cf, Policy, AllViewer]
+          Compress: true
+        CacheBehaviors:
+          - PathPattern: /_next/static/*
+            TargetOriginId: web
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS]
+            CachePolicyId: !FindInMap [Cf, Policy, CachingOptimized]
+            OriginRequestPolicyId: !FindInMap [Cf, Policy, AllViewer]
+            Compress: true
+          - PathPattern: /rest/v1/*
+            TargetOriginId: supabase
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+            CachePolicyId: !FindInMap [Cf, Policy, CachingDisabled]
+            OriginRequestPolicyId: !FindInMap [Cf, Policy, AllViewer]
+          - PathPattern: /auth/v1/*
+            TargetOriginId: supabase
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+            CachePolicyId: !FindInMap [Cf, Policy, CachingDisabled]
+            OriginRequestPolicyId: !FindInMap [Cf, Policy, AllViewer]
+          - PathPattern: /storage/v1/*
+            TargetOriginId: supabase
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+            CachePolicyId: !FindInMap [Cf, Policy, CachingDisabled]
+            OriginRequestPolicyId: !FindInMap [Cf, Policy, AllViewer]
+
+Outputs:
+  DistributionDomain: {Value: !GetAtt Distribution.DomainName, Description: "כתובת הבדיקה (לפני שינוי DNS)"}
+  DistributionId: {Value: !Ref Distribution}
+  ServerIp: {Value: !Ref ServerEip}
