@@ -70,6 +70,7 @@ export default function SettingsTab({ settings: s, onChange, canAdd, permissions
             <div className="tool" style={{ opacity: .6 }}><b>ייבוא</b><span>טעינת דורות מקובץ: זמין כרגע דרך ה-API בלבד, בלי מסך</span></div>
             {canAdd && <button className="tool" onClick={onAddGeneration}><b>הוסף דור חדש</b><span>הוספה ידנית תחת הורה קיים</span></button>}
             <Link className="tool" href="/admin/lineage/approved"><b>מאושרים</b><span>כל הייחוסים שאושרו, עם מי אישר ומתי</span></Link>
+            <Link className="tool" href="/admin/lineage/system-status"><b>מצב סדר הדורות</b><span>איך המערכת עובדת, מה לא תקין, ורשימת התיקים שלא עוברים את חמשת הדורות</span></Link>
             <Link className="tool" href="/admin/lineage/auto-approved"><b>אושרו אוטומטית</b><span>משפחות שאושרו ללא החלטה מתועדת</span></Link>
             <button className="tool" onClick={onPrint}><b>ייצוא והדפסה</b><span>PDF של העץ, של גזע או של ענף</span></button>
             <button className="tool" onClick={onLegacy}><b>תצוגה קלאסית</b><span>המסך הישן במלואו, כולל מצב מיזוג ידני וטבלה</span></button>
