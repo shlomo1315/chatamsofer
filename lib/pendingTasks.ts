@@ -7,11 +7,6 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 // לפי ניכוי-ספירה שגרם לפערים כשהיו שורות dismissed יתומות.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const WIDOW_TYPE_LABELS: Record<string, string> = {
-  financial: 'קרן סיוע כספי',
-  food:      'סיוע במזון',
-  general:   'בקשת עזרה כללית',
-}
 
 export interface PendingTask {
   id: string
