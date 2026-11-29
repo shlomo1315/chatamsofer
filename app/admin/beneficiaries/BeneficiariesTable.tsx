@@ -15,6 +15,7 @@ import BeneficiaryCardModal from './BeneficiaryCardModal'
 import SendLineageLinkButton from './SendLineageLinkButton'
 import BulkLineageFaultButton from './BulkLineageFaultButton'
 import DeepReviewRecheckButton from './DeepReviewRecheckButton'
+import LineageFaultButton from './LineageFaultButton'
 import { useListParams } from '@/lib/useListParams'
 import { type AdvFilters } from '@/lib/listParams'
 import AdvancedFilters from './AdvancedFilters'
@@ -505,6 +506,8 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
             <span title="שליחת קישור לתיקון סדר הדורות" className="inline-flex px-2.5 py-1.5 rounded-lg border border-line hover:border-gold hover:bg-sand transition-colors">
               <SendLineageLinkButton beneficiaryId={row.id} name={row.full_name ?? row.family_name ?? ''} email={row.email} variant="icon" />
             </span>
+            {/* למשפחה שעונה "הכול תקין": מה המערכת רואה עכשיו ובאיזה דור */}
+            {row.eligibility_status === 'deep_review' && <LineageFaultButton beneficiaryId={row.id} variant="icon" />}
           </div>
         )}
       />
