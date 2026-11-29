@@ -214,6 +214,7 @@ export async function GET(request: NextRequest) {
     filename = 'סיוע-רפואי'
     const data = await fetchAll<Row>((from, to) => admin.from('financial_aid_requests')
       .select('reason, amount, status, created_at, beneficiary:beneficiaries(family_name, full_name, id_number, phone, city, address)')
+      .or('aid_type.is.null,aid_type.not.in.(widow,orphans)')
       .order('created_at', { ascending: false }).range(from, to))
     columns = [
       { header: 'משפחה' }, { header: 'ת.ז', kind: 'id' }, { header: 'טלפון', kind: 'id' }, ...addressColumns(),
@@ -223,15 +224,16 @@ export async function GET(request: NextRequest) {
     rows = (data ?? []).map((r: Row) => [famName(r.beneficiary), r.beneficiary?.id_number, r.beneficiary?.phone, ...addressCells(r.beneficiary?.city, r.beneficiary?.address), r.reason, r.amount, he(r.status), dt(r.created_at)])
   } else if (type === 'widows') {
     filename = 'אלמנות-ויתומים'
-    const data = await fetchAll<Row>((from, to) => admin.from('widow_requests')
-      .select('request_type, description, amount, status, created_at, beneficiary:beneficiaries(family_name, full_name, id_number, phone, city, address)')
+    const data = await fetchAll<Row>((from, to) => admin.from('financial_aid_requests')
+      .select('aid_type, reason, amount, status, created_at, beneficiary:beneficiaries(family_name, full_name, id_number, phone, city, address)')
+      .in('aid_type', ['widow', 'orphans'])
       .order('created_at', { ascending: false }).range(from, to))
     columns = [
       { header: 'משפחה' }, { header: 'ת.ז', kind: 'id' }, { header: 'טלפון', kind: 'id' }, ...addressColumns(),
       { header: 'סוג בקשה' }, { header: 'תיאור' }, { header: 'סכום', kind: 'number' },
       { header: 'סטטוס' }, { header: 'תאריך', kind: 'date' },
     ]
-    rows = (data ?? []).map((w: Row) => [famName(w.beneficiary), w.beneficiary?.id_number, w.beneficiary?.phone, ...addressCells(w.beneficiary?.city, w.beneficiary?.address), w.request_type, w.description, w.amount, he(w.status), dt(w.created_at)])
+    rows = (data ?? []).map((w: Row) => [famName(w.beneficiary), w.beneficiary?.id_number, w.beneficiary?.phone, ...addressCells(w.beneficiary?.city, w.beneficiary?.address), w.aid_type === 'orphans' ? 'יתומים' : 'אלמנה', w.reason, w.amount, he(w.status), dt(w.created_at)])
   } else {
     return NextResponse.json({ error: 'סוג ייצוא לא מוכר' }, { status: 400 })
   }

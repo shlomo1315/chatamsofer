@@ -516,11 +516,15 @@ export async function handleEmailRequest(admin: SupabaseClient, msg: Msg): Promi
       })
       insErr = r.error?.message ?? null
     } else if (type === 'widow') {
-      const r = await admin.from('widow_requests').insert({
-        beneficiary_id: ben.id, request_type: data.request_type,
-        description: data.description ?? null, amount: (data.amount as number | null) ?? null,
-        status: 'pending',
-      })
+      // אלמנות ויתומים נקלטות בתור הסיוע (כמו הקישור /aid/widows), לבדיקה מעמיקה
+      const row = {
+        beneficiary_id: ben.id, aid_type: 'widow',
+        reason: [data.request_type, data.description].filter(Boolean).join(': ') || 'בקשת סיוע',
+        amount: (data.amount as number | null) ?? null,
+      }
+      let r = await admin.from('financial_aid_requests').insert({ ...row, status: 'deep_review' })
+      // המיגרציה של הסטטוס החדש טרם רצה: נופלים ל"ממתין"
+      if (r.error) r = await admin.from('financial_aid_requests').insert({ ...row, status: 'pending' })
       insErr = r.error?.message ?? null
     }
   } catch (e) { insErr = e instanceof Error ? e.message : String(e) }
