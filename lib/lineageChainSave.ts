@@ -42,8 +42,11 @@ export interface SaveDeps {
 
 export type SaveResult =
   | { ok: true; applied: true; chain: unknown[]; status?: string }
-  | { ok: true; applied: false; reason: string }
+  | { ok: true; applied: false; reason: string; status?: string }
   | { ok: false; error: string }
+
+/** קידומת הסיבה בתיק שעבר לאישור ראשוני עם תיקון מהקישור שמחכה בתור. */
+export const FIX_PENDING_PREFIX = 'תיקון סדר הדורות מהקישור ממתין לאישור בתור הבקשות'
 
 interface BenRow {
   id: string
@@ -215,7 +218,26 @@ export async function saveChainFromLink(
       reviewer_name: inv.recipient_name, status: 'pending',
     })
     if (error) return { ok: false, error: 'שמירת הבקשה נכשלה. אנא נסו שוב.' }
-    return { ok: true, applied: false, reason }
+    // 🔴 (29.11) משפחה בבדיקה מעמיקה שתיקנה — עוברת לאישור ראשוני גם כשהתיקון
+    // לא הוחל, ולא נשארת תקועה. העץ המשותף לא משתנה: את השרשרת מאשרת המזכירות
+    // מהתור, והסיבה נשמרת בתיק כדי שבאישור הראשוני יראו שיש תיקון שמחכה.
+    let status: string | undefined
+    if (ben.eligibility_status === 'deep_review') {
+      status = 'pending'
+      await admin.from('beneficiaries').update({
+        eligibility_status: status,
+        deep_review_reason: `${FIX_PENDING_PREFIX}: ${reason}`,
+      }).eq('id', ben.id)
+    }
+    await deps.logActivity(admin, {
+      action: 'lineage_review_queued', entityType: 'beneficiary', entityId: ben.id,
+      details: {
+        token: inv.token, source: 'lineage_link_editor', reason, proposed_chain: chain,
+        before: { chain: ben.lineage_chain ?? null, node_id: ben.lineage_node_id, eligibility_status: ben.eligibility_status },
+        after: { eligibility_status: status ?? ben.eligibility_status },
+      },
+    }).catch(() => {})
+    return { ok: true, applied: false, reason, ...(status ? { status } : {}) }
   }
 
   const early = earlyOk(chain, approved)
