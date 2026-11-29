@@ -15,6 +15,8 @@ import BeneficiaryCardModal from './BeneficiaryCardModal'
 import SendLineageLinkButton from './SendLineageLinkButton'
 import BulkLineageFaultButton from './BulkLineageFaultButton'
 import DeepReviewRecheckButton from './DeepReviewRecheckButton'
+import LineageFixStatusButton from './LineageFixStatusButton'
+import LineageFaultButton from './LineageFaultButton'
 import { useListParams } from '@/lib/useListParams'
 import { type AdvFilters } from '@/lib/listParams'
 import AdvancedFilters from './AdvancedFilters'
@@ -367,7 +369,7 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
       {/* כפתור פעולה (למשל רישום אדם חריג) — בראש הטבלה, מיושר לסוף */}
       {headerAction && <div className="flex justify-end">{headerAction}</div>}
       {activeFilter === 'deep_review' && (
-        <div className="flex flex-wrap justify-end gap-2"><DeepReviewRecheckButton /><BulkLineageFaultButton /></div>
+        <div className="flex flex-wrap justify-end gap-2"><LineageFixStatusButton /><DeepReviewRecheckButton /><BulkLineageFaultButton /></div>
       )}
       {/* Status filter cards — ה-counts מגיעים מ-DB (מדויקים על כל הרשומות) */}
       <StatStrip active={activeFilter}
@@ -505,6 +507,8 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
             <span title="שליחת קישור לתיקון סדר הדורות" className="inline-flex px-2.5 py-1.5 rounded-lg border border-line hover:border-gold hover:bg-sand transition-colors">
               <SendLineageLinkButton beneficiaryId={row.id} name={row.full_name ?? row.family_name ?? ''} email={row.email} variant="icon" />
             </span>
+            {/* למשפחה שעונה "הכול תקין": מה המערכת רואה עכשיו ובאיזה דור */}
+            {row.eligibility_status === 'deep_review' && <LineageFaultButton beneficiaryId={row.id} variant="icon" />}
           </div>
         )}
       />

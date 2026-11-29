@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { saveChainByStaff, saveChainFromLink, earlyOk, type SaveDeps } from './lineageChainSave'
+import { saveChainByStaff, saveChainFromLink, earlyOk, mismatchReason, type SaveDeps } from './lineageChainSave'
 import { ROOT_NAME, type ChainStep } from './lineageChainEdit'
 
 type Node = { id: string; parent_id: string | null; generation: number; name: string; relation?: string | null }
@@ -165,20 +165,25 @@ describe('saveChainFromLink — קישור התיקון', () => {
     expect((inserts[0].row.payload as { chain: ChainStep[] }).chain).toHaveLength(6)
   })
 
-  it('בבדיקה מעמיקה, תיקון שלא תואם לקובץ המאושר — נכנס לתור, עובר לאישור ראשוני ונרשם ביומן', async () => {
+  it('בבדיקה מעמיקה, תיקון שלא תואם לקובץ המאושר — נכנס לתור, נשאר בבדיקה מעמיקה עם הדור והשם בסיבה', async () => {
     const { db, updates, inserts } = fakeDb({ ...BEN, eligibility_status: 'deep_review', deep_review_reason: 'דור 3 חריג' })
     const d = deps(TREE, 'n6')
     const res = await saveChainFromLink(db, d, inv, chain('א', 'שגוי', 'ג', 'ד', 'ה'), (n) => n !== 'שגוי')
-    expect(res).toMatchObject({ ok: true, applied: false, status: 'pending' })
+    expect(res).toMatchObject({ ok: true, applied: false })
+    expect(res).not.toHaveProperty('status')
     expect(d.applyChain).not.toHaveBeenCalled()
     expect(inserts[0].table).toBe('lineage_review_suggestions')
     expect(updates).toHaveLength(1)
-    expect(updates[0].row.eligibility_status).toBe('pending')
-    expect(String(updates[0].row.deep_review_reason)).toMatch(/^תיקון סדר הדורות מהקישור ממתין לאישור בתור הבקשות: דור 3/)
+    expect(updates[0].row).not.toHaveProperty('eligibility_status')
+    expect(updates[0].row.deep_review_reason).toBe('תיקון מהקישור לא תואם לקובץ המאושר: דור 3 ("שגוי") אינו תואם את סדר הדורות המאושר')
     expect(d.logActivity).toHaveBeenCalledWith(db, expect.objectContaining({
       action: 'lineage_review_queued', entityId: 'b1',
-      details: expect.objectContaining({ after: { eligibility_status: 'pending' } }),
+      details: expect.objectContaining({ after: { eligibility_status: 'deep_review' } }),
     }))
+  })
+
+  it('המשפחה עצמה בתוך חמשת הדורות — הסיבה אומרת זאת במפורש', () => {
+    expect(mismatchReason(chain('א', 'ב', 'ג').slice(0, 4), 4)).toBe('המשפחה עצמה רשומה בדור 4, בתוך חמשת הדורות הראשונים')
   })
 
   it('תיק שאינו בבדיקה מעמיקה — תיקון שלא תואם נכנס לתור ונרשם, והסטטוס לא משתנה', async () => {
