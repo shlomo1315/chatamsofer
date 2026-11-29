@@ -70,12 +70,19 @@ const rel = (r: unknown): Rel => (r === 'son' || r === 'son_in_law' ? r : null)
 export async function POST(request: NextRequest) {
   const admin = getAdmin()
   if (!admin) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
-  if (!rateLimit(`lineage-apply:${clientIp(request)}`, 10, 60 * 60 * 1000)) {
+  // 🔴 (29.11) קודם: 10 שמירות בשעה לכתובת IP. משפחות בנטפרי יוצאות דרך כתובות
+  // משותפות, ובשעת השיא (24.11, 30 שמירות בשעה) משפחה קיבלה "יותר מדי בקשות"
+  // בגלל משפחות אחרות. המגבלה האמיתית היא לקישור, ולכתובת נשארת תקרה רחבה.
+  if (!rateLimit(`lineage-apply-ip:${clientIp(request)}`, 300, 60 * 60 * 1000)) {
     return NextResponse.json({ error: 'יותר מדי בקשות. נסו שוב מאוחר יותר.' }, { status: 429 })
   }
 
   let body: { token?: string; chain?: unknown; lineage_node_id?: string; lineage_new_nodes?: { name?: string; relation?: string }[]; self_is_existing?: boolean }
   try { body = await request.json() } catch { console.warn('[lineage-review/apply] 400: גוף בקשה לא תקין'); return NextResponse.json({ error: 'בקשה לא תקינה' }, { status: 400 }) }
+  if (!rateLimit(`lineage-apply:${String(body.token ?? '')}`, 20, 60 * 60 * 1000)) {
+    console.warn(`[lineage-review/apply] 429: יותר מדי שמירות לקישור (${String(body.token ?? '').slice(0, 6)}…)`)
+    return NextResponse.json({ error: 'יותר מדי בקשות. נסו שוב מאוחר יותר.' }, { status: 429 })
+  }
 
   const { data: inv } = await admin.from('lineage_share_invites')
     .select('token, root_node_id, revoked_at, expires_at, recipient_name, beneficiary_id, mode')
