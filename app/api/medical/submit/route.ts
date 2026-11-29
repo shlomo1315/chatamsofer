@@ -4,7 +4,11 @@ import { rateLimit, clientIp } from '@/lib/rateLimit'
 import { isDepartmentAccessible, departmentClosedMessage } from '@/lib/departmentGates'
 import { resolveBeneficiaryByEnteredId } from '@/lib/portalBeneficiary'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
-import { NEED, ID_CARD_DOC, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
+import { NEED, ID_CARD_DOC, isOptionalDoc, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
+import {
+  WIDOWS_VARIANT, WIDOW_MARITAL, DECEASED_MARITAL, widowAidType, validateWidowExtras, identityRecord, duplicateKeys,
+  type SubmitterInput,
+} from '@/lib/aidWidows'
 import {
   MEDICAL_FILE_TYPES, MEDICAL_MAX_DOCS, MEDICAL_MAX_FILE,
   fileSignatureMatches, idDigits, parseAidType, validateMedical,
@@ -47,8 +51,11 @@ function labeledDocs(f: FormData, aidType: keyof typeof NEED) {
 
 // הגשת בקשת סיוע רפואי מהטופס הציבורי. המבקש מקבל רק אישור קבלה, בלי שום מידע על הרשומות.
 export async function POST(request: NextRequest) {
-  if (!(await isDepartmentAccessible('financial_aid', request.nextUrl.searchParams.get('preview')))) {
-    return NextResponse.json({ error: departmentClosedMessage('financial_aid'), departmentClosed: true }, { status: 403 })
+  // קישור האלמנות והיתומים (/aid/widows) הוא אותו תור סיוע, עם שער משלו
+  const widows = request.nextUrl.searchParams.get('variant') === WIDOWS_VARIANT
+  const gate = widows ? 'widows' : 'financial_aid'
+  if (!(await isDepartmentAccessible(gate, request.nextUrl.searchParams.get('preview')))) {
+    return NextResponse.json({ error: departmentClosedMessage(gate), departmentClosed: true }, { status: 403 })
   }
   if (!rateLimit(`medical-submit-ip:${clientIp(request)}`, 5, 60 * 60 * 1000)) {
     return NextResponse.json({ error: 'נשלחו יותר מדי בקשות. נסה שוב מאוחר יותר.' }, { status: 429 })
@@ -63,6 +70,7 @@ export async function POST(request: NextRequest) {
   // שדה מלכודת לבוטים: אנשים אמיתיים לא רואים אותו
   if (str(form, 'website')) return NextResponse.json({ ok: true })
 
+  const family = sanitizeFamily(json(form, 'family'))
   const input = {
     idNumber: idDigits(form.get('id_number')),
     fullName: str(form, 'full_name', 120),
@@ -72,7 +80,7 @@ export async function POST(request: NextRequest) {
     city: str(form, 'city', 80),
     amount: Number(str(form, 'amount', 12)),
     reason: str(form, 'reason', 3000),
-    aidType: parseAidType(form.get('aid_type')),
+    aidType: widows ? widowAidType(str(form, 'marital_status', 20)) : parseAidType(form.get('aid_type')),
     relation: str(form, 'relation', 80),
     referrer: str(form, 'referrer', 200),
     phone2: str(form, 'phone2', 20),
@@ -84,7 +92,9 @@ export async function POST(request: NextRequest) {
     spouseId: idDigits(form.get('spouse_id_number')).slice(0, 9),
   }
   // צאצא שנכנס לאזור האישי: הזיהוי לפי הסשן, לא לפי מה שנשלח בטופס
-  const portalId = getPortalBeneficiaryId(request)
+  // בהגשה עבור אחר הסשן שייך למגיש, והמקבל מזוהה לפי הת.ז. שהוזנה
+  const forOther = widows && str(form, 'for_who', 10) === 'other'
+  const portalId = forOther ? null : getPortalBeneficiaryId(request)
   const portalBen = portalId
     ? (await admin.from('beneficiaries').select('id, id_number').eq('id', portalId).maybeSingle()).data as { id: string; id_number: string | null } | null
     : null
@@ -93,6 +103,7 @@ export async function POST(request: NextRequest) {
   // האשף החדש שולח מסמכים לפי תווית; הטופס הישן שלח id_card ו-medical
   const wizard = labeledDocs(form, input.aidType)
   if (!wizard) return NextResponse.json({ error: 'סוג מסמך לא מוכר' }, { status: 400 })
+  const presentLabels = new Set(wizard.map(d => d.label))
   // הצהרת פרטיות וחתימה על המסך: חובה בכל הגשה מהאשף
   if (str(form, 'privacy_consent') !== '1') {
     return NextResponse.json({ error: 'יש לאשר את ההצהרה ואת מדיניות הפרטיות.' }, { status: 400 })
@@ -123,8 +134,29 @@ export async function POST(request: NextRequest) {
     : null)
   const descendant = !!ben
 
-  const err = validateMedical(input, descendant, idCount === 1, medicalCount)
+  const claimed = str(form, 'claimed', 5) === '1'
+  const submitter: SubmitterInput | undefined = forOther ? {
+    name: str(form, 'submitter_name', 120), idNumber: idDigits(form.get('submitter_id')).slice(0, 9),
+    phone: str(form, 'submitter_phone', 20), email: str(form, 'submitter_email', 120),
+    relation: str(form, 'submitter_relation', 40), relationText: str(form, 'submitter_relation_text', 100),
+  } : undefined
+  const deceasedDate = str(form, 'deceased_date', 10)
+  if (widows) {
+    const xe = validateWidowExtras({
+      maritalStatus: input.maritalStatus, deceasedDate, consent: str(form, 'no_commitment', 1) === '1',
+      childrenCount: Math.max(input.childrenCount, family.kids.length), forOther, recipientId: input.idNumber,
+      submitter, declaration: str(form, 'declaration', 1) === '1',
+    })
+    if (xe) return NextResponse.json({ error: xe }, { status: 400 })
+  }
+  const err = validateMedical(input, descendant, idCount === 1, medicalCount,
+    widows ? { optionalAmount: true, optionalIdCard: true, maritalStatuses: WIDOW_MARITAL } : {})
   if (err) return NextResponse.json({ error: err }, { status: 400 })
+  // חסר מסמך חובה בקישור האלמנות: מאפשרים שליחה ומסמנים לצוות
+  const missingDocs = widows
+    ? NEED[input.aidType].filter(l => l !== ID_CARD_DOC && !isOptionalDoc(l) && !presentLabels.has(l)
+      && (l !== 'תעודת פטירה' || DECEASED_MARITAL.includes(input.maritalStatus)))
+    : []
 
   // עיר: אותה אכיפה כמו ברישום לאיגוד (רק עיר מהמאגר הרשמי)
   if (!descendant) {
@@ -160,8 +192,18 @@ export async function POST(request: NextRequest) {
     uploaded.push({ kind: p.kind, label: p.label, url: admin.storage.from(BUCKET).getPublicUrl(path).data.publicUrl, name: p.name })
   }
 
+  // כפילות: ת.ז. המקבל, בן/בת הזוג והמגיש מול בקשות קיימות. רק מסמנים לצוות, לא חוסמים ולא חושפים.
+  let duplicateOf: string[] = []
+  if (widows) {
+    const keys = duplicateKeys(input.idNumber, input.spouseId, submitter?.idNumber)
+    if (keys.length) {
+      const list = keys.join(',')
+      const { data } = await admin.from('financial_aid_requests').select('id')
+        .or(`applicant_id_number.in.(${list}),submitter_id_number.in.(${list}),applicant_details->>spouse_id_number.in.(${list})`).limit(20)
+      duplicateOf = ((data ?? []) as { id: string }[]).map(r => r.id)
+    }
+  }
   const firstMedical = uploaded.find(u => u.kind === 'medical')
-  const family = sanitizeFamily(json(form, 'family'))
   const income = form.has('income') ? sanitizeIncome(json(form, 'income')) : null
   const fields = {
     beneficiary_id: ben?.id ?? null,
@@ -178,7 +220,7 @@ export async function POST(request: NextRequest) {
     applicant_email: input.email || null,
     applicant_address: input.address || null,
     applicant_city: input.city || null,
-    applicant_details: descendant ? null : {
+    applicant_details: descendant && !widows ? null : {
       phone2: input.phone2 || null,
       birth_date: input.birthDate,
       gender: input.gender,
@@ -191,10 +233,21 @@ export async function POST(request: NextRequest) {
     document_name: firstMedical?.name ?? null,
     status: 'pending',
   }
-  // לפני שהמיגרציה רצה אין עמודות family/income/request_no: שומרים בלעדיהן
+  const familyCol = family.wife || family.kids.length ? family : null
+  const ident = identityRecord(claimed, descendant, !!portalBen)
+  const widowFields = widows ? {
+    ...ident,
+    deceased_date: DECEASED_MARITAL.includes(input.maritalStatus) ? deceasedDate : null,
+    submitter: submitter ?? null,
+    submitter_id_number: submitter?.idNumber ?? null,
+    missing_docs: missingDocs,
+    duplicate_of: duplicateOf,
+  } : {}
+  // לפני שהמיגרציה רצה אין העמודות החדשות: יורדים בשלבים (הכול, בלי עמודות הקישור, בלי family/income)
   let res = await admin.from('financial_aid_requests')
-    .insert({ ...fields, family: family.wife || family.kids.length ? family : null, income })
+    .insert({ ...fields, ...(widows ? { status: 'deep_review' } : {}), ...widowFields, family: familyCol, income })
     .select('id, request_no').single()
+  if (res.error) res = await admin.from('financial_aid_requests').insert({ ...fields, family: familyCol, income }).select('id, request_no').single() as typeof res
   if (res.error) res = await admin.from('financial_aid_requests').insert(fields).select('id').single() as typeof res
   const row = res.data
   if (res.error || !row) { await cleanup(); return NextResponse.json({ error: 'שגיאה בשמירת הבקשה' }, { status: 500 }) }

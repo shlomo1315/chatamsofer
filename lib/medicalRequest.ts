@@ -40,10 +40,17 @@ export interface MedicalInput {
 }
 
 // descendant = הת"ז נמצאה במאגר. צאצא רשום ממלא פחות שדות; מי שלא רשום ממלא הכול.
-export function validateMedical(i: MedicalInput, descendant: boolean, hasIdCard: boolean, medicalDocs: number): string | null {
+export interface MedicalOptions {
+  // קישור האלמנות והיתומים: הסכום וצילום ת.ז. אינם חובה, ומצב משפחתי לפי רשימתו
+  optionalAmount?: boolean
+  optionalIdCard?: boolean
+  maritalStatuses?: string[]
+}
+
+export function validateMedical(i: MedicalInput, descendant: boolean, hasIdCard: boolean, medicalDocs: number, opt: MedicalOptions = {}): string | null {
   if (i.idNumber.replace(/\D/g, '').length < 5) return 'יש להזין מספר תעודת זהות תקין'
   if (!i.reason.trim()) return 'יש לפרט את סיבת הבקשה'
-  if (!(i.amount > 0) || i.amount > 1_000_000) return 'יש להזין את הסכום המבוקש'
+  if (!(opt.optionalAmount && !i.amount) && (!(i.amount > 0) || i.amount > 1_000_000)) return 'יש להזין את הסכום המבוקש'
   if (!/^[\d\-+ ]{7,15}$/.test(i.phone.trim())) return 'יש להזין מספר טלפון תקין'
   if (i.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(i.email.trim())) return 'כתובת המייל אינה תקינה'
   // מסמך רפואי נדרש רק בסיוע רפואי; בשאר הסיבות הוא אופציונלי
@@ -54,10 +61,10 @@ export function validateMedical(i: MedicalInput, descendant: boolean, hasIdCard:
     if (!i.email.trim()) return 'יש להזין כתובת מייל'
     if (!i.birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(i.birthDate) || Number.isNaN(Date.parse(i.birthDate)) || i.birthDate > new Date().toISOString().slice(0, 10)) return 'יש להזין תאריך לידה תקין'
     if (i.gender && !GENDERS.includes(i.gender)) return 'יש לבחור מין'
-    if (!i.maritalStatus || !MARITAL_STATUSES.includes(i.maritalStatus)) return 'יש לבחור מצב משפחתי'
+    if (!i.maritalStatus || !(opt.maritalStatuses ?? MARITAL_STATUSES).includes(i.maritalStatus)) return 'יש לבחור מצב משפחתי'
     if (i.spouseId && !validateIsraeliId(idDigits(i.spouseId))) return 'תעודת הזהות של בן/בת הזוג אינה תקינה'
     if (!i.address.trim() || !i.city.trim()) return 'יש להזין כתובת ועיר'
-    if (!hasIdCard) return 'יש לצרף צילום תעודת זהות'
+    if (!hasIdCard && !opt.optionalIdCard) return 'יש לצרף צילום תעודת זהות'
   }
   return null
 }
