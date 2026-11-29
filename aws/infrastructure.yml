@@ -18,12 +18,12 @@ Parameters:
   VpcId: {Type: AWS::EC2::VPC::Id, Description: "ה-VPC ברירת המחדל"}
   SubnetIds: {Type: "List<AWS::EC2::Subnet::Id>", Description: "שתי תתי-רשתות ציבוריות בשני אזורי זמינות (המאזן והשרת)"}
   AdminAllowedIps: {Type: CommaDelimitedList, Default: "", Description: "כתובות IPv4 מורשות לניהול ממדינות שמחוץ לרשימת המדינות המורשות (ישראל וארצות הברית), בפורמט 1.2.3.4/32 ומופרדות בפסיק. ריק = רק המדינות המורשות"}
-  CostCapUsd: {Type: Number, Default: 60, Description: "תקרת עלות חודשית בדולרים. בחציית ה-100% נחסמת יצירת משאבים חדשים בתשלום"}
+  CostCapUsd: {Type: Number, Default: 170, Description: "תקרת עלות חודשית בדולרים. בחציית ה-100% נחסמת יצירת משאבים חדשים בתשלום"}
   CostAlertEmail: {Type: String, Default: s0527101315@gmail.com, Description: "מייל להתראות עלות"}
-  ProxyAmiId: {Type: "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>", Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64, Description: "תמונת Amazon Linux 2023 (ARM) לשרת הביניים של נדרים"}
+  ProxyAmiId: {Type: AWS::EC2::Image::Id, Default: ami-05d7f3394b2c92150, Description: "תמונת Amazon Linux 2023 (ARM) לשרת הביניים של נדרים. נעולה על התמונה שרצה, כי תמונה חדשה מחליפה את השרת (וכתובת ה-IP שלו) בכל עדכון"}
   TaskCpu: {Type: String, Default: '512', AllowedValues: ['512', '1024', '2048'], Description: "מעבד לשרת: 512 = חצי ליבה, 1024 = ליבה. משפיע ישירות על העלות"}
   TaskMemory: {Type: String, Default: '1024', AllowedValues: ['1024', '2048', '3072', '4096'], Description: "זיכרון ב-MB. 512 מעבד מאפשר עד 4096, 1024 מאפשר 2048 ומעלה"}
-  DbInstanceClass: {Type: String, Default: db.t4g.medium, Description: "גודל מופע המסד"}
+  DbInstanceClass: {Type: String, Default: db.t4g.small, Description: "גודל מופע המסד"}
   DbStorageGb: {Type: Number, Default: 50, MinValue: 20, Description: "אחסון התחלתי ב-GB (גדל אוטומטית עד 200)"}
   SupaDesiredCount: {Type: Number, Default: 0, Description: "0 עד שהמסד החדש מולא ונוצר הסוד supabase-gw. אז 1"}
   DesiredCount: {Type: Number, Default: 0, Description: "0 בהקמה ראשונה. אחרי שהפריסה הראשונה העלתה image: 1"}
@@ -601,8 +601,8 @@ Resources:
     Type: AWS::ECS::TaskDefinition
     Properties:
       Family: !Sub "${ProjectName}-supabase"
-      Cpu: '1024'
-      Memory: '2048'
+      Cpu: '512'
+      Memory: '1024'
       NetworkMode: awsvpc
       RequiresCompatibilities: [FARGATE]
       ExecutionRoleArn: !GetAtt ExecRole.Arn
