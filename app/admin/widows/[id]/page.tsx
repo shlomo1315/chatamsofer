@@ -3,15 +3,17 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowRight, HeartHandshake } from 'lucide-react'
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
+import { aidRowToWidowRequest, WIDOW_AID_TYPES, type AidRowLite } from '@/lib/widowAidRows'
 import type { Beneficiary, WidowRequest, WidowSupportPayment } from '@/types'
 import FamilyFile from './FamilyFile'
 
 async function getFamily(id: string) {
   if (!isSupabaseConfigured()) return null
   const supabase = await createClient()
-  const [widowRes, requestsRes, paymentsRes] = await Promise.all([
+  const [widowRes, requestsRes, aidRes, paymentsRes] = await Promise.all([
     supabase.from('beneficiaries').select('*').eq('id', id).single(),
     supabase.from('widow_requests').select('*').eq('beneficiary_id', id).order('created_at', { ascending: false }),
+    supabase.from('financial_aid_requests').select('id, beneficiary_id, aid_type, reason, amount, requested_amount, status, created_at, updated_at').eq('beneficiary_id', id).in('aid_type', WIDOW_AID_TYPES).order('created_at', { ascending: false }),
     supabase.from('widow_support_payments').select('*').eq('beneficiary_id', id).order('paid_at', { ascending: false }),
   ])
   // לא נמצא (PGRST116) או מזהה לא תקין (22P02) → notFound; שאר השגיאות מופצות הלאה
@@ -19,10 +21,14 @@ async function getFamily(id: string) {
   // טבלאות האלמנות עשויות שלא להתקיים בסביבת פיתוח — מתעלמים רק מ"טבלה לא קיימת"
   if (requestsRes.error && requestsRes.error.code !== '42P01' && requestsRes.error.code !== '22P02') throw requestsRes.error
   if (paymentsRes.error && paymentsRes.error.code !== '42P01' && paymentsRes.error.code !== '22P02') throw paymentsRes.error
+  if (aidRes.error && aidRes.error.code !== '42P01' && aidRes.error.code !== '22P02') throw aidRes.error
   if (!widowRes.data) return null
   return {
     widow: widowRes.data as Beneficiary,
-    requests: (requestsRes.data as WidowRequest[]) ?? [],
+    requests: [
+      ...((aidRes.data as AidRowLite[] | null) ?? []).map(aidRowToWidowRequest),
+      ...((requestsRes.data as WidowRequest[]) ?? []),
+    ],
     payments: (paymentsRes.data as WidowSupportPayment[]) ?? [],
   }
 }

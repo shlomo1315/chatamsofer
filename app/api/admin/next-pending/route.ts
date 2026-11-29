@@ -10,7 +10,7 @@ const ALLOWED: Record<string, string> = {
   loans: 'pending',
   maternity_aids: 'pending',
   financial_aid_requests: 'pending',
-  widow_requests: 'pending',
+  widow_requests: 'pending', // טבלה ישנה, נשארת לקריאה בלבד
 }
 
 function getAdminClient() {
@@ -30,6 +30,8 @@ export async function GET(request: NextRequest) {
   if (!(table in ALLOWED)) return NextResponse.json({ error: 'טבלה לא נתמכת' }, { status: 400 })
 
   const pendingValues = pendingParam ? pendingParam.split(',').map(s => s.trim()).filter(Boolean) : [ALLOWED[table]]
+  // בתור הסיוע בקשה חדשה מהקישור ממתינה בסטטוס "בדיקה מעמיקה"
+  if (table === 'financial_aid_requests' && pendingValues.includes('pending') && !pendingValues.includes('deep_review')) pendingValues.push('deep_review')
 
   const admin = getAdminClient()
   if (!admin) return NextResponse.json({ id: null })

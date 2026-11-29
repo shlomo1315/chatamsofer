@@ -29,10 +29,7 @@ const MATERNITY: Record<string, [string, Tone]> = {
   pending: ['ממתינה לאישור', 'pending'], active: ['אושרה', 'approved'], completed: ['הושלמה', 'approved'], cancelled: ['בוטלה', 'rejected'],
 }
 const FINAID: Record<string, [string, Tone]> = {
-  pending: ['ממתינה לטיפול', 'pending'], awaiting_decision: ['בבדיקת הגורם המאשר', 'progress'], approved: ['אושרה', 'approved'], rejected: ['נדחתה', 'rejected'],
-}
-const WIDOW: Record<string, [string, Tone]> = {
-  pending: ['ממתינה לטיפול', 'pending'], in_progress: ['בטיפול', 'progress'], approved: ['אושרה', 'approved'], rejected: ['נדחתה', 'rejected'],
+  pending: ['ממתינה לטיפול', 'pending'], deep_review: ['בבדיקה מעמיקה', 'progress'], awaiting_decision: ['בבדיקת הגורם המאשר', 'progress'], approved: ['אושרה', 'approved'], rejected: ['נדחתה', 'rejected'],
 }
 const fb = (m: Record<string, [string, Tone]>, s: string): [string, Tone] => m[s] ?? [s, 'pending']
 
@@ -79,11 +76,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'אין כתובת מייל מעודכנת במערכת על שמך. אנא פנה למשרד לעדכון פרטים.' }, { status: 400 })
   }
 
-  const [loans, maternity, finaid, widow, holidays] = await Promise.all([
+  const [loans, maternity, finaid, holidays] = await Promise.all([
     admin.from('loans').select('id, status, amount, approved_amount, created_at').eq('beneficiary_id', beneficiaryId),
     admin.from('maternity_aids').select('id, status, created_at').eq('beneficiary_id', beneficiaryId),
-    admin.from('financial_aid_requests').select('id, status, amount, created_at').eq('beneficiary_id', beneficiaryId),
-    admin.from('widow_requests').select('id, status, amount, created_at').eq('beneficiary_id', beneficiaryId),
+    admin.from('financial_aid_requests').select('id, status, amount, aid_type, created_at').eq('beneficiary_id', beneficiaryId),
     // ⚠️ רישום לחלוקת חגים לא הופיע כאן כלל: משפחה שנרשמה קיבלה מייל סטטוס
     // בלי שום זכר לרישום, והניחה שהוא לא נקלט — ואז נרשמה שוב או התקשרה.
     admin.from('distribution_recipients')
@@ -95,8 +91,7 @@ export async function POST(request: NextRequest) {
   const rows: Row[] = []
   for (const l of loans.data ?? []) { const [statusLabel, tone] = fb(LOAN, l.status); rows.push({ label: 'בקשת הלוואה', date: l.created_at, amount: (l.approved_amount ?? l.amount) ?? null, statusLabel, tone }) }
   for (const m of maternity.data ?? []) { const [statusLabel, tone] = fb(MATERNITY, m.status); rows.push({ label: 'בקשת הבראה ליולדת', date: m.created_at, amount: null, statusLabel, tone }) }
-  for (const f of finaid.data ?? []) { const [statusLabel, tone] = fb(FINAID, f.status); rows.push({ label: 'בקשת סיוע רפואי', date: f.created_at, amount: f.status === 'approved' ? (f.amount ?? null) : null, statusLabel, tone }) }
-  for (const w of widow.data ?? []) { const [statusLabel, tone] = fb(WIDOW, w.status); rows.push({ label: 'בקשת סיוע', date: w.created_at, amount: w.amount ?? null, statusLabel, tone }) }
+  for (const f of finaid.data ?? []) { const [statusLabel, tone] = fb(FINAID, f.status); rows.push({ label: f.aid_type === 'widow' || f.aid_type === 'orphans' ? 'בקשת סיוע לאלמנות ויתומים' : 'בקשת סיוע רפואי', date: f.created_at, amount: f.status === 'approved' ? (f.amount ?? null) : null, statusLabel, tone }) }
 
   // ── רישום לחלוקת חגים ──
   // ⚠️ הסטטוס המוצג הוא "התקבלה בהצלחה" ולא approval_status הגולמי: מבחינת

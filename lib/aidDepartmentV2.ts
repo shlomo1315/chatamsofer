@@ -17,8 +17,8 @@ export const ID_CARD_DOC = 'צילום תעודת זהות עם ספח'
 
 export const NEED: Record<AidReason, string[]> = {
   medical: [ID_CARD_DOC, 'סיכום רפואי או מכתב רופא', 'הצעת מחיר או חשבונית לטיפול', 'תלושי שכר או אישור הכנסה', 'דפי בנק של 3 חודשים'],
-  widow: [ID_CARD_DOC, 'תעודת פטירה', 'אישור קצבת שארים', 'דפי בנק של 3 חודשים'],
-  orphans: [ID_CARD_DOC, 'תעודת פטירה', 'אישור קצבת שארים', 'דפי בנק של 3 חודשים'],
+  widow: [ID_CARD_DOC, 'תעודת פטירה', 'אישור קצבת שארים (לא חובה)', 'דפי בנק של 3 חודשים (לא חובה)'],
+  orphans: [ID_CARD_DOC, 'תעודת פטירה', 'אישור קצבת שארים (לא חובה)', 'דפי בנק של 3 חודשים (לא חובה)'],
   econ: [ID_CARD_DOC, 'תלושי שכר או אישור הכנסה', 'דפי בנק של 3 חודשים', 'מכתב רב או ממליץ (לא חובה)'],
   other: [ID_CARD_DOC, 'מסמך שמסביר את הצורך', 'דפי בנק של 3 חודשים'],
 }
@@ -26,20 +26,21 @@ export const NEED: Record<AidReason, string[]> = {
 export const isOptionalDoc = (label: string) => label.includes('(לא חובה)')
 
 // סטטוס לתצוגה: "אצל המנהל" מתפצל ל"חזר מהמנהל" כשהגיעה תשובה במייל.
-export type DisplayStatus = 'pending' | 'inquiry' | 'manager' | 'back' | 'approved' | 'rejected'
-export const ST_ORDER: DisplayStatus[] = ['pending', 'inquiry', 'manager', 'back', 'approved', 'rejected']
+export type DisplayStatus = 'pending' | 'deep' | 'inquiry' | 'manager' | 'back' | 'approved' | 'rejected'
+export const ST_ORDER: DisplayStatus[] = ['pending', 'deep', 'inquiry', 'manager', 'back', 'approved', 'rejected']
 export const ST: Record<DisplayStatus, string> = {
-  pending: 'ממתין לטיפול', inquiry: 'בבירור', manager: 'אצל המנהל',
+  pending: 'ממתין לטיפול', deep: 'בדיקה מעמיקה', inquiry: 'בבירור', manager: 'אצל המנהל',
   back: 'חזר מהמנהל', approved: 'מאושר', rejected: 'לא מאושר',
 }
 export const STH: Record<DisplayStatus, string> = {
-  pending: 'בקשות חדשות', inquiry: 'חסר מסמך או פרט', manager: 'נשלח במייל, ממתין',
+  pending: 'בקשות חדשות', deep: 'עוברות בדיקה מעמיקה', inquiry: 'חסר מסמך או פרט', manager: 'נשלח במייל, ממתין',
   back: 'יש תשובה, צריך לעדכן', approved: 'החודש', rejected: 'החודש',
 }
 
 export function displayStatus(r: { status: string; decision_reply?: string | null }): DisplayStatus {
   if (r.status === 'awaiting_decision') return r.decision_reply ? 'back' : 'manager'
   if (r.status === 'approved' || r.status === 'rejected' || r.status === 'inquiry') return r.status
+  if (r.status === 'deep_review') return 'deep'
   return 'pending'
 }
 

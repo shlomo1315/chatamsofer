@@ -18,7 +18,7 @@ async function call(path: string, body: Record<string, unknown>) {
   }
 }
 
-export default function AidLogin({ onSkip }: { onSkip: () => void }) {
+export default function AidLogin({ onSkip, returnTo = '/medical' }: { onSkip: () => void; returnTo?: string }) {
   const [idType, setIdType] = useState<'id' | 'passport'>('id')
   const [id, setId] = useState('')
   const [method, setMethod] = useState<Method>('password')
@@ -41,7 +41,7 @@ export default function AidLogin({ onSkip }: { onSkip: () => void }) {
   const enter = (path: string, body: Record<string, unknown>) => run(async () => {
     const r = await call(path, { ...who, ...body })
     if (!r.ok) return setError(r.error)
-    window.location.assign('/medical')
+    window.location.assign(returnTo)
   })
 
   const sendEmail = () => run(async () => {

@@ -6,6 +6,10 @@ import CityStreetPicker from '@/components/ui/CityStreetPicker'
 import { REASONS, NEED, KID_STATUSES, isOptionalDoc, type AidReason, type FamilyKid, type KidStatus } from '@/lib/aidDepartmentV2'
 import { MARITAL_STATUSES, MEDICAL_FILE_TYPES, MEDICAL_MAX_FILE } from '@/lib/medicalRequest'
 import { fieldError, isMarried, personalErrors, type PersonalField, type PersonalInput } from '@/lib/aidApplyValidation'
+import {
+  WIDOW_MARITAL, ORPHAN, DECEASED_MARITAL, OTHER_RELATION, SUBMITTER_RELATIONS, NO_COMMITMENT, NO_COMMITMENT_CONSENT,
+  widowAidType, toWidowMarital, validateWidowExtras,
+} from '@/lib/aidWidows'
 import AidLogin from './AidLogin'
 
 // טופס בקשת סיוע: שאלת פתיחה (צאצא רשום נכנס, אחר ממשיך לטופס), ואז ארבעה שלבים.
@@ -18,14 +22,17 @@ export interface AidPrefill {
   wife: { name: string; id: string; birth: string; phone: string }
 }
 
-const STEPS = ['פרטים אישיים', 'פרטי הבקשה', 'הכנסות', 'שליחה']
+type StepKey = 'personal' | 'request' | 'income' | 'send'
+const STEP_LABEL: Record<StepKey, string> = { personal: 'פרטים אישיים', request: 'פרטי הבקשה', income: 'הכנסות', send: 'שליחה' }
+const DEATH_CERT = 'תעודת פטירה'
 const EXTRA_DOC = 'מסמך נוסף'
 const EMPTY_KID: FamilyKid = { name: '', id: '', birth: '', status: 'בבית' }
 const ACCEPT = Object.keys(MEDICAL_FILE_TYPES).map(e => `.${e}`).join(',')
 const digits = (v: string) => v.replace(/\D/g, '')
 const num = (v: string) => Math.max(0, Number(v.replace(/[^\d.]/g, '')) || 0)
 // בכרטיס כתוב לפעמים "נשוי" או "רווק". השרת מקבל רק את הסטטוסים של הטופס.
-const toMarital = (m: string) => (isMarried(m) ? 'נשואים' : MARITAL_STATUSES.includes(m.trim()) ? m.trim() : '')
+const toMarital = (m: string, widows: boolean) => (widows ? toWidowMarital(m) : isMarried(m) ? 'נשואים' : MARITAL_STATUSES.includes(m.trim()) ? m.trim() : '')
+const EMPTY_SUBMITTER = { name: '', id: '', phone: '', email: '', relation: '', relationText: '' }
 
 function F({ label, req, hint, err, children, wide }: { label: string; req?: boolean; hint?: string; err?: string; children: React.ReactNode; wide?: boolean }) {
   return (
@@ -92,10 +99,18 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
   )
 }
 
-export default function AidWizard({ who, prefill }: { who?: string; prefill?: AidPrefill }) {
+export default function AidWizard({ who, prefill, variant }: { who?: string; prefill?: AidPrefill; variant?: 'widows' }) {
+  const widows = variant === 'widows'
   const registered = !!prefill
   const p = prefill
+  const keys: StepKey[] = widows ? ['personal', 'request', 'send'] : ['personal', 'request', 'income', 'send']
   const [gate, setGate] = useState<'ask' | 'login' | 'form'>(registered ? 'form' : 'ask')
+  const [forWho, setForWho] = useState<'me' | 'other'>('me')
+  const [claimed, setClaimed] = useState(registered)
+  const [claimedOther, setClaimedOther] = useState<boolean | null>(null)
+  const [submitter, setSubmitter] = useState(EMPTY_SUBMITTER)
+  const [deceased, setDeceased] = useState('')
+  const [noCommit, setNoCommit] = useState(false)
   const [step, setStep] = useState(0)
   const [reached, setReached] = useState(0)
   const [error, setError] = useState('')
@@ -111,7 +126,7 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
   const [me, setMe] = useState({
     first: p?.first ?? '', last: p?.last ?? '', id: p?.id ?? '', birth: p?.birth ?? '',
     phone: p?.phone ?? '', phone2: p?.phone2 ?? '', email: p?.email ?? '',
-    marital: toMarital(p?.marital ?? ''), address: p?.address ?? '', city: p?.city ?? '', relation: '',
+    marital: toMarital(p?.marital ?? '', widows), address: p?.address ?? '', city: p?.city ?? '', relation: '',
   })
   const [wife, setWife] = useState(p?.wife ?? { name: '', id: '', birth: '', phone: '' })
   const [kids, setKids] = useState<FamilyKid[]>([{ ...EMPTY_KID }])
@@ -122,7 +137,15 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
   const [referrer, setReferrer] = useState('')
   const [files, setFiles] = useState<Record<string, File>>({})
 
-  const docs = useMemo(() => NEED[reason], [reason])
+  const forOther = widows && forWho === 'other'
+  // צאצא מחובר שמגיש עבור אחר: הכרטיס שלו הוא פרטי המגיש, ופרטי המקבל נמלאים ידנית
+  const own = registered && !forOther
+  const reasonKey: AidReason = widows ? widowAidType(me.marital) : reason
+  const isDeceased = DECEASED_MARITAL.includes(me.marital)
+  const docs = useMemo(
+    () => NEED[reasonKey].filter(d => !widows || d !== DEATH_CERT || isDeceased),
+    [reasonKey, widows, isDeceased],
+  )
   const married = isMarried(me.marital)
   const pin: PersonalInput = {
     id: me.id, first: me.first, last: me.last, birth: me.birth, marital: me.marital,
@@ -139,6 +162,27 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
   const setI = (k: keyof typeof inc) => (e: React.ChangeEvent<HTMLInputElement>) => setInc(s => ({ ...s, [k]: e.target.value }))
   const setKid = (i: number, k: keyof FamilyKid, v: string) => setKids(ks => ks.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
   const kidCount = kids.filter(k => k.name.trim()).length
+  const setS = (k: keyof typeof submitter) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setSubmitter(x => ({ ...x, [k]: e.target.value }))
+
+  function chooseWho(w: 'me' | 'other') {
+    setForWho(w); setError(''); setTouched({})
+    const mine = registered && w === 'me'
+    setMe({
+      first: mine ? p!.first : '', last: mine ? p!.last : '', id: mine ? p!.id : '', birth: mine ? p!.birth : '',
+      phone: mine ? p!.phone : '', phone2: mine ? p!.phone2 : '', email: mine ? p!.email : '',
+      marital: mine ? toMarital(p!.marital, widows) : '', address: mine ? p!.address : '', city: mine ? p!.city : '', relation: '',
+    })
+    setWife(mine ? p!.wife : { name: '', id: '', birth: '', phone: '' })
+    setSubmitter(w === 'other' && p ? { ...EMPTY_SUBMITTER, name: `${p.first} ${p.last}`.trim(), id: p.id, phone: p.phone, email: p.email } : EMPTY_SUBMITTER)
+  }
+
+  // כללי הקישור (מצב משפחתי, פטירה, יתומים, מגיש). השרת בודק שוב.
+  const extrasError = (final: boolean) => validateWidowExtras({
+    maritalStatus: me.marital, deceasedDate: deceased, childrenCount: kidCount, consent: final ? noCommit : true,
+    forOther, recipientId: me.id,
+    submitter: forOther ? { name: submitter.name, idNumber: submitter.id, phone: submitter.phone, email: submitter.email, relation: submitter.relation, relationText: submitter.relationText } : undefined,
+    declaration: final ? decl : true,
+  })
 
   function pickFile(label: string, f: File | undefined) {
     if (!f) return
@@ -150,22 +194,29 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
   }
 
   // בדיקה לפני מעבר שלב. השרת בודק שוב את הכול.
-  function check(s: number): string {
-    if (s === 0) {
-      const bad = personalErrors(pin, registered)
+  function check(idx: number): string {
+    const k = keys[idx]
+    if (k === 'personal') {
+      if (forOther && claimedOther === null) return 'יש לסמן אם מקבל הסיוע הוא נכד החתם סופר.'
+      const bad = personalErrors(pin, own)
       const keys = Object.keys(bad) as PersonalField[]
       if (keys.length) {
         setTouched(t => ({ ...t, ...Object.fromEntries(keys.map(k => [k, true])) }))
         return 'יש לתקן את השדות המסומנים באדום.'
       }
+      if (widows) return extrasError(false) ?? ''
     }
-    if (s === 1) {
+    if (k === 'request') {
       if (!story.trim()) return 'יש לספר בקצרה על הבקשה.'
-      if (!(num(amount) > 0)) return 'יש להזין את הסכום המבוקש.'
-      const missing = docs.filter(d => !isOptionalDoc(d) && !files[d])
-      if (missing.length) return `חסר מסמך: ${missing.join(', ')}.`
+      // בקישור האלמנות חסר מסמך לא חוסם: הבקשה נשלחת ומסומנת "חסרים מסמכים"
+      if (!widows) {
+        if (!(num(amount) > 0)) return 'יש להזין את הסכום המבוקש.'
+        const missing = docs.filter(d => !isOptionalDoc(d) && !files[d])
+        if (missing.length) return `חסר מסמך: ${missing.join(', ')}.`
+      }
     }
-    if (s === 3) {
+    if (k === 'send') {
+      if (widows) { const e = extrasError(true); if (e) return e }
       if (!decl) return 'יש לסמן את ההצהרה ולאשר את מדיניות הפרטיות.'
       if (!signed) return 'יש לחתום במסגרת החתימה.'
     }
@@ -186,7 +237,7 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
   }
 
   async function submit() {
-    for (let s = 0; s < STEPS.length; s++) {
+    for (let s = 0; s < keys.length; s++) {
       const e = check(s)
       if (e) { if (s !== step) setStep(s); setError(e); return }
     }
@@ -210,15 +261,29 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
     put('spouse_name', married ? wife.name.trim() : '')
     put('spouse_id_number', married ? digits(wife.id) : '')
     put('relation', me.relation.trim())
+    if (widows) {
+      put('for_who', forWho)
+      put('claimed', (forOther ? claimedOther : claimed) ? '1' : '0')
+      put('deceased_date', isDeceased ? deceased : '')
+      put('no_commitment', noCommit ? '1' : '0')
+      put('declaration', decl ? '1' : '0')
+      if (forOther) {
+        put('submitter_name', submitter.name.trim()); put('submitter_id', digits(submitter.id))
+        put('submitter_phone', submitter.phone.trim()); put('submitter_email', submitter.email.trim())
+        put('submitter_relation', submitter.relation); put('submitter_relation_text', submitter.relationText.trim())
+      }
+    }
     put('referrer', referrer.trim())
-    put('aid_type', reason)
+    put('aid_type', reasonKey)
     put('reason', story.trim())
     put('amount', String(num(amount)))
     put('family', JSON.stringify({ wife: married && wife.name.trim() ? wife : null, kids: kids.filter(k => k.name.trim()) }))
-    put('income', JSON.stringify({
-      husbandJob: inc.husbandJob, husband: num(inc.husband), wifeJob: inc.wifeJob, wife: num(inc.wife),
-      benefits: num(inc.benefits), other: num(inc.other), rent: num(inc.rent), debts: num(inc.debts),
-    }))
+    if (!widows) {
+      put('income', JSON.stringify({
+        husbandJob: inc.husbandJob, husband: num(inc.husband), wifeJob: inc.wifeJob, wife: num(inc.wife),
+        benefits: num(inc.benefits), other: num(inc.other), rent: num(inc.rent), debts: num(inc.debts),
+      }))
+    }
     put('privacy_consent', '1')
     fd.append('signature', sig, 'signature.png')
     let i = 0
@@ -230,7 +295,10 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
       i++
     }
     try {
-      const r = await fetch('/api/medical/submit', { method: 'POST', body: fd })
+      const qs = new URLSearchParams(widows ? { variant: 'widows' } : {})
+      const pv = new URLSearchParams(window.location.search).get('preview')
+      if (pv) qs.set('preview', pv)
+      const r = await fetch(`/api/medical/submit${qs.size ? `?${qs}` : ''}`, { method: 'POST', body: fd })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || !j.ok) { setError(j.error || 'השליחה נכשלה. נסו שוב.'); return }
       setDone({ no: j.requestNo ?? null })
@@ -243,8 +311,8 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
     }
   }
 
-  const lock = registered ? { readOnly: true } : {}
-  const reasonLabel = REASONS.find(r => r[0] === reason)?.[1] ?? ''
+  const lock = own ? { readOnly: true } : {}
+  const reasonLabel = widows ? (reasonKey === 'orphans' ? 'יתומים' : 'אלמנה') : (REASONS.find(r => r[0] === reason)?.[1] ?? '')
   const RECEIVED = 'הבקשה שלך התקבלה בהצלחה ועברה למזכירות לטיפול. עדכון יישלח אליך במייל כשהבקשה תטופל.'
 
   return (
@@ -258,7 +326,7 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
           </div>
           <div className="who">
             <AidIcon name={registered ? 'user' : 'link'} />
-            <span>{registered ? `מחובר: ${who ?? ''} · צאצא רשום` : 'הגשת בקשת סיוע'}</span>
+            <span>{registered ? `מחובר: ${who ?? ''} · צאצא רשום` : widows ? 'סיוע לאלמנות ויתומים' : 'הגשת בקשת סיוע'}</span>
           </div>
         </div>
       </header>
@@ -272,8 +340,9 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
           </div>
         ) : (
           <>
-            <h1>בקשת סיוע<em>.</em></h1>
+            <h1>{widows ? 'הגשת בקשה לסיוע לאלמנות ויתומים' : 'בקשת סיוע'}<em>.</em></h1>
             <p className="lead">ממלאים פעם אחת, ומצרפים את המסמכים. הבקשה מגיעה למזכירות המחלקה, והתשובה תישלח אליכם במייל.</p>
+            {widows && <p className="notice" role="note">{NO_COMMITMENT}</p>}
             {gate === 'form' && (
               <div className="entry">
                 <span className="entry-note">
@@ -287,10 +356,10 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
               <div>
                 {gate === 'form' && (
                   <div className="steps">
-                    {STEPS.map((s, i) => (
-                      <button key={s} type="button" className={i === step ? 'cur' : i < step ? 'done' : undefined}
+                    {keys.map((k, i) => (
+                      <button key={k} type="button" className={i === step ? 'cur' : i < step ? 'done' : undefined}
                         disabled={i > reached} onClick={() => go(i)} aria-current={i === step ? 'step' : undefined}>
-                        <span className="n">{i < step ? <AidIcon name="check" size={12} /> : i + 1}</span>{s}
+                        <span className="n">{i < step ? <AidIcon name="check" size={12} /> : i + 1}</span>{STEP_LABEL[k]}
                       </button>
                     ))}
                   </div>
@@ -302,46 +371,86 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
                       <h2>האם אתם נכדי החתם סופר?</h2>
                       <p className="sub">צאצא רשום באיגוד נכנס, והפרטים שלו ימולאו מהכרטיס. מי שאינו רשום ממלא את הטופס המלא.</p>
                       <div className="reasons gate">
-                        <button type="button" className="reason" onClick={() => setGate('login')}>
+                        <button type="button" className="reason" onClick={() => { setClaimed(true); setGate('login') }}>
                           <b>כן</b><span>כניסה עם תעודת זהות או דרכון, בסיסמה או בקוד</span>
                         </button>
-                        <button type="button" className="reason" onClick={() => setGate('form')}>
+                        <button type="button" className="reason" onClick={() => { setClaimed(false); setGate('form') }}>
                           <b>לא</b><span>ממשיכים ישר לטופס המלא</span>
                         </button>
                       </div>
                     </>
                   )}
 
-                  {gate === 'login' && <AidLogin onSkip={() => setGate('form')} />}
+                  {gate === 'login' && <AidLogin returnTo={widows ? '/aid/widows' : '/medical'} onSkip={() => setGate('form')} />}
 
                   {gate === 'form' && (
                     <>
                       <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden', clipPath: 'inset(50%)', pointerEvents: 'none' }} />
 
-                      {step === 0 && (
+                      {keys[step] === 'personal' && (
                         <>
                           <h2>פרטים אישיים</h2>
-                          <p className="sub">{registered ? 'בדקו שהפרטים נכונים, והשלימו מה שחסר.' : 'הפרטים של מגיש הבקשה ושל המשפחה.'}</p>
-                          {registered && <div className="lockhint"><AidIcon name="lock" />נמשך מכרטיס הצאצא שלך</div>}
-                          <div className={`g2${registered ? ' locked' : ''}`} style={{ marginBottom: 'var(--s4)' }}>
-                            <F label="תעודת זהות" req={!registered} err={err('id')}>
-                              <input className="inp ltr" inputMode="numeric" maxLength={12} value={me.id} onChange={setM('id')} {...lock} {...(registered ? {} : inv('id'))} />
+                          {widows && (
+                            <div className="field" style={{ marginBottom: 'var(--s4)' }}>
+                              <label className="req">עבור מי הבקשה</label>
+                              <div className="seg" role="group" aria-label="עבור מי הבקשה">
+                                <button type="button" aria-pressed={forWho === 'me'} onClick={() => chooseWho('me')}>עבורי</button>
+                                <button type="button" aria-pressed={forWho === 'other'} onClick={() => chooseWho('other')}>עבור מישהו אחר</button>
+                              </div>
+                            </div>
+                          )}
+                          {forOther && (
+                            <>
+                              <div className="sect">פרטי המגיש</div>
+                              <div className="g2" style={{ marginBottom: 'var(--s4)' }}>
+                                <F label="שם המגיש" req><input className="inp" value={submitter.name} onChange={setS('name')} /></F>
+                                <F label="תעודת זהות של המגיש" req><input className="inp ltr" inputMode="numeric" maxLength={12} value={submitter.id} onChange={setS('id')} /></F>
+                                <F label="טלפון המגיש" req><input className="inp ltr" type="tel" value={submitter.phone} onChange={setS('phone')} /></F>
+                                <F label="מייל המגיש" req><input className="inp ltr" type="email" value={submitter.email} onChange={setS('email')} /></F>
+                                <F label="קרבה למקבל הסיוע" req>
+                                  <select className="inp" value={submitter.relation} onChange={setS('relation')}>
+                                    <option value="">בחרו</option>
+                                    {SUBMITTER_RELATIONS.map(r => <option key={r}>{r}</option>)}
+                                  </select>
+                                </F>
+                                {submitter.relation === OTHER_RELATION && <F label="מה הקרבה?" req><input className="inp" value={submitter.relationText} onChange={setS('relationText')} /></F>}
+                              </div>
+                              <div className="sect">פרטי מקבל הסיוע</div>
+                              <div className="field" style={{ marginBottom: 'var(--s4)' }}>
+                                <label className="req">האם מקבל הסיוע הוא נכד החתם סופר?</label>
+                                <div className="seg" role="group" aria-label="נכד החתם סופר">
+                                  <button type="button" aria-pressed={claimedOther === true} onClick={() => setClaimedOther(true)}>כן</button>
+                                  <button type="button" aria-pressed={claimedOther === false} onClick={() => setClaimedOther(false)}>לא</button>
+                                </div>
+                              </div>
+                            </>
+                          )}
+                          <p className="sub">{own ? 'בדקו שהפרטים נכונים, והשלימו מה שחסר.' : 'הפרטים של מגיש הבקשה ושל המשפחה.'}</p>
+                          {own && <div className="lockhint"><AidIcon name="lock" />נמשך מכרטיס הצאצא שלך</div>}
+                          <div className={`g2${own ? ' locked' : ''}`} style={{ marginBottom: 'var(--s4)' }}>
+                            <F label="תעודת זהות" req={!own} err={err('id')}>
+                              <input className="inp ltr" inputMode="numeric" maxLength={12} value={me.id} onChange={setM('id')} {...lock} {...(own ? {} : inv('id'))} />
                             </F>
                           </div>
                           <div className="field" style={{ marginBottom: 'var(--s4)' }}>
                             <label className="req">מצב משפחתי</label>
                             <div className="seg" role="group" aria-label="מצב משפחתי">
-                              {MARITAL_STATUSES.map(m => (
+                              {(widows ? WIDOW_MARITAL : MARITAL_STATUSES).map(m => (
                                 <button key={m} type="button" aria-pressed={me.marital === m}
                                   onClick={() => { setMe(s => ({ ...s, marital: m })); setTouched(t => ({ ...t, marital: true })) }}>{m}</button>
                               ))}
                             </div>
                             {err('marital') && <small className="ferr" role="alert">{err('marital')}</small>}
                           </div>
-                          <div className={`g2${registered ? ' locked' : ''}`} style={{ marginBottom: 'var(--s4)' }}>
-                            <F label="שם פרטי" req={!registered} err={err('first')}><input className="inp" value={me.first} onChange={setM('first')} {...lock} {...(registered ? {} : inv('first'))} /></F>
-                            <F label="שם משפחה" req={!registered} err={err('last')}><input className="inp" value={me.last} onChange={setM('last')} {...lock} {...(registered ? {} : inv('last'))} /></F>
+                          <div className={`g2${own ? ' locked' : ''}`} style={{ marginBottom: 'var(--s4)' }}>
+                            <F label="שם פרטי" req={!own} err={err('first')}><input className="inp" value={me.first} onChange={setM('first')} {...lock} {...(own ? {} : inv('first'))} /></F>
+                            <F label="שם משפחה" req={!own} err={err('last')}><input className="inp" value={me.last} onChange={setM('last')} {...lock} {...(own ? {} : inv('last'))} /></F>
                           </div>
+                          {widows && isDeceased && (
+                            <div className="g2" style={{ marginBottom: 'var(--s4)' }}>
+                              <F label="תאריך הפטירה" req><input className="inp" type="date" value={deceased} onChange={e => setDeceased(e.target.value)} /></F>
+                            </div>
+                          )}
 
                           {married && (
                             <>
@@ -357,13 +466,13 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
 
                           <div className="sect">פרטי קשר</div>
                           <div className="g2">
-                            <div className={registered ? 'locked' : undefined}>
-                              <F label="תאריך לידה" req={!registered} err={err('birth')}><input className="inp" type="date" value={me.birth} onChange={setM('birth')} {...lock} {...(registered ? {} : inv('birth'))} /></F>
+                            <div className={own ? 'locked' : undefined}>
+                              <F label="תאריך לידה" req={!own} err={err('birth')}><input className="inp" type="date" value={me.birth} onChange={setM('birth')} {...lock} {...(own ? {} : inv('birth'))} /></F>
                             </div>
                             <F label="טלפון נייד" req err={err('phone')}><input className="inp ltr" type="tel" value={me.phone} onChange={setM('phone')} {...inv('phone')} /></F>
                             <F label="טלפון נוסף (לא חובה)" err={err('phone2')}><input className="inp ltr" type="tel" value={me.phone2} onChange={setM('phone2')} {...inv('phone2')} /></F>
                             <F label="מייל" req hint="לכאן נשלח את התשובה לבקשה." err={err('email')}><input className="inp ltr" type="email" value={me.email} onChange={setM('email')} {...inv('email')} /></F>
-                            {registered ? (
+                            {own ? (
                               <>
                                 <F label="כתובת"><input className="inp" value={me.address} onChange={setM('address')} /></F>
                                 <F label="עיר"><input className="inp" value={me.city} onChange={setM('city')} /></F>
@@ -376,12 +485,12 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
                                 </div>
                               </F>
                             )}
-                            {!registered && (
+                            {!own && !forOther && (
                               <F label="הקשר למשפחת החתם סופר (לא חובה)" wide><input className="inp" value={me.relation} onChange={setM('relation')} /></F>
                             )}
                           </div>
 
-                          <div className="sect">הילדים</div>
+                          <div className="sect req">{widows && me.marital === ORPHAN ? 'האחים והאחיות (לפחות אחד)' : 'הילדים'}</div>
                           <table className="kids">
                             <thead><tr><th>שם</th><th>תעודת זהות</th><th>תאריך לידה</th><th>מצב</th></tr></thead>
                             <tbody>
@@ -403,25 +512,26 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
                         </>
                       )}
 
-                      {step === 1 && (
+                      {keys[step] === 'request' && (
                         <>
                           <h2>פרטי הבקשה</h2>
-                          <p className="notice" role="note">הגשת הבקשה אינה מהווה התחייבות לתמיכה ואינה מעידה על זכאות.</p>
-                          <div className="sect">סוג התמיכה</div>
-                          <div className="reasons" style={{ marginBottom: 'var(--s5)' }}>
+                          {!widows && <p className="notice" role="note">הגשת הבקשה אינה מהווה התחייבות לתמיכה ואינה מעידה על זכאות.</p>}
+                          {widows && <p className="sub"><b>סוג הבקשה:</b> {reasonLabel} (נקבע לפי המצב המשפחתי)</p>}
+                          {!widows && <div className="sect">סוג התמיכה</div>}
+                          {!widows && <div className="reasons" style={{ marginBottom: 'var(--s5)' }}>
                             {REASONS.map(([k, l, d]) => (
                               <button key={k} type="button" className="reason" aria-pressed={reason === k} onClick={() => setReason(k)}>
                                 <b>{l}</b><span>{d}</span>
                               </button>
                             ))}
-                          </div>
+                          </div>}
                           <div className="g2">
                             <F label="סיבת הבקשה" req wide hint="ספרו בקצרה מה המצב ולמה נדרש הסיוע."><textarea className="inp" maxLength={3000} value={story} onChange={e => setStory(e.target.value)} /></F>
-                            <F label="סכום מבוקש" req hint="ההחלטה הסופית נקבעת בבדיקה."><input className="inp ltr" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} /></F>
+                            <F label={widows ? 'סכום מבוקש (לא חובה)' : 'סכום מבוקש'} req={!widows} hint="ההחלטה הסופית נקבעת בבדיקה."><input className="inp ltr" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} /></F>
                             <F label="רב או ממליץ (לא חובה)"><input className="inp" value={referrer} onChange={e => setReferrer(e.target.value)} /></F>
                           </div>
                           <div className="sect">מסמכים</div>
-                          <p className="sub">תמונה או PDF, עד 10MB לקובץ. אפשר לצלם ישר מהטלפון.</p>
+                          <p className="sub">תמונה או PDF, עד 10MB לקובץ. אפשר לצלם ישר מהטלפון.{widows ? ' אפשר לשלוח גם בלי מסמך שחסר, ונסמן למזכירות שחסר.' : ''}</p>
                           <div className="docs">
                             {[...docs, EXTRA_DOC].map(d => {
                               const f = files[d]
@@ -444,7 +554,7 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
                         </>
                       )}
 
-                      {step === 2 && (
+                      {keys[step] === 'income' && (
                         <>
                           <h2>הצהרת הכנסות</h2>
                           <p className="sub">רמת ההכנסות וההוצאות של הבית, בכל חודש, בשקלים. אם אין, כתבו 0.</p>
@@ -464,7 +574,7 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
                         </>
                       )}
 
-                      {step === 3 && (
+                      {keys[step] === 'send' && (
                         <>
                           <h2>בדיקה ושליחה</h2>
                           <p className="sub">עוד מבט אחד, מאשרים, חותמים ושולחים.</p>
@@ -472,13 +582,19 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
                             <div><span>מגיש</span><b>{`${me.first} ${me.last}`.trim()}</b></div>
                             <div><span>סוג התמיכה</span><b>{reasonLabel}</b></div>
                             <div><span>ילדים</span><b>{kidCount}</b></div>
-                            <div><span>סכום מבוקש</span><b>{num(amount).toLocaleString('en-US')} ₪</b></div>
+                            {(!widows || num(amount) > 0) && <div><span>סכום מבוקש</span><b>{num(amount).toLocaleString('en-US')} ₪</b></div>}
                             <div><span>מסמכים</span><b>{Object.keys(files).filter(k => [...docs, EXTRA_DOC].includes(k)).length}</b></div>
                             <div><span>תשובה תישלח אל</span><b className="ltr">{me.email}</b></div>
                           </div>
+                          {widows && (
+                            <label className="decl">
+                              <input type="checkbox" checked={noCommit} onChange={e => setNoCommit(e.target.checked)} />
+                              <span>{NO_COMMITMENT_CONSENT}</span>
+                            </label>
+                          )}
                           <label className="decl">
                             <input type="checkbox" checked={decl} onChange={e => (e.target.checked ? setPrivacy(true) : setDecl(false))} />
-                            <span>אני מצהיר שכל הפרטים נכונים, ומסכים שהפרטים יישמרו במאגר האיגוד וייבדקו לצורך הטיפול בבקשה.</span>
+                            <span>{forOther ? 'אני מצהיר שאני מגיש את הבקשה בשם מקבל הסיוע, שכל הפרטים נכונים, ' : 'אני מצהיר שכל הפרטים נכונים, '}ומסכים שהפרטים יישמרו במאגר האיגוד וייבדקו לצורך הטיפול בבקשה.</span>
                           </label>
                           <div className="sect req">חתימה</div>
                           <p className="sub" style={{ marginBottom: 'var(--s3)' }}>חתמו באצבע או בעכבר בתוך המסגרת.</p>
@@ -490,7 +606,7 @@ export default function AidWizard({ who, prefill }: { who?: string; prefill?: Ai
 
                       <div className="nav">
                         <button type="button" className="btn" onClick={() => (step === 0 ? (registered ? undefined : setGate('ask')) : go(step - 1))} disabled={step === 0 && registered}>חזרה</button>
-                        {step < STEPS.length - 1
+                        {step < keys.length - 1
                           ? <button type="button" className="btn pri lg" onClick={() => go(step + 1)}>המשך</button>
                           : <button type="button" className="btn pri lg" disabled={busy} onClick={submit}>{busy ? 'שולח...' : 'שליחת הבקשה'}</button>}
                       </div>

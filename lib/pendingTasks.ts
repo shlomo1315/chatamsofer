@@ -7,11 +7,6 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 // לפי ניכוי-ספירה שגרם לפערים כשהיו שורות dismissed יתומות.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const WIDOW_TYPE_LABELS: Record<string, string> = {
-  financial: 'קרן סיוע כספי',
-  food:      'סיוע במזון',
-  general:   'בקשת עזרה כללית',
-}
 
 export interface PendingTask {
   id: string
@@ -36,7 +31,7 @@ const benName = (b: Ben) => [b?.family_name, b?.full_name].filter(Boolean).join(
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getPendingTasks(supabase: SupabaseClient<any>): Promise<PendingTask[]> {
-  const [beneficiaries, loans, maternity, widows, financial, dismissed, lineage, nameChanges] = await Promise.all([
+  const [beneficiaries, loans, maternity, financial, dismissed, lineage, nameChanges] = await Promise.all([
     supabase.from('beneficiaries')
       .select('id, full_name, family_name, created_at')
       .eq('eligibility_status', 'pending')
@@ -47,12 +42,10 @@ export async function getPendingTasks(supabase: SupabaseClient<any>): Promise<Pe
     supabase.from('maternity_aids')
       .select('id, created_at, beneficiary:beneficiary_id(full_name, family_name)')
       .eq('status', 'pending').order('created_at', { ascending: false }).limit(100),
-    supabase.from('widow_requests')
-      .select('id, created_at, request_type, beneficiary:beneficiary_id(full_name, family_name)')
-      .eq('status', 'pending').order('created_at', { ascending: false }).limit(100),
+    // אלמנות ויתומים כבר בתור הסיוע; "בדיקה מעמיקה" ממתינה לטיפול כמו "ממתין"
     supabase.from('financial_aid_requests')
       .select('id, created_at, beneficiary:beneficiary_id(full_name, family_name)')
-      .eq('status', 'pending').order('created_at', { ascending: false }).limit(100),
+      .in('status', ['pending', 'deep_review']).order('created_at', { ascending: false }).limit(100),
     supabase.from('dismissed_pending_tasks').select('entity_type, entity_id'),
     // 🔴 בקשות תיקון סדר דורות — 158 מהן נערמו מ-16.08 בלי להופיע בשום
     // מקום. הן נשמרו, קיבלו API, ופשוט לא נספרו בלוח הבקרה.
@@ -94,8 +87,7 @@ export async function getPendingTasks(supabase: SupabaseClient<any>): Promise<Pe
       // הממתינים לאישור, כאילו כבר טופלה.
       supabase.from('loans').select('beneficiary_id').in('beneficiary_id', pendingBenIds).not('status', 'in', '(pending,awaiting_rabbi_form)'),
       supabase.from('maternity_aids').select('beneficiary_id').in('beneficiary_id', pendingBenIds).neq('status', 'pending'),
-      supabase.from('financial_aid_requests').select('beneficiary_id').in('beneficiary_id', pendingBenIds).neq('status', 'pending'),
-      supabase.from('widow_requests').select('beneficiary_id').in('beneficiary_id', pendingBenIds).neq('status', 'pending'),
+      supabase.from('financial_aid_requests').select('beneficiary_id').in('beneficiary_id', pendingBenIds).not('status', 'in', '(pending,deep_review)'),
     ])
     for (const r of decided) {
       for (const row of (r.data ?? []) as { beneficiary_id: string | null }[]) {
@@ -149,10 +141,6 @@ export async function getPendingTasks(supabase: SupabaseClient<any>): Promise<Pe
     ...(maternity.data ?? []).map((m): PendingTask => ({
       id: m.id, type: 'maternity', name: benName(m.beneficiary as Ben),
       detail: 'בקשת יולדת', href: `/admin/maternity/${m.id}`, createdAt: m.created_at,
-    })),
-    ...(widows.data ?? []).map((w): PendingTask => ({
-      id: w.id, type: 'widow', name: benName(w.beneficiary as Ben),
-      detail: WIDOW_TYPE_LABELS[w.request_type] ?? 'בקשת סיוע', href: `/admin/widows/${w.id}`, createdAt: w.created_at,
     })),
     ...(financial.data ?? []).map((f): PendingTask => ({
       id: f.id, type: 'financial_aid', name: benName(f.beneficiary as Ben),

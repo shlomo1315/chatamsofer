@@ -411,6 +411,9 @@ export interface WidowRequest {
   description?: string
   amount?: number
   status: WidowRequestStatus
+  // בקשה שמקורה בתור הסיוע: הטיפול בה שם
+  aidHref?: string
+  aidType?: 'widow' | 'orphans'
   notes?: string
   reviewed_by?: string
   reviewed_at?: string
@@ -462,7 +465,7 @@ export const WIDOW_SUPPORT_TYPE_LABELS: Record<WidowSupportType, string> = {
 }
 
 // ─── סיוע כספי ───
-export type FinancialAidStatus = 'pending' | 'inquiry' | 'awaiting_decision' | 'approved' | 'rejected'
+export type FinancialAidStatus = 'pending' | 'deep_review' | 'inquiry' | 'awaiting_decision' | 'approved' | 'rejected'
 
 export interface FinancialAidRequest {
   id: string
@@ -480,6 +483,14 @@ export interface FinancialAidRequest {
   referrer?: string | null
   applicant_name?: string | null
   applicant_id_number?: string | null
+  claimed_descendant?: boolean | null
+  match_found?: boolean | null
+  match_method?: 'session' | 'entered_id' | null
+  deceased_date?: string | null
+  submitter?: { name?: string; relation?: string; phone?: string; email?: string } | null
+  submitter_id_number?: string | null
+  missing_docs?: string[] | null
+  duplicate_of?: string[] | null
   applicant_phone?: string | null
   applicant_email?: string | null
   applicant_address?: string | null
@@ -506,6 +517,7 @@ export interface FinancialAidRequest {
 
 export const FINANCIAL_AID_STATUS_LABELS: Record<FinancialAidStatus, string> = {
   pending: 'ממתין לטיפול',
+  deep_review: 'בדיקה מעמיקה',
   inquiry: 'בבירור',
   awaiting_decision: 'נשלח לגורם מאשר',
   approved: 'מאושר',
@@ -514,6 +526,7 @@ export const FINANCIAL_AID_STATUS_LABELS: Record<FinancialAidStatus, string> = {
 
 export const FINANCIAL_AID_STATUS_COLORS: Record<FinancialAidStatus, string> = {
   pending: 'bg-amber-100 text-amber-700',
+  deep_review: 'bg-violet-100 text-violet-700',
   inquiry: 'bg-sky-100 text-sky-700',
   awaiting_decision: 'bg-blue-100 text-blue-700',
   approved: 'bg-green-100 text-green-700',

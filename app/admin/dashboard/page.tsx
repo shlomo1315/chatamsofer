@@ -103,8 +103,8 @@ const getStats = unstable_cache(
       // "כרטיסים טעונים" בדשבורד הראה 52 בזמן שמסך הכרטיסים הראה 49. שני
       // מספרים לאותו דבר = המנהל מפסיק להאמין לשניהם.
       supabase.from('maternity_aids').select(`id, status, ${AWAITING_SELECT}`).eq('status', 'active'),
-      supabase.from('widow_requests').select('id', headCount).eq('status', 'pending'),
-      supabase.from('widow_requests').select('id', headCount).eq('status', 'in_progress'),
+      supabase.from('financial_aid_requests').select('id', headCount).in('aid_type', ['widow', 'orphans']).in('status', ['pending', 'deep_review']),
+      supabase.from('financial_aid_requests').select('id', headCount).in('aid_type', ['widow', 'orphans']).in('status', ['inquiry', 'awaiting_decision']),
       supabase.from('distributions').select('id', headCount).in('status', ['planning', 'active']),
       supabase.from('financial_aid_requests').select('id', headCount).eq('status', 'pending'),
       supabase.from('financial_aid_requests').select('id', headCount).eq('status', 'awaiting_decision'),

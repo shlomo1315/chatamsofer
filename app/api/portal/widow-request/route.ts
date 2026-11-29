@@ -85,13 +85,26 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'הפרופיל אינו מאושר עדיין' }, { status: 403 })
   }
 
-  const { error } = await admin.from('widow_requests').insert({
+  // אלמנות וסיוע הן מערכת אחת: הבקשה נכנסת לתור הסיוע, לבדיקה מעמיקה
+  const typeLabel = request_type === 'food' ? 'סיוע במזון' : request_type === 'general' ? 'בקשה כללית' : 'סיוע כספי'
+  const desc = description ? String(description).trim() : ''
+  const row = {
     beneficiary_id: String(beneficiary_id),
-    request_type: String(request_type),
-    description: description ? String(description).trim() : null,
+    aid_type: 'widow',
+    reason: desc ? `${typeLabel}: ${desc}` : typeLabel,
     amount: amountValue,
-    status: 'pending',
-  })
+    applicant_id_number: ben.id_number ?? null,
+    claimed_descendant: true,
+    match_found: true,
+    match_method: 'session',
+  }
+  let { error } = await admin.from('financial_aid_requests').insert({ ...row, status: 'deep_review' })
+  // המיגרציה (עמודות וסטטוס חדשים) טרם רצה: נופלים לשמירה בסיסית
+  if (error) {
+    const { claimed_descendant: _c, match_found: _m, match_method: _x, ...basic } = row
+    void _c; void _m; void _x
+    ;({ error } = await admin.from('financial_aid_requests').insert({ ...basic, status: 'pending' }))
+  }
 
   if (error) {
     console.error('[widow-request]', error.message)
@@ -101,7 +114,6 @@ export async function POST(request: NextRequest) {
   // אישור קבלה מהאיגוד (לא חוסם את הבקשה אם המייל נכשל)
   if (ben.email) {
     const benEmail = ben.email
-    const typeLabel = request_type === 'food' ? 'סיוע במזון' : request_type === 'general' ? 'בקשה כללית' : 'סיוע כספי'
     void (async () => {
       const mail = requestReceivedEmail({
         type: 'widow',

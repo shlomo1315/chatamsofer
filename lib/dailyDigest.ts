@@ -98,8 +98,8 @@ export async function buildDigestData(db: SupabaseClient, ref = new Date()): Pro
     db.from('distribution_recipients').select('id', hc).gte('registered_at', since),
     db.from('distribution_recipients').select('id', hc).eq('approval_status', 'pending'),
 
-    db.from('widow_requests').select('id', hc).eq('status', 'pending'),
-    db.from('financial_aid_requests').select('id', hc).eq('status', 'pending'),
+    db.from('financial_aid_requests').select('id', hc).in('status', ['pending', 'deep_review']).in('aid_type', ['widow', 'orphans']),
+    db.from('financial_aid_requests').select('id', hc).in('status', ['pending', 'deep_review']).or('aid_type.is.null,aid_type.not.in.(widow,orphans)'),
 
     // סכום שנמסר היום — נתון כספי, לכן נשלף ולא נספר.
     db.from('loans').select('approved_amount, amount').gte('disbursed_at', since),
