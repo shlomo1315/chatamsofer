@@ -82,6 +82,8 @@ export function israelDateTime(iso: string): { date: string; time: string } | nu
  * והסינון המדויק לפי התאריך בשעון ישראל נעשה כאן.
  * 🔴 lockedHome: קישור נעול רואה רק את הסניף שלו.
  */
+const IN_CHUNK = 50
+
 export async function loadCharges(db: SupabaseClient, sel: DateSelection, lockedHome: string | null): Promise<DonorCharge[]> {
   const { first, last } = selectionBounds(sel)
   const since = new Date(Date.parse(first) - DAY_MS).toISOString()
@@ -109,8 +111,10 @@ export async function loadCharges(db: SupabaseClient, sel: DateSelection, locked
   if (aids.error) throw new Error('שליפת החיובים נכשלה')
   const ids = aids.rows.map(a => String(a.id))
   const withReceipts = new Set<string>()
-  for (let i = 0; i < ids.length; i += 150) {
-    const { data, error: e } = await db.from('recovery_receipts').select('aid_id').in('aid_id', ids.slice(i, i + 150))
+  // ⚠️ בקבוצות של 50: ה-nginx שמול המסד דוחה תשובה שכותרת ה-Content-Location שלה
+  // (שמחזירה את כל ה-URL) ארוכה מ-4KB. 150 מזהים הפילו את כל הדוח לנדיב.
+  for (let i = 0; i < ids.length; i += IN_CHUNK) {
+    const { data, error: e } = await db.from('recovery_receipts').select('aid_id').in('aid_id', ids.slice(i, i + IN_CHUNK))
     if (e) throw new Error('שליפת החיובים נכשלה')
     for (const r of data ?? []) withReceipts.add(String((r as { aid_id: unknown }).aid_id))
   }
