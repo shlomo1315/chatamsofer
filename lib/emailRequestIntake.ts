@@ -50,7 +50,7 @@ import { mergeTwinAttachments } from './twinAttachments'
 // משמש גם את חסימת הקליטה (מחלקה סגורה) וגם את בניית קישורי הטיוטה.
 export const REQ_TO_DEPT: Partial<Record<ReqType, GatedDepartment>> = {
   birth: 'maternity', silent_birth: 'maternity',
-  loan: 'gemach', financial_aid: 'financial_aid', widow: 'widows',
+  loan: 'gemach', financial_aid: 'financial_aid', widow: 'financial_aid',
 }
 
 // הודעת הסגירה נכתבת בהגדרות כטקסט חופשי — מנוקה לפני הכנסה ל-HTML של המייל.

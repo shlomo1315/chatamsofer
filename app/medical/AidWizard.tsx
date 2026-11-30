@@ -100,7 +100,9 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
 }
 
 export default function AidWizard({ who, prefill, variant }: { who?: string; prefill?: AidPrefill; variant?: 'widows' }) {
-  const widows = variant === 'widows'
+  // סוג הבקשה נבחר בטופס עצמו. הקישור /aid/widows רק בוחר מראש "אלמנות ויתומים"
+  const [kind, setKind] = useState<'medical' | 'widows'>(variant === 'widows' ? 'widows' : 'medical')
+  const widows = kind === 'widows'
   const registered = !!prefill
   const p = prefill
   const keys: StepKey[] = widows ? ['personal', 'request', 'send'] : ['personal', 'request', 'income', 'send']
@@ -389,6 +391,15 @@ export default function AidWizard({ who, prefill, variant }: { who?: string; pre
 
                       {keys[step] === 'personal' && (
                         <>
+                          <div className="sect">סוג הבקשה</div>
+                          <div className="reasons" role="group" aria-label="סוג הבקשה" style={{ marginBottom: 'var(--s5)' }}>
+                            {([['medical', 'סיוע רפואי', 'מחלה, טיפול או הוצאה רפואית, וגם שאר סוגי הסיוע'], ['widows', 'אלמנות ויתומים', 'בקשה של אלמנה, אלמן או יתומים']] as const).map(([k, l, d]) => (
+                              <button key={k} type="button" className="reason" aria-pressed={kind === k}
+                                onClick={() => { setKind(k); setMe(s => ({ ...s, marital: toMarital(s.marital, k === 'widows') })) }}>
+                                <b>{l}</b><span>{d}</span>
+                              </button>
+                            ))}
+                          </div>
                           <h2>פרטים אישיים</h2>
                           {widows && (
                             <div className="field" style={{ marginBottom: 'var(--s4)' }}>

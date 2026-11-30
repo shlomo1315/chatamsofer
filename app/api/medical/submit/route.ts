@@ -51,9 +51,9 @@ function labeledDocs(f: FormData, aidType: keyof typeof NEED) {
 
 // הגשת בקשת סיוע רפואי מהטופס הציבורי. המבקש מקבל רק אישור קבלה, בלי שום מידע על הרשומות.
 export async function POST(request: NextRequest) {
-  // קישור האלמנות והיתומים (/aid/widows) הוא אותו תור סיוע, עם שער משלו
+  // קישור האלמנות והיתומים (/aid/widows) הוא אותו תור סיוע,
   const widows = request.nextUrl.searchParams.get('variant') === WIDOWS_VARIANT
-  const gate = widows ? 'widows' : 'financial_aid'
+  const gate = 'financial_aid'
   if (!(await isDepartmentAccessible(gate, request.nextUrl.searchParams.get('preview')))) {
     return NextResponse.json({ error: departmentClosedMessage(gate), departmentClosed: true }, { status: 403 })
   }

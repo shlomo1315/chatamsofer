@@ -5,7 +5,7 @@
 // נכנס. הבדיקות כאן מקבעות את הצמצום, ובעיקר את התנהגות הנפילה: ערך לא מוכר
 // אינו סוגר את הכל (מסך ריק שנראה כמו תקלה במערכת).
 import { describe, it, expect } from 'vitest'
-import { previewGates, GATED_DEPARTMENTS } from './departmentGates'
+import { previewGates, resolveGates, GATED_DEPARTMENTS } from './departmentGates'
 
 describe('previewGates — צמצום התצוגה המוקדמת', () => {
   it('only=gemach → רק גמ"ח פתוח, כל השאר סגור', () => {
@@ -13,7 +13,6 @@ describe('previewGates — צמצום התצוגה המוקדמת', () => {
     expect(gates.gemach).toBe(true)
     expect(gates.maternity).toBe(false)
     expect(gates.financial_aid).toBe(false)
-    expect(gates.widows).toBe(false)
     expect(gates.holidays).toBe(false)
   })
 
@@ -43,5 +42,17 @@ describe('previewGates — צמצום התצוגה המוקדמת', () => {
   it('מחזיר מפתח לכל מחלקה מוגדרת — בלי undefined שיתפרש כסגור', () => {
     const gates = previewGates('maternity')
     for (const dept of GATED_DEPARTMENTS) expect(typeof gates[dept]).toBe('boolean')
+  })
+})
+
+describe('שער סיוע אחד', () => {
+  it('אין שער נפרד לאלמנות ויתומים', () => {
+    expect(GATED_DEPARTMENTS).not.toContain('widows')
+  })
+
+  it('מפתח widows ישן במסד לא משפיע ולא חוסם', () => {
+    const { gates } = resolveGates(JSON.stringify({ maternity: 'open', financial_aid: 'open', widows: 'closed' }))
+    expect(gates.financial_aid).toBe(true)
+    expect('widows' in gates).toBe(false)
   })
 })
