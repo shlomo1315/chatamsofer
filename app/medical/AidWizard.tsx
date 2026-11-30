@@ -336,17 +336,13 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
             <h1>{widows ? 'בקשת סיוע לאלמנות ויתומים' : 'בקשת סיוע'}</h1>
             <section className="pf-warn" role="note" aria-labelledby="pf-warn-t">
               <strong id="pf-warn-t">שימו לב</strong>
-              <p>טופס זה מיועד <b>אך ורק לנכדי החתם סופר המאומתים במערכת האיגוד</b>, ובשני מקרים בלבד:</p>
-              <ul>
-                <li>אלמנות ויתומים</li>
-                <li>סיוע רפואי במקרים מורכבים</li>
-              </ul>
-              <p>מחלקת הסיוע מטפלת במקרים קשים וחריגים בלבד. בקשה שאינה עומדת בתנאים אלה לא תטופל.</p>
+              <p>טופס זה מיועד <b>לנכדי החתם סופר בלבד</b>, ונועד לעת עתה אך ורק לבקשות עבור אלמנות ויתומים או עבור הוצאות רפואה חריגות. נא לא להגיש בקשות בנושאים אחרים.</p>
+              <p>מחלקת הסיוע מטפלת במקרים קשים וחריגים בלבד.</p>
               <p>{NO_COMMITMENT}</p>
             </section>
 
             {gate === 'intro' && (
-              <button type="button" className="pf-go" onClick={() => setGate('ask')}>עומדים בתנאים? להמשך הגשת הבקשה</button>
+              <button type="button" className="pf-go" onClick={() => setGate('ask')}>להגשת בקשה בנושאים הנ&quot;ל לחצו כאן</button>
             )}
 
             {gate !== 'intro' && (
@@ -362,13 +358,13 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                   {gate === 'ask' && (
                     <>
                       <h2>האם אתם נכדי החתם סופר?</h2>
-                      <p className="sub">צאצא רשום באיגוד נכנס, והפרטים שלו ימולאו מהכרטיס. מי שאינו רשום ממלא את הטופס המלא.</p>
+                      <p className="sub">צאצא רשום באיגוד נכנס, והפרטים שלו ימולאו מהכרטיס.</p>
                       <div className="reasons gate">
                         <button type="button" className="reason" onClick={() => window.location.assign(portalLoginHref(widows ? '/aid/widows' : '/medical'))}>
                           <b>כן</b><span>כניסה עם תעודת זהות או דרכון, בסיסמה או בקוד</span>
                         </button>
                         <button type="button" className="reason" onClick={() => { setClaimed(false); setGate('form') }}>
-                          <b>לא</b><span>ממשיכים ישר לטופס המלא</span>
+                          <b>לא</b>
                         </button>
                       </div>
                     </>
