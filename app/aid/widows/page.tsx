@@ -5,13 +5,13 @@ import { isDepartmentAccessible, closedMessageFor } from '@/lib/departmentGates'
 import { isSkipLogin } from '@/lib/portalNext'
 
 export const metadata: Metadata = {
-  title: 'הגשת בקשה לסיוע לאלמנות ויתומים | איגוד צאצאי החתם סופר',
-  description: 'הגשת בקשה לסיוע לאלמנות ויתומים. אין התחייבות למענק, וכל בקשה עוברת בדיקה מעמיקה.',
+  title: 'הגשת בקשה לסיוע לאלמנות | איגוד צאצאי החתם סופר',
+  description: 'הגשת בקשה לסיוע לאלמנות. אין התחייבות למענק, וכל בקשה עוברת בדיקה מעמיקה.',
 }
 
 export const dynamic = 'force-dynamic'
 
-// קישור משותף לאלמנות ויתומים. השמירה בתור הסיוע: /api/medical/submit?variant=widows
+// קישור משותף לאלמנות. השמירה בתור הסיוע: /api/medical/submit?variant=widows
 export default async function Page({ searchParams }: { searchParams: Promise<{ preview?: string; gate?: string }> }) {
   const { preview, gate } = await searchParams
   if (!(await isDepartmentAccessible('financial_aid', preview))) {
