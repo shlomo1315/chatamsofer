@@ -47,7 +47,7 @@ describe('מייל נכנס — עזר לחגים ב-c@ וסיוע ב-h@', () =>
     const [to, subject, html, , opts] = deliver.mock.calls[0]
     expect(to).toBe('family@example.com')
     expect(subject).toBe('פנייתכם התקבלה · עזר לחגים')
-    expect(html).toContain('אגף עזר לחגים')
+    expect(html).toContain('השובר יישלח רק לכתובת המייל הרשומה')
     expect(opts.fromEmail).toBe('c@chasamsofer.info')
   })
 
