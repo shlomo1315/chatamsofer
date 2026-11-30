@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import AidIcon from '@/components/admin/AidIcon'
+import DataTable, { type Column } from '@/components/ui/DataTable'
 import {
   ST, STH, ST_ORDER, REASONS, REASON_LABEL, NEED, isOptionalDoc, displayStatus, parseManagerReply,
   asFamily, asIncome, totalIncome, souls, perCapita, ageFrom, fmtMoney, fmtDate, fmtShort, fmtDateTime,
@@ -109,6 +110,25 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
 
   const open = requests.find(r => r.id === cur) ?? null
 
+  const columns = useMemo<Column<AidRow>[]>(() => [
+    { key: 'request_no', header: 'מס׳', kind: 'number', sortable: true, value: r => r.request_no ?? 0, render: r => <span className="text-ink-soft tabular-nums">{no(r)}</span> },
+    {
+      key: 'name', header: 'שם', sortable: true, value: r => aidPersonName(r) || '',
+      render: r => (
+        <div>
+          <b className="font-semibold text-ink">{aidPersonName(r) || 'ללא שם'} <PrevTag text={prevOf.get(r.id) ?? null} /></b>
+          {subLine(r, displayStatus(r)) && <small className="block text-xs text-ink-soft">{subLine(r, displayStatus(r))}</small>}
+        </div>
+      ),
+    },
+    { key: 'id_number', header: 'מספר זהות', sortable: true, value: r => r.beneficiary?.id_number || r.applicant_id_number || '', render: r => <span className="tabular-nums">{r.beneficiary?.id_number || r.applicant_id_number || '—'}</span> },
+    { key: 'aid_type', header: 'סיבה', sortable: true, value: r => REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע', render: r => REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע' },
+    { key: 'source', header: 'מקור', sortable: true, value: r => sourceLabel(r), render: r => sourceLabel(r) },
+    { key: 'created_at', header: 'הוגשה', kind: 'date', sortable: true, value: r => r.created_at ?? '', render: r => <span className="tabular-nums">{fmtShort(r.created_at)}</span> },
+    { key: 'requested_amount', header: 'סכום מבוקש', kind: 'number', sortable: true, value: r => r.requested_amount ?? 0, render: r => <span className="font-semibold tabular-nums">{r.requested_amount ? fmtMoney(r.requested_amount) : '—'}</span> },
+    { key: 'status', header: 'סטטוס', sortable: true, value: r => ST[displayStatus(r)], render: r => <Pill st={displayStatus(r)} /> },
+  ], [prevOf])
+
   const copyLink = async () => {
     await navigator.clipboard.writeText(`${location.origin}/medical/new`).catch(() => {})
     setCopied(true); setTimeout(() => setCopied(false), 1800)
@@ -124,13 +144,6 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
         </div>
       </div>
 
-      {/* "משפחות נתמכות" הוסתר: הכול מנוהל כאן, באגף הסיוע */}
-      <nav className="tabs">
-        <a className="on" aria-current="page">בקשות</a>
-        <Link href="/admin/distributions">תמיכה חודשית</Link>
-        <Link href="/admin/reports">דוחות</Link>
-        <button onClick={() => setEditMgr(true)}>הגדרות</button>
-      </nav>
       <div className="mgrline">
         <AidIcon name="mail" />
         {mgrEmail
@@ -159,27 +172,16 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
         ))}
       </div>
 
-      <div className="tablewrap">
-        <table className="t">
-          <thead><tr><th>מס׳</th><th>שם</th><th>סיבה</th><th>מקור</th><th>הוגשה</th><th>סכום מבוקש</th><th>סטטוס</th></tr></thead>
-          <tbody>
-            {list.map(r => {
-              const st = displayStatus(r)
-              return (
-                <tr key={r.id} className={r.id === cur ? 'sel' : ''} onClick={() => setCur(r.id)} style={{ cursor: 'pointer' }}>
-                  <td className="id">{no(r)}</td>
-                  <td className="nm"><b>{aidPersonName(r) || 'ללא שם'} <PrevTag text={prevOf.get(r.id) ?? null} /></b><small>{subLine(r, st)}</small></td>
-                  <td>{REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע'}</td>
-                  <td>{sourceLabel(r)}</td>
-                  <td className="num">{fmtShort(r.created_at)}</td>
-                  <td className="amt">{r.requested_amount ? fmtMoney(r.requested_amount) : '—'}</td>
-                  <td><Pill st={st} /></td>
-                </tr>
-              )
-            })}
-            {list.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--faint)', padding: 32 }}>אין בקשות להצגה</td></tr>}
-          </tbody>
-        </table>
+      {/* אותו רכיב טבלה כמו בצאצאים */}
+      <div className="aidtable">
+        <DataTable
+          data={list}
+          columns={columns}
+          tableId="financial-aid"
+          arrangeable
+          onRowClick={row => setCur(row.id)}
+          emptyMessage="אין בקשות להצגה"
+        />
       </div>
       <div className="mlist">
         {list.map(r => {
