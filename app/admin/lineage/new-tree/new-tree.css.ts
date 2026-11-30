@@ -1,0 +1,117 @@
+// עיצוב לשונית "עץ הדורות החדש" — מועתק מהמוקאפ שאושר ("ב׳ · העץ", mockup-lineage-approve-up.html, 30.11).
+// ממוקד תחת .nt כדי לא להשפיע על שאר המסכים. body של המוקאפ = .nt.
+// ההבדלים היחידים: חיפוש אדם ותיבת החסימה (אין להם מקבילה במוקאפ), ובלי hqbar (כלי של המוקאפ בלבד).
+export const NEW_TREE_CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;800&family=Frank+Ruhl+Libre:wght@500;700;900&display=swap');
+.nt{
+  --bg:#f4f0e7;--card:#fbf9f3;--ink:#1d1b17;--mut:#6b665a;--line:#ddd6c5;
+  --ok:#2c7a4b;--ok-bg:#dcecdf;--wait:#b9a76f;--wait-bg:#efe8d3;--acc:#7a2e2e;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
+  --r:10px;--t0:13px;--t1:15px;--t2:19px;--t3:24px;--t4:32px;--t5:44px;
+  margin:0;background:var(--bg);color:var(--ink);font-family:Assistant,sans-serif;font-size:var(--t1);line-height:1.55;min-height:100vh;direction:rtl
+}
+.nt *{box-sizing:border-box}
+.nt button{font:inherit;cursor:pointer;color:inherit}
+.nt .num{font-variant-numeric:tabular-nums}
+.nt bdi{unicode-bidi:isolate}
+.nt .wrap{max-width:1280px;margin:0 auto;padding:var(--s5)}
+.nt h1{font:900 var(--t4)/1.15 'Frank Ruhl Libre',serif;margin:0 0 var(--s4);text-wrap:balance}
+.nt .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+.nt .back{display:inline-block;margin-bottom:var(--s3);font-size:var(--t0);color:var(--acc);font-weight:700;text-decoration:none}
+
+/* ---- הכלל ---- */
+.nt .rule{display:grid;grid-template-columns:1fr 1fr;margin-bottom:var(--s5);overflow:hidden}
+.nt .rule>div{padding:var(--s4) var(--s5);display:grid;grid-template-columns:44px 1fr;gap:var(--s3);align-items:center}
+.nt .rule>div+div{border-inline-start:1px solid var(--line)}
+.nt .rule .ar{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font:900 24px/1 Assistant}
+.nt .rule .up .ar{background:var(--ok);color:#fff}
+.nt .rule .down .ar{background:var(--wait-bg);color:var(--mut);position:relative}
+.nt .rule .down .ar::after{content:"";position:absolute;width:30px;height:2px;background:var(--acc);transform:rotate(-45deg)}
+.nt .rule b{display:block;font:700 var(--t2)/1.25 'Frank Ruhl Libre',serif}
+.nt .rule span{color:var(--mut);font-size:var(--t0)}
+
+.nt .grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:var(--s5);align-items:start}
+.nt .lbl{font-size:var(--t0);color:var(--mut);font-weight:600;letter-spacing:.02em;margin:0 0 var(--s3)}
+
+/* ---- חיפוש אדם (אין במוקאפ: בלעדיו אי אפשר להגיע לאדם בעץ של 11 אלף נפשות) ---- */
+.nt .find{margin-bottom:var(--s4);position:relative}
+.nt .find input{width:100%;min-height:44px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;font:inherit;color:var(--ink)}
+.nt .hits{position:absolute;inset-inline:0;top:100%;z-index:5;margin-top:4px;background:#fff;border:1px solid var(--line);border-radius:8px;max-height:320px;overflow:auto}
+.nt .hits button{display:flex;gap:var(--s2);align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:8px 14px;border:0;border-top:1px solid var(--line);background:none;text-align:start}
+.nt .hits button:first-child{border-top:0}
+.nt .hits button:hover{background:#f1ecdf}
+.nt .hits small{color:var(--acc);font-weight:700;white-space:nowrap}
+
+/* ---- סולם הדורות ---- */
+.nt .ladder{padding:var(--s4) var(--s5)}
+.nt .lad{display:grid;grid-template-columns:56px 1fr 88px;gap:var(--s3);align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.nt .lad:first-of-type{border-top:0}
+.nt .lad .g{font:700 var(--t1)/1 'Frank Ruhl Libre',serif;color:var(--acc)}
+.nt .lad .n{text-align:end;font-size:var(--t0);direction:ltr}
+.nt .lad .n b{font-size:var(--t1)}
+.nt .lad.hit{background:#eef5ef}
+.nt .bar{height:8px;border-radius:4px;background:var(--wait-bg);overflow:hidden}
+.nt .bar i{display:block;height:100%;background:var(--ok);transition:width .5s ease-out}
+
+/* ---- פאנל פעולה ---- */
+.nt .act{padding:var(--s5);position:sticky;top:64px}
+.nt .act h2{font:900 var(--t3)/1.2 'Frank Ruhl Libre',serif;margin:0 0 var(--s1);text-wrap:balance}
+.nt .act .gtag{color:var(--acc);font-weight:700;margin-bottom:var(--s4)}
+.nt .eff{list-style:none;margin:0 0 var(--s4);padding:0}
+.nt .eff li{display:grid;grid-template-columns:28px 1fr;gap:var(--s2);padding:var(--s2) 0;border-top:1px solid var(--line);font-size:var(--t0)}
+.nt .eff li:first-child{border-top:0}
+.nt .eff .i{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:14px}
+.nt .eff .iu{background:var(--ok);color:#fff}.nt .eff .ik{background:var(--ok-bg);color:var(--ok)}.nt .eff .id{background:var(--wait-bg);color:var(--mut)}
+.nt .eff b{display:block;font-size:var(--t1)}
+.nt .btn{border:1px solid var(--ink);background:transparent;border-radius:8px;padding:12px 18px;min-height:48px;font-weight:800;width:100%}
+.nt .btn.main{background:var(--ok);border-color:var(--ok);color:#fff}
+.nt .btn.main[disabled]{background:#c9c5b8;border-color:#c9c5b8;cursor:default}
+.nt .btn:active:not([disabled]){transform:scale(.98)}
+.nt .note{font-size:var(--t0);color:var(--mut);margin:var(--s3) 0 0}
+.nt .log{margin-top:var(--s4);border-top:1px solid var(--line);padding-top:var(--s3);font-size:var(--t0)}
+.nt .log div{padding:3px 0;color:var(--mut)}
+.nt .log u{color:var(--acc);cursor:pointer}
+.nt .log .gone{text-decoration:line-through;opacity:.6}
+.nt .block{margin:0 0 var(--s4);padding:var(--s3) var(--s4);border:1px solid var(--acc);border-radius:8px;background:#f6e9e6;font-size:var(--t0)}
+.nt .block b{display:block;font-size:var(--t1);color:var(--acc)}
+.nt .block a{color:var(--acc);font-weight:700}
+.nt .err{margin:var(--s3) 0 0;color:var(--acc);font-size:var(--t0);font-weight:700}
+
+/* ---- העץ לפי דורות ---- */
+.nt .tree{padding:var(--s5) var(--s4)}
+.nt .trow{display:grid;grid-template-columns:72px 1fr;gap:var(--s3);align-items:center;position:relative}
+.nt .trow .g{font:900 var(--t2)/1 'Frank Ruhl Libre',serif;color:var(--acc)}
+.nt .trow .g small{display:block;font:400 11px/1.4 Assistant;color:var(--mut);margin-top:2px}
+.nt .tnodes{display:flex;flex-wrap:wrap;gap:var(--s2);justify-content:center;padding:var(--s2) 0}
+.nt .stem{display:grid;grid-template-columns:72px 1fr;gap:var(--s3)}
+.nt .stem i{display:block;width:2px;height:22px;margin:0 auto;background:var(--line);position:relative}
+.nt .stem i.on{background:var(--ok)}
+.nt .stem i.on::after{content:"▲";position:absolute;top:-4px;left:50%;transform:translateX(-50%);color:var(--ok);font-size:10px}
+.nt .node{display:flex;gap:var(--s2);align-items:center;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;min-height:44px;font-weight:700;text-align:start;transition:opacity .2s,box-shadow .2s}
+.nt .node .dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--wait)}
+.nt .node.ok .dot{background:var(--ok)}
+.nt .node.up{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok-bg);border-style:dashed}
+.nt .node.sel{box-shadow:0 0 0 2px var(--ink);border-style:solid;border-color:var(--ink)}
+.nt .node.fade{opacity:.45}
+.nt .node small{display:block;font-weight:600;font-size:11px;color:var(--ok)}
+.nt .node.kid{font-weight:600;font-size:var(--t0);padding:6px 10px}
+.nt .kidnote{text-align:center;font-size:var(--t0);color:var(--mut);margin-top:var(--s1)}
+.nt .kidnote b{color:var(--acc)}
+.nt .more{font-size:var(--t0);color:var(--mut);align-self:center}
+
+@keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.04)}100%{transform:scale(1)}}
+.nt .just{animation:pop .35s ease-out}
+
+@media(max-width:860px){
+  .nt .wrap{padding:var(--s4)}
+  .nt h1{font-size:var(--t3)}
+  .nt .rule{grid-template-columns:1fr}
+  .nt .rule>div+div{border-inline-start:0;border-top:1px solid var(--line)}
+  .nt .rule>div{padding:var(--s3) var(--s4)}
+  .nt .grid{grid-template-columns:1fr}
+  .nt .act{position:static}
+  .nt .tree{padding:var(--s3)}
+  .nt .trow,.nt .stem{grid-template-columns:48px 1fr}
+}
+@media(prefers-reduced-motion:reduce){.nt *{transition:none!important;animation:none!important}}
+`

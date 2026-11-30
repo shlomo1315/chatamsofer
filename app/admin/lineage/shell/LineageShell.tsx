@@ -77,6 +77,7 @@ export default function LineageShell(p: Props) {
               </button>
             ))}
             <Link href="/admin/lineage/ladder">מאושרים</Link>
+            <Link href="/admin/lineage/new-tree">עץ הדורות החדש</Link>
           </div>
           <div className="flt">
             <select value={trunk} aria-label="סינון לפי גזע" onChange={e => setTrunk(Number(e.target.value))}>
