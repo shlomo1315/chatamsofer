@@ -31,6 +31,7 @@ import { resolveDeepLinkAction } from '@/lib/deepLinkAction'
 import EditableText, { EditProvider } from './EditableText'
 import PersonalArea from '@/components/portal/PersonalArea'
 import { SCREEN_TARGETS, isPortalScreen } from '@/lib/portalScreens'
+import { sanitizePortalNext, skipLoginHref, type PortalNext } from '@/lib/portalNext'
 import {
   Search, AlertCircle, Loader2, CheckCircle2, User,
   Baby, Gift, ChevronLeft, Phone, MapPin, Mail, Landmark,
@@ -1286,6 +1287,10 @@ const HP_CSS = `
 .hp-root .hp-go:hover svg{transform:translateX(-3px)}
 .hp-root .hp-trust{display:flex;justify-content:center;align-items:center;gap:6px;color:var(--ink-3);font-size:var(--t1);margin-top:20px}
 .hp-root .hp-trust svg{color:var(--ok)}
+.hp-root .hp-next{text-align:center;margin-top:16px;font-size:var(--t1);color:var(--ink-3)}
+.hp-root .hp-next p{margin:0 0 8px}
+.hp-root .hp-next a{display:inline-block;padding:10px 16px;border:1px solid var(--line-2);border-radius:12px;color:var(--act-2);font-weight:600;text-decoration:none;background:#fff}
+.hp-root .hp-next a:hover{border-color:var(--act)}
 .hp-root .hp-flow{flex-direction:column;gap:20px}
 .hp-root .hp-flow>*{width:100%;max-width:448px}
 .hp-root .hp-flow button svg{flex:none}
@@ -1696,6 +1701,10 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
   const intendedAction = useRef<'birth' | 'loan' | 'docs' | 'aid' | 'details' | 'holiday' | null>(null)
   // מונה ניסיונות לפתיחת ה-deep-link — מגן מפני לולאת רינדור (ראו ה-effect)
   const deepLinkTries = useRef(0)
+  // הגיעו מטופס הסיוע (?next=/medical): אחרי הכניסה חוזרים אליו במקום לאזור האישי.
+  // ref ללוגיקה (גם בשחזור הסשן שב-effect הראשון), state לתצוגה
+  const portalNextRef = useRef<PortalNext | null>(null)
+  const [portalNext, setPortalNext] = useState<PortalNext | null>(null)
 
   // Loan modal
   const [loanModalOpen, setLoanModalOpen] = useState(false)
@@ -2082,7 +2091,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
           setAuthRejectReason(data.rejectionReason || '')
           setAuthMode('login')
           setPhoneStep(''); setEmailStep(''); setAuthCode('')
-          setAuthView(intendedAction.current ? 'login' : 'intro')
+          setAuthView(intendedAction.current || portalNextRef.current ? 'login' : 'intro')
           setBenefitsSentTo(null); setBenefitsErr(''); setStatusSentTo(null); setStatusErr('')
           setStep('portal-auth')
         }
@@ -2108,7 +2117,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
           setAuthRejectReason(data.rejectionReason || '')
           setAuthMode('login')
           setPhoneStep(''); setEmailStep(''); setAuthCode('')
-          setAuthView(intendedAction.current ? 'login' : 'intro')
+          setAuthView(intendedAction.current || portalNextRef.current ? 'login' : 'intro')
           setBenefitsSentTo(null); setBenefitsErr(''); setStatusSentTo(null); setStatusErr('')
           setStep('portal-auth')
         }
@@ -2120,6 +2129,8 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
 
   // ── אימות פורטל: כניסה עם סיסמה / הגדרת סיסמה דרך קוד למייל ──
   const enterDashboard = (b: FoundBeneficiary, docs: Record<string, { url: string; name: string }>) => {
+    // העוגייה כבר נקבעה בכניסה, והטופס יתמלא ממנה
+    if (portalNextRef.current) { window.location.assign(portalNextRef.current); return }
     setBeneficiary(b)
     setExistingDocs(docs ?? {})
     setReplaceDoc({})
@@ -3253,6 +3264,17 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
     const inv = params.get('invite')
     if (inv) setInviteToken(inv)
 
+    // הגיעו מטופס הסיוע: אותה כניסה בדיוק, ואחריה חזרה לטופס. מי שכבר מחובר חוזר מיד.
+    const next = sanitizePortalNext(params.get('next'))
+    if (next) {
+      portalNextRef.current = next
+      setPortalNext(next)
+      fetch('/api/portal/session', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => { if (d?.ok && d.beneficiary) window.location.assign(next) })
+        .catch(() => {})
+    }
+
     // קישור חתום מהמייל (/my/...): הנתיב כבר קבע סשן, כאן משחזרים את המנוי ופותחים את המסך.
     // בלי סשן תקף נשארים בכניסה הרגילה, עם הודעה ידידותית אם הקישור פג.
     const go = params.get('go')
@@ -4192,6 +4214,13 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
               <EditableText k="welcome.footer" />
             </p>
+
+            {portalNext && (
+              <div className="hp-next">
+                <p>אחרי הכניסה תחזרו לטופס בקשת הסיוע, והפרטים ימולאו מהכרטיס.</p>
+                <a href={skipLoginHref(portalNext)}>אין לי כניסה, המשך לטופס המלא</a>
+              </div>
+            )}
           </div>
         )}
 

@@ -290,8 +290,6 @@
 .aidui .seg button{border:1px solid var(--line);background:#fff;border-radius:var(--r1);padding:var(--s2) var(--s4);font-size:var(--t-sm);color:var(--ink);min-height:40px}
 .aidui .seg button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}
 .aidui .seg button:disabled{opacity:.6}
-.aidui .login-row{display:flex;gap:var(--s3);align-items:end;flex-wrap:wrap}
-.aidui .login-row .field{flex:1;min-width:200px}
 .aidui .reasons.gate{grid-template-columns:1fr 1fr;margin-top:var(--s5)}
 .aidui .reasons.gate .reason{min-height:96px;padding:var(--s4)}
 .aidui .reasons.gate .reason b{font-size:var(--t-lg)}
@@ -308,5 +306,4 @@
 @media (max-width:600px){
 .aidui .reasons.gate{grid-template-columns:1fr}
 .aidui .modal-b{padding:var(--s5)}
-.aidui .login-row .btn{width:100%}
 }
