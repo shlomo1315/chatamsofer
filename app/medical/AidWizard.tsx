@@ -7,10 +7,11 @@ import { REASONS, NEED, KID_STATUSES, isOptionalDoc, type AidReason, type Family
 import { MARITAL_STATUSES, MEDICAL_FILE_TYPES, MEDICAL_MAX_FILE } from '@/lib/medicalRequest'
 import { fieldError, isMarried, personalErrors, type PersonalField, type PersonalInput } from '@/lib/aidApplyValidation'
 import {
-  WIDOW_MARITAL, ORPHAN, DECEASED_MARITAL, OTHER_RELATION, SUBMITTER_RELATIONS, NO_COMMITMENT, NO_COMMITMENT_CONSENT,
+  WIDOW_MARITAL, ORPHAN, DECEASED_MARITAL, NO_COMMITMENT, NO_COMMITMENT_CONSENT, SELF_ONLY_NOTICE,
   widowAidType, toWidowMarital, validateWidowExtras,
 } from '@/lib/aidWidows'
 import { portalLoginHref } from '@/lib/portalNext'
+import { contactErrors, EMPTY_CONTACTS, type AidContacts, type ContactField } from '@/lib/aidContacts'
 
 // טופס בקשת סיוע: שאלת פתיחה (צאצא רשום עובר לכניסה הראשית וחוזר לכאן, אחר ממשיך לטופס), ואז ארבעה שלבים.
 // צאצא מחובר מקבל את הפרטים האישיים מהכרטיס; מי שהגיע מהקישור ממלא הכול.
@@ -32,7 +33,6 @@ const digits = (v: string) => v.replace(/\D/g, '')
 const num = (v: string) => Math.max(0, Number(v.replace(/[^\d.]/g, '')) || 0)
 // בכרטיס כתוב לפעמים "נשוי" או "רווק". השרת מקבל רק את הסטטוסים של הטופס.
 const toMarital = (m: string, widows: boolean) => (widows ? (toWidowMarital(m) === ORPHAN ? '' : toWidowMarital(m)) : isMarried(m) ? 'נשואים' : MARITAL_STATUSES.includes(m.trim()) ? m.trim() : '')
-const EMPTY_SUBMITTER = { name: '', id: '', phone: '', email: '', relation: '', relationText: '' }
 
 function F({ label, req, hint, err, children, wide }: { label: string; req?: boolean; hint?: string; err?: string; children: React.ReactNode; wide?: boolean }) {
   return (
@@ -99,7 +99,6 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
   )
 }
 
-const AID_OFFICE_EMAIL = 'office@chasamsofer.info'
 
 export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: string; prefill?: AidPrefill; variant?: 'widows'; skipLogin?: boolean }) {
   // סוג הבקשה נבחר בטופס עצמו. הקישור /aid/widows רק בוחר מראש "אלמנות"
@@ -110,10 +109,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const keys: StepKey[] = widows ? ['personal', 'request', 'send'] : ['personal', 'request', 'income', 'send']
   // intro: הודעת "שימו לב" וכפתור המשך. skipLogin: חזרו מהכניסה הראשית ב"אין לי כניסה" — ענו "כן" על שאלת הפתיחה, ממשיכים ישר לטופס
   const [gate, setGate] = useState<'intro' | 'ask' | 'form'>(registered || skipLogin ? 'form' : 'intro')
-  const [forWho, setForWho] = useState<'me' | 'other'>('me')
   const [claimed, setClaimed] = useState(registered || !!skipLogin)
-  const [claimedOther, setClaimedOther] = useState<boolean | null>(null)
-  const [submitter, setSubmitter] = useState(EMPTY_SUBMITTER)
   const [deceased, setDeceased] = useState('')
   const [noCommit, setNoCommit] = useState(false)
   const [step, setStep] = useState(0)
@@ -138,12 +134,11 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const [reason, setReason] = useState<AidReason>('medical')
   const [story, setStory] = useState('')
   const [amount, setAmount] = useState('')
-  const [referrer, setReferrer] = useState('')
+  const [contacts, setContacts] = useState<AidContacts>(EMPTY_CONTACTS)
+  const [contactTouched, setContactTouched] = useState<Partial<Record<ContactField, boolean>>>({})
   const [files, setFiles] = useState<Record<string, File>>({})
 
-  const forOther = widows && forWho === 'other'
-  // צאצא מחובר שמגיש עבור אחר: הכרטיס שלו הוא פרטי המגיש, ופרטי המקבל נמלאים ידנית
-  const own = registered && !forOther
+  const own = registered
   const reasonKey: AidReason = widows ? widowAidType(me.marital) : reason
   const isDeceased = DECEASED_MARITAL.includes(me.marital)
   const docs = useMemo(
@@ -157,6 +152,9 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     wifeName: wife.name, wifeId: wife.id, wifePhone: wife.phone,
   }
   // שגיאה מוצגת ליד השדה רק אחרי שיצאו ממנו (או אחרי ניסיון להמשיך)
+  const setC = (k: ContactField) => (e: React.ChangeEvent<HTMLInputElement>) => setContacts(c => ({ ...c, [k]: e.target.value }))
+  const cerr = (k: ContactField) => (contactTouched[k] ? contactErrors(contacts)[k] ?? '' : '')
+  const cinv = (k: ContactField) => ({ onBlur: () => setContactTouched(t => ({ ...t, [k]: true })), 'aria-invalid': !!cerr(k) || undefined })
   const err = (f: PersonalField) => (touched[f] ? fieldError(f, pin) : '')
   const blur = (f: PersonalField) => () => setTouched(t => ({ ...t, [f]: true }))
   const inv = (f: PersonalField) => ({ onBlur: blur(f), 'aria-invalid': !!err(f) || undefined })
@@ -166,25 +164,11 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const setI = (k: keyof typeof inc) => (e: React.ChangeEvent<HTMLInputElement>) => setInc(s => ({ ...s, [k]: e.target.value }))
   const setKid = (i: number, k: keyof FamilyKid, v: string) => setKids(ks => ks.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
   const kidCount = kids.filter(k => k.name.trim()).length
-  const setS = (k: keyof typeof submitter) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setSubmitter(x => ({ ...x, [k]: e.target.value }))
 
-  function chooseWho(w: 'me' | 'other') {
-    setForWho(w); setError(''); setTouched({})
-    const mine = registered && w === 'me'
-    setMe({
-      first: mine ? p!.first : '', last: mine ? p!.last : '', id: mine ? p!.id : '', birth: mine ? p!.birth : '',
-      phone: mine ? p!.phone : '', phone2: mine ? p!.phone2 : '', email: mine ? p!.email : '',
-      marital: mine ? toMarital(p!.marital, widows) : '', address: mine ? p!.address : '', city: mine ? p!.city : '', relation: '',
-    })
-    setWife(mine ? p!.wife : { name: '', id: '', birth: '', phone: '' })
-    setSubmitter(w === 'other' && p ? { ...EMPTY_SUBMITTER, name: `${p.first} ${p.last}`.trim(), id: p.id, phone: p.phone, email: p.email } : EMPTY_SUBMITTER)
-  }
-
-  // כללי הקישור (מצב משפחתי, פטירה, יתומים, מגיש). השרת בודק שוב.
+  // כללי הקישור (מצב משפחתי, פטירה, יתומים). השרת בודק שוב.
   const extrasError = (final: boolean) => validateWidowExtras({
     maritalStatus: me.marital, deceasedDate: deceased, childrenCount: kidCount, consent: final ? noCommit : true,
-    forOther, recipientId: me.id,
-    submitter: forOther ? { name: submitter.name, idNumber: submitter.id, phone: submitter.phone, email: submitter.email, relation: submitter.relation, relationText: submitter.relationText } : undefined,
+    forOther: false, recipientId: me.id,
     declaration: final ? decl : true,
   })
 
@@ -201,7 +185,6 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   function check(idx: number): string {
     const k = keys[idx]
     if (k === 'personal') {
-      if (forOther && claimedOther === null) return 'יש לסמן אם מקבל הסיוע הוא נכד החתם סופר.'
       const bad = personalErrors(pin, own)
       const keys = Object.keys(bad) as PersonalField[]
       if (keys.length) {
@@ -212,6 +195,12 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     }
     if (k === 'request') {
       if (!story.trim()) return 'יש לספר בקצרה על הבקשה.'
+      const cbad = contactErrors(contacts)
+      const ck = Object.keys(cbad) as ContactField[]
+      if (ck.length) {
+        setContactTouched(t => ({ ...t, ...Object.fromEntries(ck.map(c => [c, true])) }))
+        return 'יש לתקן את פרטי הרב והעסקן המסומנים באדום.'
+      }
       // בקישור האלמנות חסר מסמך לא חוסם: הבקשה נשלחת ומסומנת "חסרים מסמכים"
       if (!widows) {
         if (!(num(amount) > 0)) return 'יש להזין את הסכום המבוקש.'
@@ -265,18 +254,14 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     put('spouse_id_number', married ? digits(wife.id) : '')
     put('relation', me.relation.trim())
     if (widows) {
-      put('for_who', forWho)
-      put('claimed', (forOther ? claimedOther : claimed) ? '1' : '0')
+      put('for_who', 'me')
+      put('claimed', claimed ? '1' : '0')
       put('deceased_date', isDeceased ? deceased : '')
       put('no_commitment', noCommit ? '1' : '0')
       put('declaration', decl ? '1' : '0')
-      if (forOther) {
-        put('submitter_name', submitter.name.trim()); put('submitter_id', digits(submitter.id))
-        put('submitter_phone', submitter.phone.trim()); put('submitter_email', submitter.email.trim())
-        put('submitter_relation', submitter.relation); put('submitter_relation_text', submitter.relationText.trim())
-      }
     }
-    put('referrer', referrer.trim())
+    put('referrer', contacts.rabbiName.trim())
+    put('contacts', JSON.stringify(contacts))
     put('aid_type', reasonKey)
     put('reason', story.trim())
     put('amount', String(num(amount)))
@@ -336,6 +321,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
             <h1>{widows ? 'בקשת סיוע לאלמנות' : 'בקשת סיוע'}</h1>
             <section className="pf-warn" role="note" aria-labelledby="pf-warn-t">
               <strong id="pf-warn-t">שימו לב</strong>
+              <p className="pf-self"><b>{SELF_ONLY_NOTICE}</b></p>
               <p>טופס זה מיועד <b>לנכדי החתם סופר בלבד</b>, ונועד לעת עתה אך ורק לבקשות עבור אלמנות או עבור הוצאות רפואה חריגות. נא לא להגיש בקשות בנושאים אחרים.</p>
               <p>מחלקת הסיוע מטפלת במקרים קשים וחריגים בלבד.</p>
               <p>{NO_COMMITMENT}</p>
@@ -386,42 +372,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                             ))}
                           </div>
                           <h2>פרטים אישיים</h2>
-                          {widows && (
-                            <div className="field" style={{ marginBottom: 'var(--s4)' }}>
-                              <label className="req">עבור מי הבקשה</label>
-                              <div className="seg" role="group" aria-label="עבור מי הבקשה">
-                                <button type="button" aria-pressed={forWho === 'me'} onClick={() => chooseWho('me')}>עבורי</button>
-                                <button type="button" aria-pressed={forWho === 'other'} onClick={() => chooseWho('other')}>עבור מישהו אחר</button>
-                              </div>
-                            </div>
-                          )}
-                          {forOther && (
-                            <>
-                              <div className="sect">פרטי המגיש</div>
-                              <div className="g2" style={{ marginBottom: 'var(--s4)' }}>
-                                <F label="שם המגיש" req><input className="inp" value={submitter.name} onChange={setS('name')} /></F>
-                                <F label="תעודת זהות של המגיש" req><input className="inp ltr" inputMode="numeric" maxLength={12} value={submitter.id} onChange={setS('id')} /></F>
-                                <F label="טלפון המגיש" req><input className="inp ltr" type="tel" value={submitter.phone} onChange={setS('phone')} /></F>
-                                <F label="מייל המגיש" req><input className="inp ltr" type="email" value={submitter.email} onChange={setS('email')} /></F>
-                                <F label="קרבה למקבל הסיוע" req>
-                                  <select className="inp" value={submitter.relation} onChange={setS('relation')}>
-                                    <option value="">בחרו</option>
-                                    {SUBMITTER_RELATIONS.map(r => <option key={r}>{r}</option>)}
-                                  </select>
-                                </F>
-                                {submitter.relation === OTHER_RELATION && <F label="מה הקרבה?" req><input className="inp" value={submitter.relationText} onChange={setS('relationText')} /></F>}
-                              </div>
-                              <div className="sect">פרטי מקבל הסיוע</div>
-                              <div className="field" style={{ marginBottom: 'var(--s4)' }}>
-                                <label className="req">האם מקבל הסיוע הוא נכד החתם סופר?</label>
-                                <div className="seg" role="group" aria-label="נכד החתם סופר">
-                                  <button type="button" aria-pressed={claimedOther === true} onClick={() => setClaimedOther(true)}>כן</button>
-                                  <button type="button" aria-pressed={claimedOther === false} onClick={() => setClaimedOther(false)}>לא</button>
-                                </div>
-                              </div>
-                            </>
-                          )}
-                          <p className="sub">{own ? 'בדקו שהפרטים נכונים, והשלימו מה שחסר.' : 'הפרטים של מגיש הבקשה ושל המשפחה.'}</p>
+                          <p className="sub">{own ? 'בדקו שהפרטים נכונים, והשלימו מה שחסר.' : 'הפרטים שלך ושל המשפחה.'}</p>
                           {own && <div className="lockhint"><AidIcon name="lock" />נמשך מכרטיס הצאצא שלך</div>}
                           <div className={`g2${own ? ' locked' : ''}`} style={{ marginBottom: 'var(--s4)' }}>
                             <F label="תעודת זהות" req={!own} err={err('id')}>
@@ -441,6 +392,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           <div className={`g2${own ? ' locked' : ''}`} style={{ marginBottom: 'var(--s4)' }}>
                             <F label="שם פרטי" req={!own} err={err('first')}><input className="inp" value={me.first} onChange={setM('first')} {...lock} {...(own ? {} : inv('first'))} /></F>
                             <F label="שם משפחה" req={!own} err={err('last')}><input className="inp" value={me.last} onChange={setM('last')} {...lock} {...(own ? {} : inv('last'))} /></F>
+                            <F label="תאריך לידה" req={!own} err={err('birth')}><input className="inp" type="date" value={me.birth} onChange={setM('birth')} {...lock} {...(own ? {} : inv('birth'))} /></F>
                           </div>
                           {widows && isDeceased && (
                             <div className="g2" style={{ marginBottom: 'var(--s4)' }}>
@@ -462,9 +414,6 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
 
                           <div className="sect">פרטי קשר</div>
                           <div className="g2">
-                            <div className={own ? 'locked' : undefined}>
-                              <F label="תאריך לידה" req={!own} err={err('birth')}><input className="inp" type="date" value={me.birth} onChange={setM('birth')} {...lock} {...(own ? {} : inv('birth'))} /></F>
-                            </div>
                             <F label="טלפון נייד" req err={err('phone')}><input className="inp ltr" type="tel" value={me.phone} onChange={setM('phone')} {...inv('phone')} /></F>
                             <F label="טלפון נוסף (לא חובה)" err={err('phone2')}><input className="inp ltr" type="tel" value={me.phone2} onChange={setM('phone2')} {...inv('phone2')} /></F>
                             <F label="מייל" req hint="לכאן נשלח את התשובה לבקשה." err={err('email')}><input className="inp ltr" type="email" value={me.email} onChange={setM('email')} {...inv('email')} /></F>
@@ -481,7 +430,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                                 </div>
                               </F>
                             )}
-                            {!own && !forOther && (
+                            {!own && (
                               <F label="הקשר למשפחת החתם סופר (לא חובה)" wide><input className="inp" value={me.relation} onChange={setM('relation')} /></F>
                             )}
                           </div>
@@ -524,7 +473,17 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           <div className="g2">
                             <F label="סיבת הבקשה" req wide hint="ספרו בקצרה מה המצב ולמה נדרש הסיוע."><textarea className="inp" maxLength={3000} value={story} onChange={e => setStory(e.target.value)} /></F>
                             <F label={widows ? 'סכום מבוקש (לא חובה)' : 'סכום מבוקש'} req={!widows} hint="ההחלטה הסופית נקבעת בבדיקה."><input className="inp ltr" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} /></F>
-                            <F label="רב או ממליץ (לא חובה)"><input className="inp" value={referrer} onChange={e => setReferrer(e.target.value)} /></F>
+                          </div>
+                          <div className="sect">הרב המכיר את המקרה מקרוב ויכול להמליץ</div>
+                          <div className="g2">
+                            <F label="שם הרב" req err={cerr('rabbiName')}><input className="inp" maxLength={120} value={contacts.rabbiName} onChange={setC('rabbiName')} {...cinv('rabbiName')} /></F>
+                            <F label="תפקידו (לא חובה)"><input className="inp" maxLength={120} value={contacts.rabbiRole} onChange={setC('rabbiRole')} /></F>
+                            <F label="מספר טלפון ליצירת קשר לרב" req err={cerr('rabbiPhone')}><input className="inp ltr" type="tel" value={contacts.rabbiPhone} onChange={setC('rabbiPhone')} {...cinv('rabbiPhone')} /></F>
+                          </div>
+                          <div className="sect">עסקן המלווה את המשפחה או את המקרה (לא חובה)</div>
+                          <div className="g2">
+                            <F label="שם עסקן המלווה את המשפחה או את המקרה" err={cerr('askanName')}><input className="inp" maxLength={120} value={contacts.askanName} onChange={setC('askanName')} {...cinv('askanName')} /></F>
+                            <F label="מספר הטלפון שלו לבירורים" err={cerr('askanPhone')}><input className="inp ltr" type="tel" value={contacts.askanPhone} onChange={setC('askanPhone')} {...cinv('askanPhone')} /></F>
                           </div>
                           <div className="sect">מסמכים</div>
                           <p className="sub">תמונה או PDF, עד 10MB לקובץ. אפשר לצלם ישר מהטלפון.{widows ? ' אפשר לשלוח גם בלי מסמך שחסר, ונסמן למזכירות שחסר.' : ''}</p>
@@ -590,7 +549,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           )}
                           <label className="decl">
                             <input type="checkbox" checked={decl} onChange={e => (e.target.checked ? setPrivacy(true) : setDecl(false))} />
-                            <span>{forOther ? 'אני מצהיר שאני מגיש את הבקשה בשם מקבל הסיוע, שכל הפרטים נכונים, ' : 'אני מצהיר שכל הפרטים נכונים, '}ומסכים שהפרטים יישמרו במאגר האיגוד וייבדקו לצורך הטיפול בבקשה.</span>
+                            <span>אני מצהיר שאני מקבל הסיוע, שכל הפרטים נכונים,ומסכים שהפרטים יישמרו במאגר האיגוד וייבדקו לצורך הטיפול בבקשה.</span>
                           </label>
                           <div className="sect req">חתימה</div>
                           <p className="sub" style={{ marginBottom: 'var(--s3)' }}>חתמו באצבע או בעכבר בתוך המסגרת.</p>
@@ -609,7 +568,6 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                     </>
                   )}
                 </div>
-                <p className="pf-foot">את המסמכים אפשר לשלוח גם למייל <a href={`mailto:${AID_OFFICE_EMAIL}`} dir="ltr">{AID_OFFICE_EMAIL}</a></p>
               </div>
             )}
           </>
