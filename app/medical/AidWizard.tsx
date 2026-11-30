@@ -10,9 +10,9 @@ import {
   WIDOW_MARITAL, ORPHAN, DECEASED_MARITAL, OTHER_RELATION, SUBMITTER_RELATIONS, NO_COMMITMENT, NO_COMMITMENT_CONSENT,
   widowAidType, toWidowMarital, validateWidowExtras,
 } from '@/lib/aidWidows'
-import AidLogin from './AidLogin'
+import { portalLoginHref } from '@/lib/portalNext'
 
-// טופס בקשת סיוע: שאלת פתיחה (צאצא רשום נכנס, אחר ממשיך לטופס), ואז ארבעה שלבים.
+// טופס בקשת סיוע: שאלת פתיחה (צאצא רשום עובר לכניסה הראשית וחוזר לכאן, אחר ממשיך לטופס), ואז ארבעה שלבים.
 // צאצא מחובר מקבל את הפרטים האישיים מהכרטיס; מי שהגיע מהקישור ממלא הכול.
 
 export interface AidPrefill {
@@ -103,16 +103,17 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
 const ASIDE_HIDDEN_DOCS = ['הצעת מחיר או חשבונית לטיפול', 'תלושי שכר או אישור הכנסה', 'דפי בנק של 3 חודשים']
 const AID_OFFICE_EMAIL = 'office@chasamsofer.info'
 
-export default function AidWizard({ who, prefill, variant }: { who?: string; prefill?: AidPrefill; variant?: 'widows' }) {
+export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: string; prefill?: AidPrefill; variant?: 'widows'; skipLogin?: boolean }) {
   // סוג הבקשה נבחר בטופס עצמו. הקישור /aid/widows רק בוחר מראש "אלמנות ויתומים"
   const [kind, setKind] = useState<'medical' | 'widows'>(variant === 'widows' ? 'widows' : 'medical')
   const widows = kind === 'widows'
   const registered = !!prefill
   const p = prefill
   const keys: StepKey[] = widows ? ['personal', 'request', 'send'] : ['personal', 'request', 'income', 'send']
-  const [gate, setGate] = useState<'ask' | 'login' | 'form'>(registered ? 'form' : 'ask')
+  // skipLogin: חזרו מהכניסה הראשית ב"אין לי כניסה" — ענו "כן" על שאלת הפתיחה, ממשיכים ישר לטופס
+  const [gate, setGate] = useState<'ask' | 'form'>(registered || skipLogin ? 'form' : 'ask')
   const [forWho, setForWho] = useState<'me' | 'other'>('me')
-  const [claimed, setClaimed] = useState(registered)
+  const [claimed, setClaimed] = useState(registered || !!skipLogin)
   const [claimedOther, setClaimedOther] = useState<boolean | null>(null)
   const [submitter, setSubmitter] = useState(EMPTY_SUBMITTER)
   const [deceased, setDeceased] = useState('')
@@ -377,7 +378,7 @@ export default function AidWizard({ who, prefill, variant }: { who?: string; pre
                       <h2>האם אתם נכדי החתם סופר?</h2>
                       <p className="sub">צאצא רשום באיגוד נכנס, והפרטים שלו ימולאו מהכרטיס. מי שאינו רשום ממלא את הטופס המלא.</p>
                       <div className="reasons gate">
-                        <button type="button" className="reason" onClick={() => { setClaimed(true); setGate('login') }}>
+                        <button type="button" className="reason" onClick={() => window.location.assign(portalLoginHref(widows ? '/aid/widows' : '/medical'))}>
                           <b>כן</b><span>כניסה עם תעודת זהות או דרכון, בסיסמה או בקוד</span>
                         </button>
                         <button type="button" className="reason" onClick={() => { setClaimed(false); setGate('form') }}>
@@ -386,8 +387,6 @@ export default function AidWizard({ who, prefill, variant }: { who?: string; pre
                       </div>
                     </>
                   )}
-
-                  {gate === 'login' && <AidLogin returnTo={widows ? '/aid/widows' : '/medical'} onSkip={() => setGate('form')} />}
 
                   {gate === 'form' && (
                     <>
