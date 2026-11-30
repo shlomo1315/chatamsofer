@@ -58,6 +58,7 @@ import { format, differenceInCalendarDays } from 'date-fns'
 import { he } from 'date-fns/locale'
 import { registrationSourceLabel } from '@/lib/distributionSources'
 import { joinOne } from '@/lib/joinOne'
+import { babiesOf } from '@/lib/babyNames'
 
 interface BeneficiaryDoc { doc_type: string; file_url: string | null; file_name: string | null; uploaded_at?: string | null }
 
@@ -541,9 +542,8 @@ export default async function MaternityDetailPage(
                 </div>
                 {(() => {
                   // רשימת התינוקות — תאומים (babies) או התינוק הבודד (שדות baby_*)
-                  const babies = Array.isArray(aid.babies) && aid.babies.length
-                    ? aid.babies
-                    : [{ name: aid.baby_name, gender: aid.baby_gender, id_type: aid.baby_id_type, id_number: aid.baby_id_number }]
+                  // ⚠️ דרך babiesOf: בלידה בודדת מספר המסמך והמין נלקחים מהשדות שנערכים בטופס
+                  const babies = babiesOf(aid)
                   return babies.map((b, i) => (
                     <div key={i} className={i > 0 ? 'mt-3 pt-3 border-t border-slate-100' : ''}>
                       {aid.is_twins && <p className="text-xs font-semibold text-navy mb-1">תינוק {i + 1}</p>}

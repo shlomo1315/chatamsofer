@@ -12,7 +12,7 @@ import { planVoucherPrompt, type VoucherPromptPlan } from '@/lib/maternityVouche
 import DownloadDocButton from '@/components/ui/DownloadDocButton'
 import { openDocInNewTab } from '@/lib/docBlob'
 import { format, addWeeks } from 'date-fns'
-import { babyNamesPatch, babiesOf, babyLabel, type AidNameFields, type BabyEntry } from '@/lib/babyNames'
+import { babyNamesPatch, babyDocPatch, childMatchesSingleBaby, babiesOf, babyLabel, type AidNameFields, type BabyEntry } from '@/lib/babyNames'
 import { he } from 'date-fns/locale'
 
 const RECOVERY_HOMES = ['אם וילד', 'טלזסטון', 'ביכורים']
@@ -161,9 +161,6 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
         // בתיק תאומים התאום השני נשאר בלי שם.
         ...babyNamesPatch({ babies: aidBabies },
           babyNamePending ? babyNames.map(() => null) : babyNames.map(n => n.trim() || null)),
-        baby_id_type: babyIdType,
-        baby_id_number: babyIdNumber || null,
-        baby_gender: babyGender || null,
         birth_certificate_url: newCertUrl ?? null,
         // 🔴 recovery_home *אינו* נכתב כאן. כתיבה ישירה עקפה את
         // /api/admin/maternity/recovery-home — הנתיב היחיד ששולח את שובר
@@ -173,12 +170,12 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
       // אם הזכאות הוארכה ידנית — שומרים על תאריך הסיום הידני ולא דורסים אותו.
       // אחרת מחשבים מחדש לפי תאריך הלידה (ברירת מחדל: 6 שבועות).
       if (!eligibilityExtended) updatePayload.six_weeks_end = sixEnd
-      // לידה בודדת: מספר המסמך נכתב גם ל-babies[0]. אחרת המערך שומר את
-      // המספר הישן (למשל "עדיין אין") והחיפוש/הכרטסת ממשיכים לראות אותו.
-      const pb = updatePayload.babies
-      if (Array.isArray(pb) && pb.length === 1) {
-        updatePayload.babies = [{ ...pb[0], id_number: babyIdNumber.trim() || null, id_type: babyIdType }]
-      }
+      // ⚠️ מספר המסמך והמין נכתבים גם ל-babies[0] בלידה בודדת. המערך כבר כולל את
+      // השמות מ-babyNamesPatch, ולכן ה-patch מחושב עליו ולא על המערך הישן.
+      Object.assign(updatePayload, babyDocPatch(
+        { babies: updatePayload.babies ?? aidBabies },
+        { idType: babyIdType, idNumber: babyIdNumber, gender: babyGender },
+      ))
 
       const { error } = await supabase
         .from('maternity_aids')
@@ -206,16 +203,19 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
         const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '')
         let touched = false
         const updated = children.map(c => {
-          const hit = babySlots.findIndex((b, i) =>
-            babyNames[i]?.trim() && digits(b.id_number) && digits(b.id_number) === digits(c.id_number))
-          if (hit !== -1) {
-            touched = true
-            return { ...c, name: babyNames[hit].trim(), gender: babySlots[hit].gender ?? null }
-          }
-          // לידה בודדת — אין ת"ז פר-תינוק, נופלים לקישור לתיק כמו קודם.
+          // לידה בודדת — קודם כל: הילד מזוהה לפי השיוך לתיק או לפי המספר הישן/החדש,
+          // והמספר החדש נכתב לכרטסת. קודם ההתאמה לפי המספר הישן עדכנה רק שם ומין,
+          // והמספר הישן נשאר בכרטסת המשפחה.
           const single = babySlots.length === 1 &&
-            ((c.maternity_aid_id && c.maternity_aid_id === id) || (babyIdNumber && c.id_number === babyIdNumber)
-              || (origBabyIdNumber && c.id_number === origBabyIdNumber))
+            childMatchesSingleBaby(c, id, [babyIdNumber, origBabyIdNumber])
+          if (!single) {
+            const hit = babySlots.findIndex((b, i) =>
+              babyNames[i]?.trim() && digits(b.id_number) && digits(b.id_number) === digits(c.id_number))
+            if (hit !== -1) {
+              touched = true
+              return { ...c, name: babyNames[hit].trim(), gender: babySlots[hit].gender ?? null }
+            }
+          }
           if (single) {
             touched = true
             return {

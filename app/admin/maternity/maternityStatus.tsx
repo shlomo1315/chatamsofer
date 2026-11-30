@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { Clock, Check, X, ChevronDown, CheckCircle2, AlertTriangle, Mail, FileText } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { goToNextPending } from '@/lib/nextPending'
+import { babiesOf } from '@/lib/babyNames'
 import type { MaternityAid, MaternityStatus } from '@/types'
 import { format } from 'date-fns'
 import { useToast } from '@/components/ui/Toast'
@@ -52,9 +53,7 @@ async function syncBabyStatusInFamily(
   const existing = Array.isArray(mother.children) ? (mother.children as Record<string, unknown>[]) : []
 
   // רשימת התינוקות של התיק — בלידת תאומים יש שניים (babies), אחרת התינוק הבודד.
-  const twinBabies = Array.isArray(aid.babies) && aid.babies.length
-    ? aid.babies
-    : [{ name: aid.baby_name, gender: aid.baby_gender, id_type: aid.baby_id_type, id_number: aid.baby_id_number }]
+  const twinBabies = babiesOf(aid)
 
   // לידה שקטה (ללא פרטי תינוק) — אין ילד להוסיף לכרטסת
   if (twinBabies.every(b => !b.name && !b.id_number)) return
@@ -108,10 +107,7 @@ export async function deleteMaternityAid(supabase: ReturnType<typeof createClien
     const existing = Array.isArray(mother.children) ? (mother.children as Record<string, unknown>[]) : []
     // תעודות הזהות של כל תינוקות התיק (כולל תאומים) — להסרה מהכרטסת
     const aidBabyIds = new Set(
-      (Array.isArray(aid.babies) && aid.babies.length
-        ? aid.babies.map(b => b.id_number)
-        : [aid.baby_id_number]
-      ).filter(Boolean) as string[],
+      [aid.baby_id_number, ...babiesOf(aid).map(b => b.id_number)].filter(Boolean) as string[],
     )
     // נסיר כל ילד שנכנס דרך תיק היולדת (שיוך התיק / ת.ז / שם+תאריך), אך רק אם נכנס דרך התיק
     const updatedChildren = existing.filter(c => {

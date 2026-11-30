@@ -52,6 +52,7 @@ import { genColorByRef, deviatingGensByRef, chainRefLookup } from '@/lib/lineage
 import { getApprovedRefLookup } from '@/lib/lineageApprovedRef'
 import { earlyLineageGate, isAutoDeepReason, loadApprovedRefStrict } from '@/lib/earlyLineageGate'
 import { isChildMarried, isChildSingle } from '@/lib/childDuplicateMessage'
+import { babiesOf } from '@/lib/babyNames'
 
 // ⚡ עמודות מפורשות במקום select('*'). שתי סיבות:
 //
@@ -311,9 +312,7 @@ async function getBirthRequestChildren(id: string): Promise<BirthChild[]> {
   const out: BirthChild[] = []
   for (const m of (data ?? []) as { id: string; baby_name?: string | null; baby_gender?: string | null; baby_id_number?: string | null; birth_date?: string | null; babies?: unknown; status?: string }[]) {
     // תאומים — מ-babies; אחרת התינוק הבודד מהשדות baby_*
-    const babies = Array.isArray(m.babies) && m.babies.length
-      ? (m.babies as { name?: string | null; gender?: string | null; id_number?: string | null }[])
-      : [{ name: m.baby_name, gender: m.baby_gender, id_number: m.baby_id_number }]
+    const babies = babiesOf(m)
     for (const b of babies) {
       out.push({
         name: b.name ?? '', id_number: b.id_number ?? undefined, gender: b.gender ?? undefined,
