@@ -68,6 +68,25 @@ export async function accountApi(action: string, body?: Json): Promise<ApiResult
   }, 'ok')
 }
 
+/**
+ * faxApi.php — שליחת פקס יוצא (PDF ב-base64) מחשבון טכנוליין.
+ * ⚠️ דורש בחשבון: שירות פקס פעיל עם מכסה, ו"כתיבה דרך API" מופעלת באיזור האישי
+ * (אחרת api_writes_disabled). המפתח הוא מפתח החשבון — אותו של accountApi.
+ */
+export async function sendFax(input: { to: string; pdfBase64: string; fileName: string; ref?: string; subject?: string }): Promise<ApiResult<Json>> {
+  const { accountKey } = accountConfig()
+  if (!accountKey) return { ok: false, error: 'חסר מפתח חשבון טכנוליין', code: 'not_configured' }
+  return send(`${BASE}/faxApi.php?action=send`, {
+    method: 'POST',
+    headers: { 'X-Api-Key': accountKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      to: input.to, fileBase64: input.pdfBase64, fileName: input.fileName,
+      ...(input.ref ? { ref: input.ref.slice(0, 64) } : {}),
+      ...(input.subject ? { subject: input.subject } : {}),
+    }),
+  }, 'ok')
+}
+
 /** mailingListsApi.php — רשימות תפוצה ומספרים. POST ב-JSON; מחזיר status "Ok". */
 export async function mailingListApi(system: TelephonySystemId, action: string, body: Json = {}): Promise<ApiResult<Json>> {
   const apiKey = keyOf(system)

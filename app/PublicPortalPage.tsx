@@ -1786,7 +1786,9 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
     /** ⚠️ המועד האחרון — null = ללא הגבלה. ראו lib/centerDeadline. */
     deadline: string | null
     /** 🔴 למה סגור. null = פתוח. */
-    closedReason: 'closed' | 'not_approved' | 'deadline' | null
+    closedReason: 'closed' | 'not_approved' | 'deadline' | 'phone_only' | null
+    /** מספר הקו לבחירת מוקד בטלפון (מכללי החלוקה). */
+    phoneNumber: string | null
   } | null>(null)
   const [centerConfirm, setCenterConfirm] = useState<{ id: string; label: string } | null>(null)
   const [centerSaving, setCenterSaving] = useState(false)
@@ -3417,6 +3419,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
           warning: d.warning ?? '',
           deadline: d.deadline ?? null,
           closedReason: d.closedReason ?? null,
+          phoneNumber: d.phoneNumber ?? null,
         })
       })
       .catch(() => {})
@@ -6787,7 +6790,9 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
                      ⚠️ "לא ניתן לבחור" בלי סיבה שולח את המשפחה לטלפון
                      במשרד. משפחה שיודעת שבקשתה בבדיקה — ממתינה. */
                   <p className="mx-auto my-8 max-w-sm rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-center text-[13px] font-semibold leading-relaxed text-amber-900">
-                    {centerData.closedReason === 'not_approved'
+                    {centerData.closedReason === 'phone_only'
+                      ? `בחירת מוקד החלוקה נעשית בטלפון בלבד, בשלוחת החגים${centerData.phoneNumber ? ` בקו ${centerData.phoneNumber}` : ''}.`
+                      : centerData.closedReason === 'not_approved'
                       ? 'בקשתכם לחלוקה עדיין בבדיקה. בחירת מוקד תתאפשר לאחר אישור הבקשה.'
                       : centerData.closedReason === 'deadline'
                         ? 'המועד לבחירת מוקד החלוקה הסתיים.'

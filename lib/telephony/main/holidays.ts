@@ -21,7 +21,7 @@ import { centerLabel } from '@/lib/holidayCenterPick'
 import { CENTER_VARS, buildChoiceList, nextCenterStep } from '@/lib/holidayCenterIvr'
 import { getDistRules, isTestCaller, type DistRules } from '@/lib/holidayDistRules'
 import { spokenCenterName } from '@/lib/holidayCenterSpeech'
-import { phoneRegistration, phoneEligibility, phoneHearCenter } from './holidayRegistration'
+import { phoneRegistration, phoneEligibility, phoneHearCenter, phoneFaxVoucher } from './holidayRegistration'
 import { askDigits, digits, fill, hangup, menu, say } from '../modules'
 import { nameFile } from '../voiceFiles'
 import type { TlContext, TlFile, TlResponse, TlResult } from '../types'
@@ -306,13 +306,22 @@ type CentersDist = { id: string; centers_open: boolean | null; centers_deadline:
 /** פרטי המוקד להקראה: כתובת ושעות, ואם אין — שם המוקד בלבד. */
 const spoken = (s: SpokenCenter | null, fallback: string) => say(spokenCenterDetails(s) || fallback)
 
-async function centers(k: Kit, mode: 'hear' | 'pick'): Promise<TlResult> {
+/**
+ * known — המשפחה כבר זוהתה (מקש 3 בקו השלבים, למי שעוד לא בחר): בלי שאלת ת"ז
+ * נוספת, ו-lead מושמע לפני רשימת הערים.
+ */
+async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lead: TlFile[] }): Promise<TlResult> {
   const { params } = k.ctx
   const dist = await latestDistribution<CentersDist>('id, centers_open, centers_deadline, centers_deadline_extended')
   if (!dist) return k.end('centers_closed')
-  const id = await identifyById(k, CENTER_ID_VARS)
-  if ('reply' in id) return id.reply
-  const { ben } = id
+  let ben: Member
+  if (known) ben = known.ben
+  else {
+    const id = await identifyById(k, CENTER_ID_VARS)
+    if ('reply' in id) return id.reply
+    ben = id.ben
+  }
+  const lead = known?.lead ?? []
   const rec = await getRecipient(dist.id, ben.id, 'id, center_id, approval_status, load_status, source, deadline_extended')
   if (!rec) return k.end('not_eligible')
   const { centers: list, taken } = await openCenters(dist.id)
@@ -366,12 +375,12 @@ async function centers(k: Kit, mode: 'hear' | 'pick'): Promise<TlResult> {
       return k.end('cancelled')
     case 'ask_region':
       return choose(CENTER_VARS.region, step.options.map((_, i) => i + 1), [
-        ...k.files('centers_intro'), ...countdown, ...k.files('ask_region'), ...say(buildChoiceList(step.options)),
+        ...lead, ...k.files('centers_intro'), ...countdown, ...k.files('ask_region'), ...say(buildChoiceList(step.options)),
       ])
     case 'ask_city':
       // המספר הוא של העיר (מתפרסם מראש), ולא מיקום ברשימה — ולכן יכול להיות דו-ספרתי.
       return choose(CENTER_VARS.city, step.options.map(o => o.number), [
-        ...k.files('identify', { name: nameFile(readableName(ben)) }), ...k.files('centers_intro'), ...countdown,
+        ...lead, ...k.files('identify', { name: nameFile(readableName(ben)) }), ...k.files('centers_intro'), ...countdown,
         ...k.files('ask_city_intro'), ...say(step.options.map(o => `ל${o.city} הקישו ${o.number}`).join(' ')),
       ])
     case 'ask_center':
@@ -385,18 +394,24 @@ async function centers(k: Kit, mode: 'hear' | 'pick'): Promise<TlResult> {
         return k.end('failed')
       }
       console.log(`${LOG} center chosen ben=${ben.id} center=${step.center.id}`)
-      return k.end('center_success', { center: step.label })
+      // 🔴 חנוכה תשפ״ז: מיד אחרי הבחירה "אין אפשרות לשנות", ואחריה הודעת השובר במייל.
+      return [{
+        type: 'simpleMessage',
+        files: [...k.files('center_success_lock', { center: step.label }), ...k.files('center_voucher_notice')],
+      }, hangup()]
     }
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 🔴 הקו של חלוקה בשלבים — תפריט קבוע של 4 מקשים (לבקשת המשתמש 23.11):
-//   1 רישום   — רק בשלב "רישום פתוח" (בהכנה: מספרי ניסיון בלבד); אחרת הודעה
+// 🔴 הקו של חלוקה בשלבים — תפריט קבוע של 5 מקשים (לבקשת המשתמש 23.11 ו-30.11):
+//   1 רישום   — רק בשלב "רישום פתוח" (בהכנה: מספרי ניסיון בלבד); אחרי הרישום —
+//               שיוך כרטיס (cardRoute)
 //   2 זכאות   — ת"ז + תאריך לידה ⇒ נרשם ואושר / זכאי להגיש / זמן הרישום חלף
-//   3 המוקד   — שם המוקד + ימים ושעות אם פורסמו; בשלב "החלוקה פתוחה" גם
-//               הסכום ושיוך כרטיס
+//   3 המוקד   — שם המוקד + ימים ושעות אם פורסמו; מי שעוד לא בחר מועבר לבחירה;
+//               בשלב "החלוקה פתוחה" גם הסכום ושיוך כרטיס
 //   4 הודעות כלליות — נוסח שהצוות מעדכן במסך הנוסחים
+//   5 שובר בפקס — ת"ז + הטלפון שבמערכת + מספר פקס
 // ─────────────────────────────────────────────────────────────────────────────
 const DIST_ID_VARS = ['dst_id', 'dst_id2', 'dst_id3']
 const DIST_CARD_VAR = 'dst_card'
@@ -411,15 +426,21 @@ async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Pro
   if (!choice) {
     const distName = `${live.name}${live.year ? ` ${live.year}` : ''}`
     const intro = regOpen ? 'phase_menu_open' : phase === 'setup' ? 'phase_menu_setup' : 'phase_menu'
-    return menu(MENU_VAR, ['1', '2', '3', '4'], k.files(intro, { distribution: distName }), { timeout: 7 })
+    return menu(MENU_VAR, ['1', '2', '3', '4', '5'], k.files(intro, { distribution: distName }), { timeout: 7 })
   }
   console.log(`${LOG} callId=${k.ctx.callId} phase=${phase} key=${choice}${test ? ' TEST' : ''}`)
   if (choice === '2') return await phoneEligibility(k, live.id, rules, regOpen)
-  if (choice === '3') return phase === 'distribution' ? await distributionInfo(k, live) : await phoneHearCenter(k, live.id, rules)
+  if (choice === '3') {
+    if (phase === 'distribution') return await distributionInfo(k, live)
+    // מי שעוד לא בחר — ישר לבחירת המוקד (השער "בחירת מוקדים" עדיין קובע אם היא פתוחה).
+    return await phoneHearCenter(k, live.id, rules, (ben, lead) => centers(k, 'pick', { ben, lead }))
+  }
   if (choice === '4') return k.end('general_announcements')
+  if (choice === '5') return await phoneFaxVoucher(k, live.id)
   if (regOpen) return await phoneRegistration(k, { ...live, registration_open: true, phone_only: true, phone_number: rules.phoneNumber })
   if (phase === 'setup') return k.end('phase_not_open')
-  return k.end(phase === 'distribution' ? 'elig_registration_passed' : 'phase_closed_wait')
+  // אחרי הרישום, מקש 1 הוא שיוך הכרטיס (זיהוי לפי מספר המתקשר; "האיסוף טרם נפתח" עד שנפתח).
+  return await cardRoute(k)
 }
 
 async function distributionInfo(k: Kit, live: LiveDistribution): Promise<TlResult> {

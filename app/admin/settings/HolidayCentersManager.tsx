@@ -1,7 +1,8 @@
 'use client'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
-import { Loader2, MapPin, Plus, Pencil, Trash2, Check, X, Search } from 'lucide-react'
+import { Loader2, MapPin, Plus, Pencil, Trash2, Check, X, Search, FileSpreadsheet } from 'lucide-react'
 import { REGIONS, type RegionKey } from '@/lib/holidayCenterPick'
+import HolidayCentersImport from './HolidayCentersImport'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ניהול מוקדי החלוקה לחגים.
@@ -39,6 +40,7 @@ export default function HolidayCentersManager() {
   /** null = סגור · '' = הוספה חדשה · id = עריכה */
   const [editing, setEditing] = useState<string | null>(null)
   const [form, setForm] = useState<Omit<Center, 'id'>>(EMPTY)
+  const [importing, setImporting] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -131,7 +133,13 @@ export default function HolidayCentersManager() {
           className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-3 py-2 text-xs font-bold text-white hover:bg-navy-dark">
           <Plus size={14} /> מוקד חדש
         </button>
+        <button type="button" onClick={() => setImporting(v => !v)}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:border-line-strong">
+          <FileSpreadsheet size={14} /> ייבוא מאקסל
+        </button>
       </div>
+
+      {importing && <HolidayCentersImport onDone={load} onClose={() => setImporting(false)} />}
 
       {editing !== null && (
         <div className="rounded-xl border border-line bg-sand/60 p-4">
