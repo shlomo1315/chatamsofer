@@ -31,6 +31,7 @@ vi.mock('@/lib/holidayPhoneMessages', () => ({
     centers_countdown: 'נותרו {left}', ask_region: 'בחרו אזור', ask_city_intro: 'בחרו עיר',
     center_confirm: 'לאישור {center} הקישו 1', center_full: 'המוקד מלא', center_success: 'נבחר {center}',
     centers_deadline_over: 'המועד עבר',
+    center_success_lock: 'נרשמתם למוקד {center} אין אפשרות לשנות', center_voucher_notice: 'יישלח שובר במייל',
   }).map(([k, text]) => [k, { text }])),
 }))
 
@@ -377,7 +378,8 @@ describe('מקש 4: בחירת מוקד', () => {
     expect(conf.body).toMatchObject({ type: 'simpleMenu', name: 'c_ok', enabledKeys: '1,2' })
     expect(text(conf)).toContain('מוקד ג')
     const r = await call({ ...base, c_city: '12', c_center: '2', c_ok: '1' })
-    ends(r, 'נבחר')
+    ends(r, 'נרשמתם למוקד ירושלים · מוקד ג אין אפשרות לשנות')
+    expect(text(r)).toContain('יישלח שובר במייל')
     expect(data.saveCenterChoice).toHaveBeenCalledWith('d1', 'r1', 'c3')
   })
   it('עיר עם מוקד יחיד → ישר לאישור', async () => {

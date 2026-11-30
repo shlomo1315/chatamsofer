@@ -9,6 +9,7 @@ import { handleEmailRequest, isRequestSubject, isRequestMailFor, effectiveReques
 import { shouldForwardToGmail } from '@/lib/mailForwardPolicy'
 import { PERSONAL_FORWARD, personalForwardHit } from '@/lib/personalForward'
 import { resolveMailbox } from '@/lib/mailRouting'
+import { parseVoucherSubject, handleHolidayVoucherMail } from '@/lib/holidayVoucherMail'
 import { hasSvixHeaders, safeEqual } from '@/lib/svix'
 import { verifyInboundSvix } from '@/lib/resendInboundSecret'
 
@@ -1192,11 +1193,29 @@ export async function POST(request: NextRequest) {
   //
   // ⚠️ לא נשלח על בקשות (מקבלות מענה ייעודי — אישור קליטה או פירוט מה חסר),
   // ולא על תשובות בשרשור שלנו או בירורי הלוואה — הפונה כבר בתוך תהליך.
+  // ── תיבת החגים: נושא שהוא רק ת"ז או דרכון = בקשה לשובר ──
+  //
+  // ⚠️ מייל שטופל כאן (נשלח שובר או הסבר) לא מקבל גם את המענה הכללי,
+  // שמסביר בדיוק איך לבקש שובר — שני מיילים סותרים על פנייה אחת.
+  let voucherHandled = false
+  if (resolvedDept === 'holidays' && !isRequest && !isReplyToUs && parseVoucherSubject(subject)) {
+    try {
+      // ⚠️ אותו מפתח יציב כמו בנעילת הבקשות: messageId נופל-לאחור לערך
+      // אקראי כשהכותרת חסרה.
+      const stableId = (data.message_id ?? data.messageId ?? data.id)
+        ? String(messageId)
+        : `${from.email}|${subject}`
+      voucherHandled = await handleHolidayVoucherMail(admin, { fromEmail: from.email, subject, stableId })
+    } catch (e) {
+      console.error('[resend-inbound] holiday voucher mail error:', e instanceof Error ? e.message : String(e))
+    }
+  }
+
   try {
     // ⚠️ isRequest ולא isRequestSubject: בקשה שהוגשה לתיבת אגף עם ת"ז בלבד
     // אינה מזוהה לפי הנושא, ובלי התיקון הזה הייתה מקבלת גם אישור קליטה
     // וגם את המענה הגנרי — שני מיילים סותרים על פנייה אחת.
-    if (!isRequest && !isReplyToUs && !looksLikeLoanInquiry) {
+    if (!isRequest && !isReplyToUs && !looksLikeLoanInquiry && !voucherHandled) {
       // 🔴 מענה אוטומטי אחד בלבד, מהתיבה שאליה הפונה שלח.
       //
       // הקוד שלח מענה מכל תיבה ברשימת נמעני ה-envelope. הנחת היסוד

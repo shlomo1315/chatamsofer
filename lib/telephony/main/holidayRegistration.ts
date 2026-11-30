@@ -23,7 +23,10 @@ import { notifyHolidayReceived } from '@/lib/holidayNotify'
 import { digitsOnly } from '@/lib/idLookup'
 import { spokenCenterDetails, spokenCenterName } from '@/lib/holidayCenterSpeech'
 import { validateIsraeliId } from '@/lib/validation'
+import { getServiceClient } from '@/lib/apiAuth'
+import { holidayVoucherFor } from '@/lib/holidayVoucherFor'
 import { askDigits, menu, say, hangup } from '../modules'
+import { sendFax } from '../interaction'
 import { nameFile } from '../voiceFiles'
 import type { TlContext, TlFile, TlResponse, TlResult } from '../types'
 import { findRegistrantById, findRegistrantByPassportDigits, type Registrant, getRecipient, getSpokenCenter, memberCanRegister, readableName } from './holidaysData'
@@ -228,7 +231,16 @@ export async function phoneEligibility(
 // ─────────────────────────────────────────────────────────────────────────────
 export const CENTER_HEAR_VARS = tries6('h_id')
 
-export async function phoneHearCenter(k: RegKit, distId: string, rules: DistRules): Promise<TlResult> {
+/**
+ * onNoCenter — מי שרשום ועוד לא בחר מוקד: במקום "טרם נבחר מוקד" וניתוק, עוברים
+ * ישר לבחירה (lead = "עדיין לא בחרתם מוקד, הינכם מועברים לבחור מוקד").
+ * 🔴 חסר-מצב: בכל פנייה של שלבי הבחירה עוברים כאן שוב (h_id כבר הוקש), ולכן
+ * הזיהוי לא נשאל פעמיים.
+ */
+export async function phoneHearCenter(
+  k: RegKit, distId: string, rules: DistRules,
+  onNoCenter?: (ben: Registrant, lead: TlFile[]) => Promise<TlResult>,
+): Promise<TlResult> {
   const idStage = stage(k, CENTER_HEAR_VARS, (name, lead) =>
     askDigits(name, ID_DIGITS, [...lead, ...k.files('reg_ask_id_full')], { min: 1, maskLog: true, post: true }))
   if ('reply' in idStage) return idStage.reply
@@ -237,10 +249,70 @@ export async function phoneHearCenter(k: RegKit, distId: string, rules: DistRule
   if (!ben) return idStage.retry('not_found')
   const rec = await getRecipient(distId, ben.id, 'id, center_id')
   if (!rec) return k.end('phase_not_registered')
-  if (!rec.center_id) return k.end('center_none')
+  if (!rec.center_id) return onNoCenter ? await onNoCenter(ben, k.files('center_none_redirect')) : k.end('center_none')
   const c = await getSpokenCenter(rec.center_id)
   const files: TlFile[] = rules.hoursPublished
     ? [...k.files('center_yours'), ...say(spokenCenterDetails(c) || spokenCenterName(c))]
     : [...k.files('center_yours'), ...say(spokenCenterName(c)), ...k.files('center_update_later')]
   return [{ type: 'simpleMessage', files }, hangup()]
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// שובר בפקס (מקש 5): ת"ז → הטלפון שמעודכן במערכת (חייב להתאים) → מספר הפקס
+// → השובר נשלח מחשבון הפקס של טכנוליין.
+// 🔴 הטלפון הוא האימות: בלעדיו כל מי שיודע ת"ז היה מקבל שובר של משפחה אחרת.
+// ─────────────────────────────────────────────────────────────────────────────
+export const FAX_VARS = { id: tries6('f_id'), phone: tries6('f_ph'), fax: tries6('f_fx') } as const
+
+/** מספר פקס בארץ: 9 או 10 ספרות שמתחילות ב-0. */
+export const validFaxNumber = (n: string) => /^0\d{8,9}$/.test(n)
+
+export async function phoneFaxVoucher(k: RegKit, distId: string): Promise<TlResult> {
+  const { callId } = k.ctx
+  const idStage = stage(k, FAX_VARS.id, (name, lead) =>
+    askDigits(name, ID_DIGITS, [...lead, ...k.files('reg_ask_id_full')], { min: 1, maskLog: true, post: true }))
+  if ('reply' in idStage) return idStage.reply
+  const ben = await lookupTyped(idStage.value)
+  if (ben === 'invalid') return idStage.retry('id_invalid')
+  if (!ben) return idStage.retry('not_found')
+
+  const phStage = stage(k, FAX_VARS.phone, (name, lead) =>
+    askDigits(name, 10, [...lead, ...k.files('fax_ask_phone')], { min: 1, maskLog: true, post: true }))
+  if ('reply' in phStage) return phStage.reply
+  if (!phoneMatches(phStage.value, ben)) {
+    console.log(`${LOG} callId=${callId} ben=${ben.id} fax: phone mismatch (attempt ${phStage.attempt + 1})`)
+    return phStage.retry('fax_phone_mismatch')
+  }
+
+  const fxStage = stage(k, FAX_VARS.fax, (name, lead) =>
+    askDigits(name, 10, [...lead, ...k.files('fax_ask_number')], { min: 1, post: true }))
+  if ('reply' in fxStage) return fxStage.reply
+  if (!validFaxNumber(fxStage.value)) return fxStage.retry('fax_invalid_number')
+
+  const db = getServiceClient()
+  if (!db) return k.end('fax_failed')
+  const v = await holidayVoucherFor(db, distId, ben.id)
+  if (!v.ok) return k.end(v.reason === 'no_center' ? 'fax_no_center' : 'phase_not_registered')
+
+  // מרכזיה עלולה לשלוח את אותה פנייה פעמיים — פקס אחד לכל שיחה.
+  // ⚠️ insert ולא upsert: ההתנגשות על המפתח היא הנעילה עצמה.
+  const lockKey = callId ? `holiday_fax:${callId}` : ''
+  if (lockKey) {
+    const now = new Date().toISOString()
+    const { error } = await db.from('app_settings').insert({ key: lockKey, value: now, updated_at: now })
+    if (error) {
+      console.log(`${LOG} callId=${callId} fax already sent in this call`)
+      return k.end('fax_sent')
+    }
+  }
+  const res = await sendFax({
+    to: fxStage.value, pdfBase64: Buffer.from(v.pdf).toString('base64'), fileName: 'voucher.pdf', ref: v.recipientId,
+  })
+  if (!res.ok) {
+    console.error(`${LOG} callId=${callId} ben=${ben.id} fax failed: ${res.code ?? res.error}`)
+    if (lockKey) await db.from('app_settings').delete().eq('key', lockKey)
+    return k.end('fax_failed')
+  }
+  console.log(`${LOG} callId=${callId} ben=${ben.id} fax queued`)
+  return k.end('fax_sent')
 }

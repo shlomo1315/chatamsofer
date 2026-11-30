@@ -10,6 +10,13 @@ import { loadOpenCenters } from '@/lib/holidayCenterIvr'
 import { firstEnabled } from '@/lib/distributionEnabled'
 import { ensureCenterOpening } from '@/lib/centerOpeningRow'
 import { citiesByNumber } from '@/lib/holidayCityMenu'
+import { getDistRules } from '@/lib/holidayDistRules'
+
+// 🔴 בחירת המוקד נעשית בטלפון בלבד (שלוחת החגים), לפי סדר אקסל המוקדים.
+// באתר המשפחה רואה את המוקד שבחרה, אבל אינה יכולה לבחור.
+// ⚠️ false מחזיר את הבחירה באתר כמו שהייתה.
+const CENTER_PICK_PHONE_ONLY: boolean = true
+const PHONE_ONLY_ERROR = 'בחירת מוקד החלוקה נעשית בטלפון בלבד, בשלוחת החגים.'
 
 export const dynamic = 'force-dynamic'
 
@@ -139,13 +146,18 @@ export async function GET(request: NextRequest) {
   const approved = rec.approval_status === 'approved'
 
   return NextResponse.json({
-    // ⚠️ "פתוח" = המתג פתוח **וגם** מאושר **וגם** המועד לא חלף.
-    open: !!dist.centers_open && approved && !dl.closed,
+    // ⚠️ "פתוח" = המתג פתוח **וגם** מאושר **וגם** המועד לא חלף,
+    // ובחירה בטלפון בלבד סוגרת את האתר תמיד (CENTER_PICK_PHONE_ONLY).
+    open: !CENTER_PICK_PHONE_ONLY && !!dist.centers_open && approved && !dl.closed,
     // הסיבה נשלחת בנפרד — המסך אומר *למה* סגור ולא רק שסגור.
+    // ⚠️ phone_only רק כשהבחירה פתוחה בפועל בטלפון; אחרת הסיבה האמיתית,
+    // כדי שמשפחה לא תתקשר לשלוחה שתגיד לה שהבחירה סגורה.
     closedReason: !dist.centers_open ? 'closed'
       : !approved ? 'not_approved'
       : dl.closed ? 'deadline'
+      : CENTER_PICK_PHONE_ONLY ? 'phone_only'
       : null,
+    phoneNumber: (await getDistRules(dist.id)).phoneNumber || null,
     locked: !!rec.center_id,
     chosen: chosen ? { id: chosen.id, label: centerLabel(chosen) } : null,
     warning: FINAL_WARNING.portal,
@@ -171,6 +183,10 @@ export async function POST(request: NextRequest) {
   const recipientId = String(b.recipient_id ?? '')
   const centerId = String(b.center_id ?? '')
   if (!recipientId || !centerId) return NextResponse.json({ error: 'חסרים פרטים' }, { status: 400 })
+  // 🔴 בחירה בטלפון בלבד — גם בקשה ישירה ל-API נדחית.
+  if (CENTER_PICK_PHONE_ONLY) {
+    return NextResponse.json({ error: PHONE_ONLY_ERROR, reason: 'phone_only' }, { status: 403 })
+  }
 
   const dist = await latestDistribution(db)
   if (!dist) return NextResponse.json({ error: pickMessage('closed') }, { status: 400 })
