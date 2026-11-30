@@ -7,6 +7,7 @@ import { buildRawEmail, encodeForGmail } from '@/lib/buildEmail'
 import { financialAidManagerEmail } from '@/lib/emailTemplates'
 import { managerMailData, findPrevious, type AidRowForMail } from '@/lib/aidDepartmentV2'
 import { storagePath } from '@/lib/docUrl'
+import { gmailErrorMessage } from '@/lib/gmailError'
 
 export const dynamic = 'force-dynamic'
 
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true })
     } catch (e) {
       console.error('financial-aid reminder error:', safeError(e))
-      return NextResponse.json({ error: 'שגיאה בשליחת התזכורת' }, { status: 500 })
+      return NextResponse.json({ error: gmailErrorMessage(e, 'שגיאה בשליחת התזכורת') }, { status: 500 })
     }
   }
 
@@ -143,6 +144,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, attachmentSkipped })
   } catch (e) {
     console.error('financial-aid send error:', safeError(e))
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'שגיאה בשליחת המייל' }, { status: 500 })
+    return NextResponse.json({ error: gmailErrorMessage(e, 'שגיאה בשליחת המייל') }, { status: 500 })
   }
 }
