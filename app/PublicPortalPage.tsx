@@ -39,7 +39,8 @@ import {
   Send, Lock,
 } from 'lucide-react'
 import NameChangeRequest from '@/components/portal/NameChangeRequest'
-import { RequestShell, RequestSection, UploadBox, CenterAlert, ChoiceTile, type FamilyInfo, type SummaryRow } from '@/components/portal/RequestShell'
+import { LineageCheckCard } from '@/components/portal/LineageCheckCard'
+import { RequestShell,RequestSection, UploadBox, CenterAlert, ChoiceTile, type FamilyInfo, type SummaryRow } from '@/components/portal/RequestShell'
 import { displayPurpose } from '@/lib/emailRequestForms'
 
 // ─── Types ───
@@ -3843,6 +3844,16 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
     || missingRequestIdDocs(forceFresh).length === 0
 
   // פרטי המשפחה לפאנל הכחול של טופסי הבקשה
+  // בדיקת סדר הדורות בטפסי לידה והלוואה: הודעה, הצגה וכפתור תיקון.
+  // השרת דוחה בפועל סדר דורות שגוי — ראו lib/lineageGate.
+  const lineageCheckCard = beneficiary ? (
+    <LineageCheckCard
+      chain={beneficiary.lineage_chain}
+      selfName={fixSelfName}
+      onChainUpdated={c => setBeneficiary(b => b ? { ...b, lineage_chain: c } : b)}
+    />
+  ) : null
+
   const familyInfo: FamilyInfo = (() => {
     const b = beneficiary
     if (!b) return { familyName: '' }
@@ -6108,6 +6119,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
                 </button>
               </>}
             >
+              {lineageCheckCard}
               {/* 1 · סוג הלידה */}
               <RequestSection n={1} title={<EditableText k="birth.type.label" />} done>
                 <div className="flex gap-1 p-1 border border-[#cbbfa8] rounded-md bg-white">
@@ -6258,6 +6270,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
               בבקשה זו אין צורך בפרטי תינוק (שם / ת.ז). אנא מלאו את תאריך הלידה, בחרו בית החלמה וצרפו מסמך אישור.
             </div>
 
+            {lineageCheckCard}
             {renderIdDocsSection()}
 
             <Card>
@@ -6391,6 +6404,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
                 onEditDetails={openEditDetails}
                 footer={error ? <ErrorBox message={error} /> : null}
               >
+                {lineageCheckCard}
                 {/* 1 · מטרת ההלוואה */}
                 <RequestSection n={1} title={<EditableText k="loan.purpose.label" />} done={sec1}>
                   <div className="flex flex-col gap-4">
