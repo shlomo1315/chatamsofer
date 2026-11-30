@@ -46,6 +46,18 @@ const clean = (v: unknown) => {
  */
 export function babiesOf(aid: AidNameFields): BabyEntry[] {
   const arr = Array.isArray(aid.babies) ? (aid.babies as BabyEntry[]) : []
+  // ⚠️ לידה בודדת: מספר המסמך והמין נערכים בטופס העריכה בשדות הסקלריים, ולכן הם
+  // קובעים. עותק ישן שנשאר בתוך המערך (אסתר: דרכון 222222222 במסך הראשי אחרי
+  // שהתיקון נשמר כ-000038640) לא יוצג — והמערך שלא מילאו בו ת"ז עדיין מציג אותה.
+  if (arr.length === 1) {
+    const b = arr[0]
+    return [{
+      ...b,
+      gender: aid.baby_gender ?? b.gender ?? null,
+      id_type: aid.baby_id_number ? (aid.baby_id_type ?? b.id_type ?? null) : (b.id_type ?? null),
+      id_number: aid.baby_id_number ?? b.id_number ?? null,
+    }]
+  }
   if (arr.length) return arr
   return [{
     name: aid.baby_name ?? null,
@@ -113,6 +125,43 @@ export function babyNamePatch(aid: AidNameFields, name: string | null, index = 0
     patch.baby_name = value
   }
   return patch
+}
+
+/**
+ * ה-patch לשינוי מספר המסמך (ת"ז/דרכון) והמין של התינוק בעריכה.
+ * הערכים נכתבים לשדות הסקלריים ולמערך babies בלידה בודדת, כדי שלא יישאר עותק ישן.
+ * בתאומים המערך הוא הרשומה הפר-תינוקית ולא נוגעים בו.
+ */
+export function babyDocPatch(
+  aid: AidNameFields,
+  doc: { idType: string; idNumber: string; gender: string },
+): Record<string, unknown> {
+  const idNumber = clean(doc.idNumber)
+  const gender = clean(doc.gender)
+  const patch: Record<string, unknown> = {
+    baby_id_type: doc.idType,
+    baby_id_number: idNumber,
+    baby_gender: gender,
+  }
+  const arr = Array.isArray(aid.babies) ? (aid.babies as BabyEntry[]) : []
+  if (arr.length === 1) {
+    patch.babies = [{ ...arr[0], id_type: doc.idType, id_number: idNumber, gender }]
+  }
+  return patch
+}
+
+/**
+ * סנכרון ילד בכרטסת המשפחה אחרי עריכת תינוק בלידה בודדת.
+ * הילד מזוהה לפי שיוך לתיק, או לפי אחד המספרים (החדש או הישן).
+ */
+export function childMatchesSingleBaby(
+  c: { id_number?: string | null; maternity_aid_id?: string | null },
+  aidId: string,
+  numbers: (string | null | undefined)[],
+): boolean {
+  if (c.maternity_aid_id && c.maternity_aid_id === aidId) return true
+  const cid = clean(c.id_number)
+  return !!cid && numbers.some(n => clean(n) === cid)
 }
 
 /**
