@@ -99,8 +99,6 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
   )
 }
 
-// בכרטיס "מה להכין מראש" לא מציגים את אלה, ובמקומם כתובת המייל של המשרד. שלבי הטופס לא משתנים.
-const ASIDE_HIDDEN_DOCS = ['הצעת מחיר או חשבונית לטיפול', 'תלושי שכר או אישור הכנסה', 'דפי בנק של 3 חודשים']
 const AID_OFFICE_EMAIL = 'office@chasamsofer.info'
 
 export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: string; prefill?: AidPrefill; variant?: 'widows'; skipLogin?: boolean }) {
@@ -110,8 +108,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const registered = !!prefill
   const p = prefill
   const keys: StepKey[] = widows ? ['personal', 'request', 'send'] : ['personal', 'request', 'income', 'send']
-  // skipLogin: חזרו מהכניסה הראשית ב"אין לי כניסה" — ענו "כן" על שאלת הפתיחה, ממשיכים ישר לטופס
-  const [gate, setGate] = useState<'ask' | 'form'>(registered || skipLogin ? 'form' : 'ask')
+  // intro: הודעת "שימו לב" וכפתור המשך. skipLogin: חזרו מהכניסה הראשית ב"אין לי כניסה" — ענו "כן" על שאלת הפתיחה, ממשיכים ישר לטופס
+  const [gate, setGate] = useState<'intro' | 'ask' | 'form'>(registered || skipLogin ? 'form' : 'intro')
   const [forWho, setForWho] = useState<'me' | 'other'>('me')
   const [claimed, setClaimed] = useState(registered || !!skipLogin)
   const [claimedOther, setClaimedOther] = useState<boolean | null>(null)
@@ -119,7 +117,6 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const [deceased, setDeceased] = useState('')
   const [noCommit, setNoCommit] = useState(false)
   const [step, setStep] = useState(0)
-  const [reached, setReached] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<{ no: number | null } | null>(null)
@@ -239,7 +236,6 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     }
     setError('')
     setStep(to)
-    setReached(r => Math.max(r, to))
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -323,22 +319,12 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const RECEIVED = 'הבקשה שלך התקבלה בהצלחה ועברה למזכירות לטיפול. עדכון יישלח אליך במייל כשהבקשה תטופל.'
 
   return (
-    <div className="aidui" dir="rtl" style={{ minHeight: '100vh' }}>
-      <header className="pub-head">
-        <div className="in">
-          <img src="/logo-heichal.png" alt="היכל החתם סופר" style={{ height: 44, width: "auto" }} />
-          <div>
-            <div className="t1">איגוד צאצאי החתם סופר</div>
-            <div className="t2">מחלקת סיוע</div>
-          </div>
-          <div className="who">
-            <AidIcon name={registered ? 'user' : 'link'} />
-            <span>{registered ? `מחובר: ${who ?? ''} · צאצא רשום` : widows ? 'סיוע לאלמנות ויתומים' : 'הגשת בקשת סיוע'}</span>
-          </div>
-        </div>
-      </header>
-
+    // טופס מינימלי: בלי סרגל עליון, בלי סרגל צד ובלי קישוטים (העיצוב ב-.plainform ב-aidui.css)
+    <div className="aidui plainform" dir="rtl" style={{ minHeight: '100vh' }}>
       <main className="pub">
+        <p className="pf-org">
+          איגוד צאצאי החתם סופר · מחלקת הסיוע{registered ? ` · מחובר: ${who ?? ''}` : ''}
+        </p>
         {done ? (
           <div className="formcard thanks">
             {done.no != null && <div className="big">{done.no}</div>}
@@ -347,29 +333,29 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
           </div>
         ) : (
           <>
-            <h1>{widows ? 'הגשת בקשה לסיוע לאלמנות ויתומים' : 'בקשת סיוע'}<em>.</em></h1>
-            <p className="lead">ממלאים פעם אחת, ומצרפים את המסמכים. הבקשה מגיעה למזכירות המחלקה, והתשובה תישלח אליכם במייל.</p>
-            {widows && <p className="notice" role="note">{NO_COMMITMENT}</p>}
-            {gate === 'form' && (
-              <div className="entry">
-                <span className="entry-note">
-                  <AidIcon name={registered ? 'lock' : 'check'} />
-                  {registered ? 'הפרטים האישיים מולאו מהכרטיס שלך באיגוד. אפשר לתקן.' : 'ממלאים ושולחים, בלי הרשמה.'}
-                </span>
-              </div>
+            <h1>{widows ? 'בקשת סיוע לאלמנות ויתומים' : 'בקשת סיוע'}</h1>
+            <section className="pf-warn" role="note" aria-labelledby="pf-warn-t">
+              <strong id="pf-warn-t">שימו לב</strong>
+              <p>טופס זה מיועד <b>אך ורק לנכדי החתם סופר המאומתים במערכת האיגוד</b>, ובשני מקרים בלבד:</p>
+              <ul>
+                <li>אלמנות ויתומים</li>
+                <li>סיוע רפואי במקרים מורכבים</li>
+              </ul>
+              <p>מחלקת הסיוע מטפלת במקרים קשים וחריגים בלבד. בקשה שאינה עומדת בתנאים אלה לא תטופל.</p>
+              <p>{NO_COMMITMENT}</p>
+            </section>
+
+            {gate === 'intro' && (
+              <button type="button" className="pf-go" onClick={() => setGate('ask')}>עומדים בתנאים? להמשך הגשת הבקשה</button>
             )}
 
-            <div className="pub-grid">
+            {gate !== 'intro' && (
               <div>
                 {gate === 'form' && (
-                  <div className="steps">
-                    {keys.map((k, i) => (
-                      <button key={k} type="button" className={i === step ? 'cur' : i < step ? 'done' : undefined}
-                        disabled={i > reached} onClick={() => go(i)} aria-current={i === step ? 'step' : undefined}>
-                        <span className="n">{i < step ? <AidIcon name="check" size={12} /> : i + 1}</span>{STEP_LABEL[k]}
-                      </button>
-                    ))}
-                  </div>
+                  <p className="pf-step" aria-live="polite">
+                    שלב {step + 1} מתוך {keys.length}: {STEP_LABEL[keys[step]]}
+                    {registered ? ' · הפרטים האישיים מולאו מהכרטיס שלך באיגוד, אפשר לתקן.' : ''}
+                  </p>
                 )}
 
                 <div className="formcard">
@@ -396,7 +382,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                         <>
                           <div className="sect">סוג הבקשה</div>
                           <div className="reasons" role="group" aria-label="סוג הבקשה" style={{ marginBottom: 'var(--s5)' }}>
-                            {([['medical', 'סיוע רפואי', 'מחלה, טיפול או הוצאה רפואית, וגם שאר סוגי הסיוע'], ['widows', 'אלמנות ויתומים', 'בקשה של אלמנה, אלמן או יתומים']] as const).map(([k, l, d]) => (
+                            {([['medical', 'סיוע רפואי', 'מקרה רפואי מורכב: מחלה קשה, טיפול או הוצאה רפואית חריגה'], ['widows', 'אלמנות ויתומים', 'בקשה של אלמנה, אלמן או יתומים']] as const).map(([k, l, d]) => (
                               <button key={k} type="button" className="reason" aria-pressed={kind === k}
                                 onClick={() => { setKind(k); setMe(s => ({ ...s, marital: toMarital(s.marital, k === 'widows') })) }}>
                                 <b>{l}</b><span>{d}</span>
@@ -627,22 +613,9 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                     </>
                   )}
                 </div>
+                <p className="pf-foot">את המסמכים אפשר לשלוח גם למייל <a href={`mailto:${AID_OFFICE_EMAIL}`} dir="ltr">{AID_OFFICE_EMAIL}</a></p>
               </div>
-
-              <aside className="aside">
-                <div className="box">
-                  <h3>מה להכין מראש</h3>
-                  <ul>
-                    {docs.filter(d => !ASIDE_HIDDEN_DOCS.includes(d)).map(d => <li key={d}><AidIcon name="check" size={14} />{d}</li>)}
-                  </ul>
-                  <p className="help" style={{ margin: 'var(--s3) 0 0' }}>את המסמכים אפשר לשלוח גם למייל <a href={`mailto:${AID_OFFICE_EMAIL}`} dir="ltr">{AID_OFFICE_EMAIL}</a></p>
-                </div>
-                <div className="box help-box">
-                  <h3>שאלה על הטופס?</h3>
-                  <p className="help" style={{ margin: 0 }}>אפשר לפנות למשרד מחלקת הסיוע, ונשמח לעזור.</p>
-                </div>
-              </aside>
-            </div>
+            )}
           </>
         )}
       </main>
