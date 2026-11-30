@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AidIcon from '@/components/admin/AidIcon'
 import CityStreetPicker from '@/components/ui/CityStreetPicker'
-import { REASONS, NEED, KID_STATUSES, isOptionalDoc, type AidReason, type FamilyKid, type KidStatus } from '@/lib/aidDepartmentV2'
+import { REASONS, PUBLIC_REASONS, NEED, KID_STATUSES, isOptionalDoc, type AidReason, type FamilyKid, type KidStatus } from '@/lib/aidDepartmentV2'
 import { MARITAL_STATUSES, MEDICAL_FILE_TYPES, MEDICAL_MAX_FILE } from '@/lib/medicalRequest'
 import { fieldError, isMarried, personalErrors, type PersonalField, type PersonalInput } from '@/lib/aidApplyValidation'
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/lib/aidWidows'
 import { portalLoginHref } from '@/lib/portalNext'
 import { contactErrors, EMPTY_CONTACTS, type AidContacts, type ContactField } from '@/lib/aidContacts'
+import { answerErrors, EMPTY_ANSWERS, type AidAnswers, type AnswerField } from '@/lib/aidAnswers'
 
 // טופס בקשת סיוע: שאלת פתיחה (צאצא רשום עובר לכניסה הראשית וחוזר לכאן, אחר ממשיך לטופס), ואז ארבעה שלבים.
 // צאצא מחובר מקבל את הפרטים האישיים מהכרטיס; מי שהגיע מהקישור ממלא הכול.
@@ -24,10 +25,11 @@ export interface AidPrefill {
   kids: FamilyKid[]
 }
 
-type StepKey = 'personal' | 'request' | 'income' | 'send'
-const STEP_LABEL: Record<StepKey, string> = { personal: 'פרטים אישיים', request: 'פרטי הבקשה', income: 'הכנסות', send: 'שליחה' }
+type StepKey = 'personal' | 'request' | 'send'
+const STEP_LABEL: Record<StepKey, string> = { personal: 'פרטים אישיים', request: 'פרטי הבקשה', send: 'שליחה' }
 const DEATH_CERT = 'תעודת פטירה'
 const EXTRA_DOC = 'מסמך נוסף'
+const YES_NO = [['yes', 'כן'], ['no', 'לא']] as const
 const EMPTY_KID: FamilyKid = { name: '', id: '', birth: '', status: 'בבית' }
 const ACCEPT = Object.keys(MEDICAL_FILE_TYPES).map(e => `.${e}`).join(',')
 const digits = (v: string) => v.replace(/\D/g, '')
@@ -107,7 +109,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const widows = kind === 'widows'
   const registered = !!prefill
   const p = prefill
-  const keys: StepKey[] = widows ? ['personal', 'request', 'send'] : ['personal', 'request', 'income', 'send']
+  const keys: StepKey[] = ['personal', 'request', 'send']
   // intro: הודעת "שימו לב" וכפתור המשך. skipLogin: חזרו מהכניסה הראשית ב"אין לי כניסה" — ענו "כן" על שאלת הפתיחה, ממשיכים ישר לטופס
   const [gate, setGate] = useState<'intro' | 'ask' | 'form'>(registered || skipLogin ? 'form' : 'intro')
   const [claimed, setClaimed] = useState(registered || !!skipLogin)
@@ -131,15 +133,24 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   })
   const [wife, setWife] = useState(p?.wife ?? { name: '', id: '', birth: '', phone: '' })
   const [kids, setKids] = useState<FamilyKid[]>(p?.kids?.length ? p.kids : [{ ...EMPTY_KID }])
-  const [inc, setInc] = useState({ husbandJob: '', husband: '', wifeJob: '', wife: '', benefits: '', other: '', rent: '', debts: '' })
+  // מספר הילדים לא חובה. ילדים רשומים בכרטיס ממלאים אותו ואת "בבית" ו"נשואים" מראש
+  const [kidsTotal, setKidsTotal] = useState(p?.kids?.length ? String(p.kids.length) : '')
+  const [kidsHome, setKidsHome] = useState(p?.kids?.length ? String(p.kids.filter(k => k.status !== 'נשוי').length) : '')
+  const [kidsMarried, setKidsMarried] = useState(p?.kids?.length ? String(p.kids.filter(k => k.status === 'נשוי').length) : '')
   const [reason, setReason] = useState<AidReason>('medical')
+  const [otherText, setOtherText] = useState('')
+  const [answers, setAnswers] = useState<AidAnswers>(EMPTY_ANSWERS)
+  const [answerTouched, setAnswerTouched] = useState<Partial<Record<AnswerField, boolean>>>({})
   const [story, setStory] = useState('')
-  const [amount, setAmount] = useState('')
   const [contacts, setContacts] = useState<AidContacts>(EMPTY_CONTACTS)
   const [contactTouched, setContactTouched] = useState<Partial<Record<ContactField, boolean>>>({})
   const [files, setFiles] = useState<Record<string, File>>({})
 
   const own = registered
+  const isOther = !widows && reason === 'other'
+  const setA = (k: keyof AidAnswers, v: string) => setAnswers(a => ({ ...a, [k]: v }))
+  const aerr = (k: AnswerField) => (answerTouched[k] ? answerErrors(answers, { isOther, text: otherText })[k] ?? '' : '')
+  const ainv = (k: AnswerField) => ({ onBlur: () => setAnswerTouched(t => ({ ...t, [k]: true })), 'aria-invalid': !!aerr(k) || undefined })
   const reasonKey: AidReason = widows ? widowAidType(me.marital) : reason
   const isDeceased = DECEASED_MARITAL.includes(me.marital)
   const docs = useMemo(
@@ -162,9 +173,10 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
 
   const setM = (k: keyof typeof me) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setMe(s => ({ ...s, [k]: e.target.value }))
   const setW = (k: keyof typeof wife) => (e: React.ChangeEvent<HTMLInputElement>) => setWife(s => ({ ...s, [k]: e.target.value }))
-  const setI = (k: keyof typeof inc) => (e: React.ChangeEvent<HTMLInputElement>) => setInc(s => ({ ...s, [k]: e.target.value }))
   const setKid = (i: number, k: keyof FamilyKid, v: string) => setKids(ks => ks.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
-  const kidCount = kids.filter(k => k.name.trim()).length
+  const intOf = (v: string) => Math.min(40, Math.trunc(num(v)))
+  const named = kids.filter(k => k.name.trim()).length
+  const kidCount = Math.max(intOf(kidsTotal), named)
 
   // כללי הקישור (מצב משפחתי, פטירה, יתומים). השרת בודק שוב.
   const extrasError = (final: boolean) => validateWidowExtras({
@@ -192,6 +204,13 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
         setTouched(t => ({ ...t, ...Object.fromEntries(keys.map(k => [k, true])) }))
         return 'יש לתקן את השדות המסומנים באדום.'
       }
+      if (intOf(kidsHome) + intOf(kidsMarried) > intOf(kidsTotal)) return 'מספר הילדים בבית ושל הנשואים יחד גדול ממספר הילדים.'
+      const abad = answerErrors(answers, { isOther, text: otherText })
+      const ak = Object.keys(abad) as AnswerField[]
+      if (ak.length) {
+        setAnswerTouched(t => ({ ...t, ...Object.fromEntries(ak.map(a => [a, true])) }))
+        return 'יש להשלים את סוג הבקשה ואת שתי השאלות המסומנות באדום.'
+      }
       if (widows) return extrasError(false) ?? ''
     }
     if (k === 'request') {
@@ -204,7 +223,6 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
       }
       // בקישור האלמנות חסר מסמך לא חוסם: הבקשה נשלחת ומסומנת "חסרים מסמכים"
       if (!widows) {
-        if (!(num(amount) > 0)) return 'יש להזין את הסכום המבוקש.'
         const missing = docs.filter(d => !isOptionalDoc(d) && !files[d])
         if (missing.length) return `חסר מסמך: ${missing.join(', ')}.`
       }
@@ -264,15 +282,14 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     put('referrer', contacts.rabbiName.trim())
     put('contacts', JSON.stringify(contacts))
     put('aid_type', reasonKey)
+    put('answers', JSON.stringify(answers))
+    if (isOther) put('other_text', otherText.trim())
     put('reason', story.trim())
-    put('amount', String(num(amount)))
-    put('family', JSON.stringify({ wife: married && wife.name.trim() ? wife : null, kids: kids.filter(k => k.name.trim()) }))
-    if (!widows) {
-      put('income', JSON.stringify({
-        husbandJob: inc.husbandJob, husband: num(inc.husband), wifeJob: inc.wifeJob, wife: num(inc.wife),
-        benefits: num(inc.benefits), other: num(inc.other), rent: num(inc.rent), debts: num(inc.debts),
-      }))
-    }
+    put('family', JSON.stringify({
+      wife: married && wife.name.trim() ? wife : null,
+      kids: kids.filter(k => k.name.trim()),
+      counts: kidCount > 0 ? { total: kidCount, home: intOf(kidsHome), married: intOf(kidsMarried) } : null,
+    }))
     put('privacy_consent', '1')
     fd.append('signature', sig, 'signature.png')
     let i = 0
@@ -301,7 +318,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   }
 
   const lock = own ? { readOnly: true } : {}
-  const reasonLabel = widows ? 'אלמנות' : (REASONS.find(r => r[0] === reason)?.[1] ?? '')
+  const reasonLabel = widows ? 'אלמנות ויתומים' : (REASONS.find(r => r[0] === reason)?.[1] ?? '')
   const RECEIVED = 'הבקשה שלך התקבלה בהצלחה ועברה למזכירות לטיפול. עדכון יישלח אליך במייל כשהבקשה תטופל.'
 
   return (
@@ -319,11 +336,11 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
           </div>
         ) : (
           <>
-            <h1>{widows ? 'בקשת סיוע לאלמנות' : 'בקשת סיוע'}</h1>
+            <h1>{widows ? 'בקשת סיוע לאלמנים ואלמנות' : 'בקשת סיוע'}</h1>
             <section className="pf-warn" role="note" aria-labelledby="pf-warn-t">
               <strong id="pf-warn-t">שימו לב</strong>
               <p className="pf-self"><b>{SELF_ONLY_NOTICE}</b></p>
-              <p>טופס זה מיועד <b>לנכדי החתם סופר בלבד</b>, ונועד לעת עתה אך ורק לבקשות עבור אלמנות או עבור הוצאות רפואה חריגות. נא לא להגיש בקשות בנושאים אחרים.</p>
+              <p>טופס זה מיועד <b>לנכדי החתם סופר בלבד</b>, ונועד לעת עתה <b>אך ורק לבקשות עבור אלמנים ואלמנות או עבור הוצאות רפואה חריגות בלבד</b>. נא לא להגיש בקשות בנושאים אחרים.</p>
               <p>מחלקת הסיוע מטפלת במקרים קשים וחריגים בלבד.</p>
               <p>{NO_COMMITMENT}</p>
             </section>
@@ -365,13 +382,59 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                         <>
                           <div className="sect">סוג הבקשה</div>
                           <div className="reasons" role="group" aria-label="סוג הבקשה" style={{ marginBottom: 'var(--s5)' }}>
-                            {([['medical', 'סיוע רפואי', 'מקרה רפואי מורכב: מחלה קשה, טיפול או הוצאה רפואית חריגה'], ['widows', 'אלמנות', 'בקשה של אלמנה או אלמן']] as const).map(([k, l, d]) => (
-                              <button key={k} type="button" className="reason" aria-pressed={kind === k}
-                                onClick={() => { setKind(k); setMe(s => ({ ...s, marital: toMarital(s.marital, k === 'widows') })) }}>
-                                <b>{l}</b><span>{d}</span>
+                            {PUBLIC_REASONS.map(([k, l, d]) => (
+                              <button key={k} type="button" className="reason" aria-pressed={k === 'widow' ? widows : !widows && reason === k}
+                                onClick={() => {
+                                  const w = k === 'widow'
+                                  setKind(w ? 'widows' : 'medical')
+                                  if (!w) setReason(k)
+                                  setMe(s => ({ ...s, marital: toMarital(s.marital, w) }))
+                                }}>
+                                <b>{l}</b>{d && <span>{d}</span>}
                               </button>
                             ))}
                           </div>
+                          {isOther && (
+                            <div className="g2" style={{ marginBottom: 'var(--s5)' }}>
+                              <F label="פרט את סוג הבקשה" req wide err={aerr('otherText')}>
+                                <input className="inp" maxLength={300} value={otherText} onChange={e => setOtherText(e.target.value)} {...ainv('otherText')} />
+                              </F>
+                            </div>
+                          )}
+                          <div className="sect">שתי שאלות לפני שממשיכים</div>
+                          <div className="field" style={{ marginBottom: 'var(--s4)' }}>
+                            <label className="req">האם נעזרתם בעבר בבקשות ל&quot;היכל החתם סופר&quot;?</label>
+                            <div className="seg" role="group" aria-label="נעזרתם בעבר בהיכל החתם סופר">
+                              {YES_NO.map(([v, l]) => (
+                                <button key={v} type="button" aria-pressed={answers.hechal === v} onClick={() => setA('hechal', v)}>{l}</button>
+                              ))}
+                            </div>
+                            {aerr('hechal') && <small className="ferr" role="alert">{aerr('hechal')}</small>}
+                          </div>
+                          {answers.hechal === 'yes' && (
+                            <>
+                              <p className="sub">נא לפרט:</p>
+                              <div className="g2" style={{ marginBottom: 'var(--s4)' }}>
+                                <F label="סכום" req err={aerr('hechalAmount')}><input className="inp ltr" inputMode="numeric" maxLength={12} value={answers.hechalAmount} onChange={e => setA('hechalAmount', e.target.value)} {...ainv('hechalAmount')} /></F>
+                                <F label="תאריך" req err={aerr('hechalDate')}><input className="inp" maxLength={40} value={answers.hechalDate} onChange={e => setA('hechalDate', e.target.value)} {...ainv('hechalDate')} /></F>
+                                <F label="סיבת התמיכה" req wide err={aerr('hechalReason')}><input className="inp" maxLength={500} value={answers.hechalReason} onChange={e => setA('hechalReason', e.target.value)} {...ainv('hechalReason')} /></F>
+                              </div>
+                            </>
+                          )}
+                          <div className="field" style={{ marginBottom: 'var(--s5)' }}>
+                            <label className="req">האם קיבלתם סיוע נוסף דרכינו?</label>
+                            <div className="seg" role="group" aria-label="קיבלתם סיוע נוסף דרכינו">
+                              {YES_NO.map(([v, l]) => (
+                                <button key={v} type="button" aria-pressed={answers.extra === v} onClick={() => setA('extra', v)}>{l}</button>
+                              ))}
+                            </div>
+                            {aerr('extra') && <small className="ferr" role="alert">{aerr('extra')}</small>}
+                          </div>
+                          {answers.extra === 'yes' && (
+                            <div className="g2" style={{ marginBottom: 'var(--s5)' }}>
+                              <F label="נא לפרט" req wide err={aerr('extraDetails')}><textarea className="inp" maxLength={1000} value={answers.extraDetails} onChange={e => setA('extraDetails', e.target.value)} {...ainv('extraDetails')} /></F>
+                            </div>
+                          )}
                           <h2>פרטים אישיים</h2>
                           <p className="sub">{own ? 'בדקו שהפרטים נכונים, והשלימו מה שחסר.' : 'הפרטים שלך ושל המשפחה.'}</p>
                           {own && <div className="lockhint"><AidIcon name="lock" />נמשך מכרטיס הצאצא שלך</div>}
@@ -436,7 +499,20 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                             )}
                           </div>
 
-                          <div className="sect req">הילדים</div>
+                          <div className="sect">הילדים</div>
+                          <div className="g2" style={{ marginBottom: 'var(--s4)' }}>
+                            <F label="מספר ילדים" hint="אם אין, השאירו ריק או 0.">
+                              <input className="inp ltr" inputMode="numeric" maxLength={2} value={kidsTotal} onChange={e => setKidsTotal(digits(e.target.value))} />
+                            </F>
+                            {intOf(kidsTotal) > 0 && (
+                              <>
+                                <F label="כמה מתוכם בבית"><input className="inp ltr" inputMode="numeric" maxLength={2} value={kidsHome} onChange={e => setKidsHome(digits(e.target.value))} /></F>
+                                <F label="כמה מתוכם נשואים"><input className="inp ltr" inputMode="numeric" maxLength={2} value={kidsMarried} onChange={e => setKidsMarried(digits(e.target.value))} /></F>
+                              </>
+                            )}
+                          </div>
+                          {intOf(kidsTotal) > 0 && (<>
+                          <p className="sub">פירוט הילדים (שם, תעודת זהות, תאריך לידה ומצב):</p>
                           <table className="kids">
                             <thead><tr><th>שם</th><th>תעודת זהות</th><th>תאריך לידה</th><th>מצב</th></tr></thead>
                             <tbody>
@@ -455,6 +531,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                             </tbody>
                           </table>
                           {kids.length < 30 && <button type="button" className="addrow" onClick={() => setKids(ks => [...ks, { ...EMPTY_KID }])}>+ ילד נוסף</button>}
+                          </>)}
                         </>
                       )}
 
@@ -463,17 +540,9 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           <h2>פרטי הבקשה</h2>
                           {!widows && <p className="notice" role="note">הגשת הבקשה אינה מהווה התחייבות לתמיכה ואינה מעידה על זכאות.</p>}
                           {widows && <p className="sub"><b>סוג הבקשה:</b> {reasonLabel} (נקבע לפי המצב המשפחתי)</p>}
-                          {!widows && <div className="sect">סוג התמיכה</div>}
-                          {!widows && <div className="reasons" style={{ marginBottom: 'var(--s5)' }}>
-                            {REASONS.map(([k, l, d]) => (
-                              <button key={k} type="button" className="reason" aria-pressed={reason === k} onClick={() => setReason(k)}>
-                                <b>{l}</b><span>{d}</span>
-                              </button>
-                            ))}
-                          </div>}
+                          {!widows && <p className="sub"><b>סוג הבקשה:</b> {reasonLabel}{isOther && otherText.trim() ? `: ${otherText.trim()}` : ''}</p>}
                           <div className="g2">
-                            <F label="סיבת הבקשה" req wide hint="ספרו בקצרה מה המצב ולמה נדרש הסיוע."><textarea className="inp" maxLength={3000} value={story} onChange={e => setStory(e.target.value)} /></F>
-                            <F label={widows ? 'סכום מבוקש (לא חובה)' : 'סכום מבוקש'} req={!widows} hint="ההחלטה הסופית נקבעת בבדיקה."><input className="inp ltr" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} /></F>
+                            <F label="סיבת הבקשה" req wide hint="כאן יש לכתוב בקיצור את המקרה והבקשה, בהמשך תוכלו לצרף מכתב ארוך המפרט את המקרה שלכם."><textarea className="inp" maxLength={3000} value={story} onChange={e => setStory(e.target.value)} /></F>
                           </div>
                           <div className="sect">הרב המכיר את המקרה מקרוב ויכול להמליץ</div>
                           <div className="g2">
@@ -510,26 +579,6 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                         </>
                       )}
 
-                      {keys[step] === 'income' && (
-                        <>
-                          <h2>הצהרת הכנסות</h2>
-                          <p className="sub">רמת ההכנסות וההוצאות של הבית, בכל חודש, בשקלים. אם אין, כתבו 0.</p>
-                          <div className="g2">
-                            <F label="עיסוק הבעל"><input className="inp" placeholder="למשל: אברך, מלמד" value={inc.husbandJob} onChange={setI('husbandJob')} /></F>
-                            <F label="הכנסת הבעל"><input className="inp ltr" inputMode="numeric" value={inc.husband} onChange={setI('husband')} /></F>
-                            <F label="עיסוק האישה"><input className="inp" value={inc.wifeJob} onChange={setI('wifeJob')} /></F>
-                            <F label="הכנסת האישה"><input className="inp ltr" inputMode="numeric" value={inc.wife} onChange={setI('wife')} /></F>
-                            <F label="קצבאות" hint="ילדים, נכות, הבטחת הכנסה"><input className="inp ltr" inputMode="numeric" value={inc.benefits} onChange={setI('benefits')} /></F>
-                            <F label="הכנסה אחרת"><input className="inp ltr" inputMode="numeric" value={inc.other} onChange={setI('other')} /></F>
-                          </div>
-                          <div className="sect">הוצאות קבועות</div>
-                          <div className="g2">
-                            <F label="שכר דירה או משכנתא"><input className="inp ltr" inputMode="numeric" value={inc.rent} onChange={setI('rent')} /></F>
-                            <F label="חובות פתוחים"><input className="inp ltr" inputMode="numeric" value={inc.debts} onChange={setI('debts')} /></F>
-                          </div>
-                        </>
-                      )}
-
                       {keys[step] === 'send' && (
                         <>
                           <h2>בדיקה ושליחה</h2>
@@ -538,7 +587,6 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                             <div><span>מגיש</span><b>{`${me.first} ${me.last}`.trim()}</b></div>
                             <div><span>סוג התמיכה</span><b>{reasonLabel}</b></div>
                             <div><span>ילדים</span><b>{kidCount}</b></div>
-                            {(!widows || num(amount) > 0) && <div><span>סכום מבוקש</span><b>{num(amount).toLocaleString('en-US')} ₪</b></div>}
                             <div><span>מסמכים</span><b>{Object.keys(files).filter(k => [...docs, EXTRA_DOC].includes(k)).length}</b></div>
                             <div><span>תשובה תישלח אל</span><b className="ltr">{me.email}</b></div>
                           </div>

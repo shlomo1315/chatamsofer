@@ -10,6 +10,7 @@ import {
   type SubmitterInput,
 } from '@/lib/aidWidows'
 import { contactErrors, parseContacts } from '@/lib/aidContacts'
+import { answerErrors, cleanOtherText, parseAnswers } from '@/lib/aidAnswers'
 import {
   MEDICAL_FILE_TYPES, MEDICAL_MAX_DOCS, MEDICAL_MAX_FILE,
   fileSignatureMatches, idDigits, parseAidType, validateMedical,
@@ -77,6 +78,12 @@ export async function POST(request: NextRequest) {
   const contacts = parseContacts(str(form, 'contacts', 1500))
   const contactBad = hasContacts ? Object.values(contactErrors(contacts))[0] : ''
   if (contactBad) return NextResponse.json({ error: contactBad }, { status: 400 })
+  // שתי שאלות החובה ופירוט "אחר": נבדקים תמיד בשרת, גם אם הדפדפן דילג
+  const answers = parseAnswers(str(form, 'answers', 3000))
+  const otherText = cleanOtherText(str(form, 'other_text', 400))
+  const isOther = !widows && parseAidType(form.get('aid_type')) === 'other'
+  const answerBad = Object.values(answerErrors(answers, { isOther, text: otherText }))[0]
+  if (answerBad) return NextResponse.json({ error: answerBad }, { status: 400 })
   const input = {
     idNumber: idDigits(form.get('id_number')),
     fullName: str(form, 'full_name', 120),
@@ -156,7 +163,8 @@ export async function POST(request: NextRequest) {
     if (xe) return NextResponse.json({ error: xe }, { status: 400 })
   }
   const err = validateMedical(input, descendant, idCount === 1, medicalCount,
-    widows ? { optionalAmount: true, optionalIdCard: true, maritalStatuses: WIDOW_MARITAL } : {})
+    // הסכום אינו נשאל בטופס הציבורי (הנדיב מחליט), ולכן אינו חובה בשום סוג בקשה
+    widows ? { optionalAmount: true, optionalIdCard: true, maritalStatuses: WIDOW_MARITAL } : { optionalAmount: true })
   if (err) return NextResponse.json({ error: err }, { status: 400 })
   // חסר מסמך חובה בקישור האלמנות: מאפשרים שליחה ומסמנים לצוות
   const missingDocs = widows
@@ -226,8 +234,11 @@ export async function POST(request: NextRequest) {
     applicant_email: input.email || null,
     applicant_address: input.address || null,
     applicant_city: input.city || null,
-    applicant_details: descendant && !widows ? (hasContacts ? { contacts } : null) : {
+    applicant_details: {
       ...(hasContacts ? { contacts } : {}),
+      answers,
+      ...(isOther ? { other_text: otherText } : {}),
+      ...(descendant && !widows ? {} : {
       phone2: input.phone2 || null,
       birth_date: input.birthDate,
       gender: input.gender,
@@ -235,12 +246,13 @@ export async function POST(request: NextRequest) {
       children_count: input.childrenCount,
       spouse_name: input.spouseName || null,
       spouse_id_number: input.spouseId || null,
+      }),
     },
     document_url: firstMedical?.url ?? null,
     document_name: firstMedical?.name ?? null,
     status: 'pending',
   }
-  const familyCol = family.wife || family.kids.length ? family : null
+  const familyCol = family.wife || family.kids.length || family.counts ? family : null
   const ident = identityRecord(claimed, descendant, !!portalBen)
   const widowFields = widows ? {
     ...ident,

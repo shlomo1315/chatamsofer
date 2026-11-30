@@ -37,6 +37,16 @@ describe('משפחה והכנסות', () => {
   it('מגביל את מספר הילדים', () => {
     expect(sanitizeFamily({ kids: Array.from({ length: 50 }, () => ({ name: 'א' })) }).kids).toHaveLength(30)
   })
+  it('שומר מספרי ילדים (סך, בבית, נשואים) גם בלי שמות', () => {
+    expect(sanitizeFamily({ kids: [], counts: { total: 3, home: 2, married: 1 } }).counts).toEqual({ total: 3, home: 2, married: 1 })
+    expect(sanitizeFamily({ kids: [], counts: { total: 99, home: -4, married: 'x' } }).counts).toEqual({ total: 40, home: 0, married: 0 })
+  })
+  it('בלי ילדים (0) אין מספרים שמורים והגשה תקינה', () => {
+    const z = sanitizeFamily({ kids: [], counts: { total: 0, home: 0, married: 0 } })
+    expect(z.counts).toBeUndefined()
+    expect(z.kids).toEqual([])
+    expect(sanitizeFamily({}).kids).toEqual([])
+  })
   it('מחשב סה"כ ולנפש בלי ילדים נשואים', () => {
     const i = sanitizeIncome({ husband: '3,200', wife: 5400, benefits: 1150, other: -5, rent: 4300 })
     expect(totalIncome(i)).toBe(9750)

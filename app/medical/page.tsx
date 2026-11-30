@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
   title: 'בקשת סיוע | איגוד צאצאי החתם סופר',
-  description: 'טופס בקשת סיוע ממחלקת הסיוע: סיוע רפואי, אלמנות ומצוקה כלכלית. ממלאים פעם אחת ומצרפים מסמכים.',
+  description: 'טופס בקשת סיוע ממחלקת הסיוע: סיוע רפואי ואלמנים ואלמנות. ממלאים פעם אחת ומצרפים מסמכים.',
 }
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ gate?: string }> }) {

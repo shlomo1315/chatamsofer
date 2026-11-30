@@ -11,6 +11,13 @@ export const REASONS: [AidReason, string, string][] = [
   ['other', 'אחר', 'נפרט בהמשך'],
 ]
 
+// סוגי הבקשה שהטופס הציבורי מציע. יתומים ומצוקה כלכלית נשארים ב-REASONS רק כדי שבקשות ישנות ימשיכו להיקרא באדמין.
+export const PUBLIC_REASONS: [AidReason, string, string][] = [
+  ['widow', 'אלמנות ויתומים', 'סיוע למשפחות אלמנים ואלמנות בעת מצוקה או שמחה'],
+  ['medical', 'סיוע רפואי', 'סיוע במקרים רפואיים קשים'],
+  ['other', 'אחר', ''],
+]
+
 export const REASON_LABEL: Record<string, string> = Object.fromEntries(REASONS.map(([k, l]) => [k, l]))
 
 export const ID_CARD_DOC = 'צילום תעודת זהות עם ספח'
@@ -59,7 +66,8 @@ export type KidStatus = 'בבית' | 'נשוי' | 'בישיבה / סמינר'
 export const KID_STATUSES: KidStatus[] = ['בבית', 'נשוי', 'בישיבה / סמינר']
 
 export interface FamilyKid { name: string; id: string; birth: string; status: KidStatus }
-export interface Family { wife?: { name: string; id: string; birth: string; phone: string } | null; kids: FamilyKid[] }
+// counts: מספר הילדים שהמבקש הזין (סה"כ, בבית, נשואים), גם כשלא פירט שמות
+export interface Family { wife?: { name: string; id: string; birth: string; phone: string } | null; kids: FamilyKid[]; counts?: { total: number; home: number; married: number } }
 export interface Income { husbandJob: string; husband: number; wifeJob: string; wife: number; benefits: number; other: number; rent: number; debts: number }
 
 const str = (v: unknown, max = 80) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max)
@@ -74,7 +82,10 @@ export function sanitizeFamily(raw: unknown): Family {
     .map(k => (k && typeof k === 'object' ? k : {}) as Record<string, unknown>)
     .filter(k => str(k.name))
     .map(k => ({ name: str(k.name), id: str(k.id, 9).replace(/\D/g, ''), birth: date(k.birth), status: (KID_STATUSES.includes(k.status as KidStatus) ? k.status : 'בבית') as KidStatus }))
-  return { wife, kids }
+  const c = (o.counts && typeof o.counts === 'object' ? o.counts : null) as Record<string, unknown> | null
+  const n = (v: unknown) => Math.min(40, Math.max(0, Math.trunc(Number(v) || 0)))
+  const counts = c && n(c.total) > 0 ? { total: n(c.total), home: n(c.home), married: n(c.married) } : null
+  return counts ? { wife, kids, counts } : { wife, kids }
 }
 
 export function sanitizeIncome(raw: unknown): Income {
