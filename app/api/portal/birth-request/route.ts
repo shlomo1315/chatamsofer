@@ -9,6 +9,7 @@ import { validateIsraeliId } from '@/lib/validation'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
 import { isOwnDoc } from '@/lib/portalDocs'
 import { notifyRejectedRequest } from '@/lib/rejectedRequestMail'
+import { lineageGateError } from '@/lib/lineageGate'
 import { defaultRecoveryDays, type BabyEntry } from '@/lib/maternity'
 import { rateLimit } from '@/lib/rateLimit'
 import { MATERNITY_SUBMIT_DAYS } from '@/lib/emailRequestForms'
@@ -213,11 +214,14 @@ export async function POST(request: NextRequest) {
 
   const { data: ben } = await admin
     .from('beneficiaries')
-    .select('id, eligibility_status, rejection_reason, email, full_name, family_name, id_number, phone, address, city, marital_status, spouse_name, spouse_id_number, children_count, id_doc_type, spouse_doc_type')
+    .select('id, eligibility_status, rejection_reason, email, full_name, family_name, id_number, phone, address, city, marital_status, spouse_name, spouse_id_number, children_count, id_doc_type, spouse_doc_type, lineage_chain')
     .eq('id', String(beneficiary_id))
     .maybeSingle()
 
   if (!ben) return NextResponse.json({ error: 'נרשם לא נמצא' }, { status: 404 })
+  // 🔴 סדר דורות שגוי נדחה בשרת, כמו שההודעה בטופס מבטיחה (lib/lineageGate)
+  const lineageErr = lineageGateError(ben)
+  if (lineageErr) return NextResponse.json({ error: lineageErr, lineageInvalid: true }, { status: 403 })
   if (ben.eligibility_status === 'rejected') {
     notifyRejectedRequest(ben)
     return NextResponse.json({ error: 'הגשת בקשה אינה זמינה עבור חשבון זה' }, { status: 403 })

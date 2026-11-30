@@ -9,6 +9,7 @@ import { signedDocUrl } from '@/lib/docUrl'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
 import { ownDocsOnly } from '@/lib/portalDocs'
 import { notifyRejectedRequest } from '@/lib/rejectedRequestMail'
+import { lineageGateError } from '@/lib/lineageGate'
 import { rateLimit } from '@/lib/rateLimit'
 import { LOAN_DECLARATIONS, LOAN_MAX_AMOUNT } from '@/lib/emailRequestForms'
 import { isDepartmentAccessible, closedMessageFor } from '@/lib/departmentGates'
@@ -98,11 +99,14 @@ export async function POST(request: NextRequest) {
 
   const { data: ben } = await admin
     .from('beneficiaries')
-    .select('id, eligibility_status, rejection_reason, email, full_name, family_name, id_number, phone, address, city, marital_status, spouse_name, spouse_id_number, children_count')
+    .select('id, eligibility_status, rejection_reason, email, full_name, family_name, id_number, phone, address, city, marital_status, spouse_name, spouse_id_number, children_count, lineage_chain')
     .eq('id', String(beneficiary_id))
     .maybeSingle()
 
   if (!ben) return NextResponse.json({ error: 'נרשם לא נמצא' }, { status: 404 })
+  // 🔴 סדר דורות שגוי נדחה בשרת, כמו שההודעה בטופס מבטיחה (lib/lineageGate)
+  const lineageErr = lineageGateError(ben)
+  if (lineageErr) return NextResponse.json({ error: lineageErr, lineageInvalid: true }, { status: 403 })
   // בממשק הציבורי גם צאצא בסטטוס "ממתין לאישור" רשאי להגיש — הבקשה עוברת לבדיקת המזכיר.
   // רק צאצא שנדחה אינו רשאי להגיש — ומקבל מייל שהרישום לא אושר.
   if (ben.eligibility_status === 'rejected') {
