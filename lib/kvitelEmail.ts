@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { MAX_LINES, validateLine, type KvitelLineInput, type KvitelRequestType } from '@/lib/kvitel'
 import { askClaudeJson } from '@/lib/kvitelAi'
 import { ingestKvitel, reprocessKvitelRequest, type KvitelSubmission } from '@/lib/kvitelIngest'
-import type { KvitelAttachmentText } from '@/lib/kvitelAttachments'
+import type { KvitelAttachmentText, UnreadAttachment } from '@/lib/kvitelAttachments'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ערוץ המייל של הקוויטלאך: מייל לתיבה k@ מפוענח לשורות (שם, בן/בת, שם האם, בקשה).
@@ -16,17 +16,44 @@ import type { KvitelAttachmentText } from '@/lib/kvitelAttachments'
 
 export const KVITEL_MAILBOX = (process.env.KVITEL_MAILBOX || 'k@chasamsofer.info').toLowerCase()
 const MAX_TEXT = 6000
+// מייל עם יותר מ-MAX_LINES שמות מתפצל לכמה בקשות; מעל התקרה הזו נשארת הערה בבקשה.
+const EMAIL_MAX_LINES = 400
+// הערה שפותחת כל בקשה שהפענוח לא הבין: הלשונית סופרת ומסמנת לפיה.
+export const MANUAL_REVIEW_NOTE = 'לבדיקה ידנית'
+
+// התיבה k@ בשני הדומיינים של הארגון, וגם k+משהו@ (plus-addressing).
+const MAILBOX_LOCAL = KVITEL_MAILBOX.split('@')[0]
+const MAILBOX_DOMAINS = new Set([KVITEL_MAILBOX.split('@')[1], 'chasamsofer.info', 'chasamsofer.co.il'])
 
 export function isKvitelMailbox(recipients: string[]): boolean {
-  return recipients.some(r => r.toLowerCase() === KVITEL_MAILBOX)
+  return recipients.some(r => {
+    const a = (r.match(/<([^>]+)>/)?.[1] ?? r).toLowerCase().trim()
+    if (a === KVITEL_MAILBOX) return true
+    const [local, domain] = a.split('@')
+    return !!domain && MAILBOX_DOMAINS.has(domain) && (local === MAILBOX_LOCAL || local.startsWith(`${MAILBOX_LOCAL}+`))
+  })
 }
 
 // קוויטלאך מגיעים בפועל גם לתיבות אחרות (m@, office@) עם "קויטל" בנושא.
 // תשובה או העברה (Re:/Fwd:/השב) היא שרשור, לא בקשה חדשה.
 const KVITEL_SUBJECT = /קו?ויטל|kvit(e|i)l/i
-const REPLY_SUBJECT = /^\s*(re|fw|fwd|aw|tr|השב|תשובה|הועבר)\s*:/i
+const FORWARD_SUBJECT = /^\s*(fw|fwd|tr|הועבר)\s*:/i
+const REPLY_SUBJECT = /^\s*(re|aw|השב|תשובה)\s*:/i
+const isReplySubject = (subject: string) => REPLY_SUBJECT.test(subject)
+// תשובה (Re:) עם "קויטל" בנושא נקלטת, עם חיתוך הציטוט (bodyLines). העברה (Fwd) בתיבה אחרת לא.
 export function isKvitelSubject(subject: string): boolean {
-  return KVITEL_SUBJECT.test(subject) && !REPLY_SUBJECT.test(subject)
+  return KVITEL_SUBJECT.test(subject) && !FORWARD_SUBJECT.test(subject)
+}
+
+// תשובה אוטומטית או "תודה" בלבד: רק אלה לא נקלטים כבקשה לבדיקה ידנית. כל חשד אחר נקלט.
+const AUTO_SENDER = /^(mailer-daemon|postmaster|no-?reply|do-?not-?reply)@/i
+const AUTO_SUBJECT = /^\s*(automatic reply|auto-?reply|autoreply|out of office|undeliverable|delivery status notification|mail delivery|failure notice|מענה אוטומטי|תשובה אוטומטית|הודעה אוטומטית|לא ניתן למסירה)/i
+const THANKS_ONLY = /^(תודה( רבה)?( מאוד)?|אמן|בסדר|קיבלתי|תודה על הכל|thanks?|thank you|ok|okay)[\s!.,]*$/i
+export function isAutoReplyMail(m: { subject: string; text: string; fromEmail: string; hasFiles?: boolean }): boolean {
+  if (AUTO_SENDER.test(m.fromEmail.trim()) || AUTO_SUBJECT.test(m.subject)) return true
+  if (m.hasFiles) return false
+  const body = bodyLines(m.text, false, true).join(' ').trim()
+  return !!body && body.length <= 40 && THANKS_ONLY.test(body)
 }
 
 // איך זוהה מייל קוויטל: לפי התיבה k@, או לפי הנושא בתיבה אחרת. בשני המקרים הוא נקלט
@@ -95,7 +122,7 @@ const FORWARD_HEADER = /^(from|date|sent|subject|to|cc|מאת|תאריך|נשל�
 export const isForwardSubject = (subject: string) => /^\s*(fw|fwd|הועבר)\s*:/i.test(subject)
 
 // שורות התוכן: עד החתימה או הציטוט של מייל קודם, בלי מספור ותבליטים.
-function bodyLines(text: string, forwarded = false): string[] {
+function bodyLines(text: string, forwarded = false, reply = false): string[] {
   const out: string[] = []
   let inForwardHeader = false
   for (const raw of decodeEntities(text).slice(0, MAX_TEXT).split(/\r?\n/)) {
@@ -107,6 +134,8 @@ function bodyLines(text: string, forwarded = false): string[] {
       if (!line) continue
     }
     if (/^(--\s*$|__|On .+wrote:|ב.+כתב|-----Original|נשלח מ)/.test(line)) break
+    // תשובה: כותרת הציטוט של Outlook (From:/מאת:) פותחת את המייל הקודם
+    if (reply && /^(from|sent|מאת|נשלח)\s*:/i.test(line)) break
     if (!line || line.startsWith('>') || /^[-_=]{3,}$/.test(line)) continue
     out.push(line.replace(/^[\d]+[.)]\s*|^[•*\-–]\s*/, ''))
   }
@@ -128,7 +157,7 @@ const isRequestLine = (l: string) => { const g = guessRequestType(l); return !!g
 
 export function parseKvitelEmailText(subject: string, text: string): ParsedKvitelEmail {
   // בקשה כללית לכל המייל ("לרפואה שלימה" בנושא או בשורה נפרדת) לשורות שאין להן בקשה.
-  const lines = bodyLines(text, isForwardSubject(subject))
+  const lines = bodyLines(text, isForwardSubject(subject), isReplySubject(subject))
   const general = [subject, ...lines.filter(l => !LINE_RE.test(l))]
     .filter(isRequestLine).map(l => guessRequestType(l)).find(Boolean) ?? null
 
@@ -160,8 +189,8 @@ export function parseKvitelEmailText(subject: string, text: string): ParsedKvite
     if (!matched && !NOISE.test(line) && !isRequestLine(line)) out.leftover.push(line)
   }
   out.found = out.lines.length
-  out.lines = out.lines.slice(0, MAX_LINES)
-  out.flags = out.flags.slice(0, MAX_LINES)
+  out.lines = out.lines.slice(0, EMAIL_MAX_LINES)
+  out.flags = out.flags.slice(0, EMAIL_MAX_LINES)
   return out
 }
 
@@ -183,7 +212,7 @@ ${text.slice(0, MAX_TEXT)}`,
   if (!res || !Array.isArray(res.lines)) return null
   const lines: KvitelLineInput[] = []
   const flags: (string | null)[] = []
-  for (const l of res.lines.slice(0, MAX_LINES)) {
+  for (const l of res.lines.slice(0, EMAIL_MAX_LINES)) {
     const v = validateLine(l as unknown as Record<string, unknown>, lines.length, { optionalRequest: true })
     if (!v.ok) continue
     lines.push(v.line)
@@ -193,14 +222,44 @@ ${text.slice(0, MAX_TEXT)}`,
 }
 
 // נקרא מ-webhook של Resend לכל מייל קוויטל (ראו detectKvitelEmail). בטוח לקריאה חוזרת (sourceRef = message-id).
-// מייל נקלט כבקשה רק אם נמצא בו לפחות שם אחד ("משה בן יהודית"), גם בתיבה k@. מייל בלי שם
-// (תודה, שאלה, צרופה בלבד) נשאר רק בתיבה הרגילה ולא יוצר בקשה ריקה.
+// מייל לתיבה k@ נקלט תמיד: בלי שם מפוענח (תמונה, קובץ לא נקרא, כשל AI) הוא נכנס כבקשה "לבדיקה ידנית"
+// עם המקור. חריג: תשובה אוטומטית ו"תודה" בלבד. מייל בתיבה אחרת (לפי הנושא) נקלט רק אם נמצא בו שם.
 // קבצים מצורפים (Word, PDF, טקסט) מפוענחים כמו הגוף, והשמות מהגוף ומהקבצים מתאחדים לבקשה אחת.
 export interface KvitelEmailMessage {
   messageId: string; fromEmail: string; fromName: string | null; subject: string; text: string
   attachments?: KvitelAttachmentText[]
   // הקלטה מצורפת (שאלון טלפוני). מייל עם הקלטה נקלט לבדיקה גם כשלא נמצא בו שם, כי השם בהקלטה.
   recordingUrl?: string | null
+  // המייל הגיע לתיבה k@: גם בלי שם מפוענח הוא נקלט כבקשה לבדיקה ידנית (חוץ מתשובה אוטומטית ו"תודה")
+  mailbox?: boolean
+  // קבצים מצורפים שלא נקראו (תמונה, doc, xls, גדול): הצוות פותח אותם במקור
+  unreadFiles?: UnreadAttachment[]
+}
+
+// בקשה גדולה מ-MAX_LINES מתפצלת לכמה בקשות של אותו מייל. הראשונה נושאת את ה-message-id, והשאר "#2", "#3".
+function splitSubmission(d: KvitelSubmission): KvitelSubmission[] {
+  if (d.lines.length <= MAX_LINES) return [d]
+  const n = Math.ceil(d.lines.length / MAX_LINES)
+  return Array.from({ length: n }, (_, i) => {
+    const from = i * MAX_LINES, to = from + MAX_LINES
+    return {
+      ...d,
+      lines: d.lines.slice(from, to), lineFlags: d.lineFlags?.slice(from, to),
+      sourceRef: i ? `${d.sourceRef}#${i + 1}` : d.sourceRef,
+      recordingUrl: i ? null : d.recordingUrl,
+      note: [d.note, `חלק ${i + 1} מתוך ${n} של אותו מייל`].filter(Boolean).join(' · '),
+    }
+  })
+}
+
+// הבקשות הנוספות נקלטות לפני הראשונה: אם הקליטה נופלת באמצע, ניסיון חוזר ימשיך (sourceRef מונע כפילות),
+// והבקשה הראשונה שקיימת מסמנת שכל המייל נקלט.
+async function ingestExtras(db: SupabaseClient, parts: KvitelSubmission[]): Promise<string | null> {
+  for (const extra of parts.slice(1)) {
+    const res = await ingestKvitel(db, extra)
+    if (!res.ok) return res.error
+  }
+  return null
 }
 
 export async function handleKvitelEmail(db: SupabaseClient, m: KvitelEmailMessage): Promise<{ ok: boolean; requestId?: string; status?: string; skipped?: string; duplicate?: boolean }> {
@@ -211,7 +270,10 @@ export async function handleKvitelEmail(db: SupabaseClient, m: KvitelEmailMessag
   const d = await decodeKvitelEmail(m)
   if (!d) return { ok: true, skipped: 'no-names' }
   if (await sameMailRequest(db, d)) return { ok: true, duplicate: true }
-  const res = await ingestKvitel(db, d)
+  const parts = splitSubmission(d)
+  const extrasErr = await ingestExtras(db, parts)
+  if (extrasErr) { console.error('[kvitel-email] ingest failed:', extrasErr); return { ok: false } }
+  const res = await ingestKvitel(db, parts[0])
   if (!res.ok) { console.error('[kvitel-email] ingest failed:', res.error); return { ok: false } }
   return { ok: true, requestId: res.requestId, status: res.status }
 }
@@ -226,14 +288,19 @@ export async function reingestKvitelEmail(db: SupabaseClient, m: KvitelEmailMess
   if (cur && cur.status !== 'pending' && cur.status !== 'review') return { ok: false, error: 'הבקשה כבר נשלחה לציון או בוטלה, ולכן לא נקלטת מחדש' }
   const d = await decodeKvitelEmail(m)
   if (!d) return { ok: false, error: 'לא נמצא במייל אף שם', noNames: true }
+  const parts = splitSubmission(d)
   if (cur) {
-    const res = await reprocessKvitelRequest(db, cur.id, d, { replaceLines: true })
+    const extrasErr = await ingestExtras(db, parts)
+    if (extrasErr) return { ok: false, error: extrasErr }
+    const res = await reprocessKvitelRequest(db, cur.id, parts[0], { replaceLines: true })
     if (!res.ok) return res
     return { ok: true, requestId: cur.id, status: res.status, lines: res.lines, created: false }
   }
   const same = await sameMailRequest(db, d)
   if (same) return { ok: true, requestId: same.id, status: same.status, lines: d.lines.length, created: false }
-  const res = await ingestKvitel(db, d)
+  const extrasErr = await ingestExtras(db, parts)
+  if (extrasErr) return { ok: false, error: extrasErr }
+  const res = await ingestKvitel(db, parts[0])
   if (!res.ok) return { ok: false, error: res.error }
   return { ok: true, requestId: res.requestId, status: res.status, lines: d.lines.length, created: true }
 }
@@ -264,32 +331,48 @@ async function decodeKvitelEmail(m: KvitelEmailMessage): Promise<KvitelSubmissio
   const fullText = [m.text, ...files.map(f => `[קובץ מצורף: ${f.filename}]\n${f.text}`)].join('\n\n')
 
   let parsed: { lines: KvitelLineInput[]; flags: (string | null)[] } = {
-    lines: all.lines.slice(0, MAX_LINES), flags: all.flags.slice(0, MAX_LINES),
+    lines: all.lines.slice(0, EMAIL_MAX_LINES), flags: all.flags.slice(0, EMAIL_MAX_LINES),
   }
   const from = files.length ? 'מהמייל ומהקובץ המצורף' : 'מהמייל'
   let note = `פוענח ${from} לפי תבנית`
+  let aiFailed = false
   if (!parsed.lines.length || all.leftover.length) {
     const ai = await aiParseKvitelEmail(m.subject, fullText)
-    if (ai && ai.lines.length >= parsed.lines.length) { parsed = ai; note = `פוענח ${from} ב-AI` }
+    // כשל AI (מפתח, זמן, תשובה לא תקינה) שונה מ"אין שמות": נרשם בנפרד, והמייל נקלט לבדיקה ידנית
+    if (!ai) { aiFailed = true; console.error('[kvitel-email] ה-AI נכשל בפענוח:', m.messageId) }
+    else if (ai.lines.length >= parsed.lines.length) { parsed = ai; note = `פוענח ${from} ב-AI` }
     else if (all.leftover.length) note = `נשארו ${all.leftover.length} שורות שלא פוענחו — יש לבדוק את המקור`
+    if (!ai && all.leftover.length) note = `נשארו ${all.leftover.length} שורות שלא פוענחו (ה-AI נכשל) — יש לבדוק את המקור`
   }
   const recordingUrl = m.recordingUrl || null
-  if (!parsed.lines.length && !recordingUrl) return null
+  // תמונה קטנה (לוגו בחתימה) לא נחשבת כשיש שמות; בלי שמות כל קובץ שלא נקרא נרשם.
+  const unread = (m.unreadFiles ?? []).filter(f => !parsed.lines.length || !f.smallImage)
+  const unreadList = unread.map(f => f.filename).join(', ')
+  let manual = false
+  if (!parsed.lines.length && !recordingUrl) {
+    if (!m.mailbox) return null
+    if (isAutoReplyMail({ subject: m.subject, text: m.text, fromEmail: m.fromEmail, hasFiles: !!unread.length })) return null
+    if (!aiFailed) console.log('[kvitel-email] לא נמצאו שמות, נקלט לבדיקה ידנית:', m.messageId)
+    manual = true
+    note = `${MANUAL_REVIEW_NOTE}: ${aiFailed ? 'ה-AI נכשל בפענוח המייל' : 'לא זוהו שמות במייל'}${unread.length ? `, קבצים שלא נקראו: ${unreadList}` : ''}. יש לקרוא את המקור`
+  } else if (unread.length) note = `${note} · קבצים שלא נקראו: ${unreadList}`
   if (recordingUrl) note = parsed.lines.length
     ? `${note} · שאלון טלפוני: השם מהתמלול האוטומטי, יש לבדוק מול ההקלטה`
     : 'שאלון טלפוני: לא זוהה שם בתמלול, יש להאזין להקלטה ולהקליד את השם'
   // יותר שמות ממה שנכנס לבקשה אחת: לא נבלעים בשקט, הבקשה עוברת לבדיקה.
-  const truncated = found > MAX_LINES
-  if (truncated) note = `נמצאו ${found} שמות, נקלטו ${MAX_LINES} הראשונים — יש לבדוק את המקור`
+  const truncated = found > EMAIL_MAX_LINES
+  if (truncated) note = `נמצאו ${found} שמות, נקלטו ${EMAIL_MAX_LINES} הראשונים — יש לבדוק את המקור`
 
   return {
     channel: 'email',
     // שורות שלא פוענחו → כל הבקשה לבדיקה, גם אם הסוכן לא סימן דבר.
-    status: note.startsWith('נשארו') || truncated || recordingUrl ? 'review' : undefined,
+    status: manual || note.startsWith('נשארו') || truncated || unread.length || recordingUrl ? 'review' : undefined,
     email: m.fromEmail, contactName: m.fromName,
     lines: parsed.lines, lineFlags: recordingUrl ? parsed.lines.map((_, i) => parsed.flags[i] || 'תמלול אוטומטי של שאלון טלפוני, לבדוק מול ההקלטה') : parsed.flags,
     recordingUrl,
-    rawText: `${m.subject}\n\n${fullText}`.slice(0, MAX_TEXT),
+    rawText: manual
+      ? `${m.subject}\nמאת: ${m.fromName ? `${m.fromName} ` : ''}<${m.fromEmail}>\n\n${fullText}${unread.length ? `\n\n[קבצים שלא נקראו]\n${unread.map(f => `${f.filename}${f.url ? ` ${f.url}` : ''}`).join('\n')}` : ''}`.slice(0, MAX_TEXT)
+      : `${m.subject}\n\n${fullText}`.slice(0, MAX_TEXT),
     sourceRef: m.messageId, note,
   }
 }

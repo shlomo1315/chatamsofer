@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { requirePermission, forbidden, getServiceClient, serverMisconfigured } from '@/lib/apiAuth'
 import { KVITEL_MAILBOX, isKvitelMailbox, isKvitelSubject, reingestKvitelEmail } from '@/lib/kvitelEmail'
-import { audioAttachmentUrl, storedAttachmentTexts } from '@/lib/kvitelAttachments'
+import { audioAttachmentUrl, storedAttachmentTexts, unreadAttachments } from '@/lib/kvitelAttachments'
 import { decodeFromSaved, decodeFromText, mailPlainText } from '@/lib/kvitelMailDecode'
 import { encodeKvitelPayload } from '@/lib/kvitelPayload'
 
@@ -38,11 +38,14 @@ const isKvitelMail = (m: Pick<MailRow, 'to_email' | 'subject'>) =>
 // הקבצים המצורפים (Word, PDF) נקראים מהדלי, כמו בקליטה החיה, וההקלטה נשמרת לבקשה
 const toMessage = async (db: SupabaseClient, m: MailRow) => {
   const files = Array.isArray(m.attachments) ? m.attachments : []
+  const attachments = await storedAttachmentTexts(db, files)
   return {
     messageId: m.message_id as string, fromEmail: String(m.from_email ?? ''), fromName: m.from_name,
     subject: String(m.subject ?? ''), text: mailPlainText(m.plain_text, m.html),
-    attachments: await storedAttachmentTexts(db, files),
+    attachments,
     recordingUrl: audioAttachmentUrl(files),
+    mailbox: isKvitelMailbox([String(m.to_email ?? '')]),
+    unreadFiles: unreadAttachments(files, attachments),
   }
 }
 
@@ -111,7 +114,7 @@ export async function POST(request: NextRequest) {
 // מנה אחת של סנכרון. מייל שכבר יש לו בקשה מדולג (בלי כפילות), וכשל במייל אחד לא עוצר את השאר.
 async function syncMails(db: SupabaseClient, before: string | null) {
   let q = db.from('inbound_emails').select(MAIL_COLS)
-    .or(`to_email.ilike.${KVITEL_MAILBOX},subject.ilike.%ויטל%,subject.ilike.%kvit%`)
+    .or(`to_email.ilike.${KVITEL_MAILBOX},to_email.ilike.k@%,to_email.ilike.k+%,subject.ilike.%ויטל%,subject.ilike.%kvit%`)
     .not('message_id', 'is', null)
     .order('received_at', { ascending: false }).limit(SYNC_SCAN)
   if (before) q = q.lt('received_at', before)

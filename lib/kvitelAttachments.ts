@@ -11,6 +11,26 @@ export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
 export interface KvitelAttachmentFile { filename: string; mimeType: string; buffer: Buffer }
 export interface KvitelAttachmentText { filename: string; text: string }
+// קובץ מצורף שלא נקרא (תמונה, doc/xls ישן, גדול מדי, או שהקריאה נכשלה): הצוות פותח אותו במקור.
+// smallImage: תמונה קטנה (לוגו בחתימה), לא נחשבת כשיש שמות במייל.
+export interface UnreadAttachment { filename: string; url?: string | null; smallImage?: boolean }
+
+const SMALL_IMAGE_BYTES = 30 * 1024
+const isAudioFile = (f: { filename?: string | null; mimeType?: string | null }) =>
+  (f.mimeType ?? '').toLowerCase().startsWith('audio/') || /\.(wav|mp3|m4a|ogg|amr)$/i.test(f.filename ?? '')
+
+// כל קובץ שלא הניב טקסט (ולא הקלטה, שנשמרת בנפרד) נרשם כ"לא נקרא", עם הכתובת אם נשמר.
+export function unreadAttachments(
+  files: { filename?: string | null; mimeType?: string | null; url?: string | null; size?: number | null }[],
+  read: KvitelAttachmentText[],
+): UnreadAttachment[] {
+  const readNames = new Set(read.map(r => r.filename))
+  return files.filter(f => !isAudioFile(f) && !readNames.has(f.filename ?? '')).map(f => ({
+    filename: f.filename || 'ללא שם',
+    url: f.url ?? null,
+    smallImage: (f.mimeType ?? '').toLowerCase().startsWith('image/') && (f.size ?? 0) < SMALL_IMAGE_BYTES,
+  }))
+}
 
 type Kind = 'docx' | 'pdf' | 'text'
 
