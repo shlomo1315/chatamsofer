@@ -122,7 +122,7 @@ export function templateLoanApproved(name: string, amount: number): EmailPayload
 
 export function templateWidowRequestApproved(name: string): EmailPayload {
   return {
-    subject: 'בקשתך אושרה — אגף אלמנות ויתומים',
+    subject: 'בקשתך אושרה — מחלקת סיוע',
     html: baseTemplate('בקשה אושרה', `
       <h2 style="margin:0 0 16px;color:#1e293b;font-size:18px;">שלום ${name},</h2>
       <p style="margin:0 0 12px;color:#475569;font-size:15px;line-height:1.6;">

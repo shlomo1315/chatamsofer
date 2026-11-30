@@ -22,7 +22,7 @@ function getAdmin() {
 
 export async function POST(request: NextRequest) {
   await ensureEmailTexts()
-  // שער המחלקה — אלמנות ויתומים סגור → לא מקבלים בקשות
+  // שער המחלקה — מחלקת הסיוע סגורה → לא מקבלים בקשות
   // ⚠️ ?preview= עוקף את השער לבקשה זו בלבד (ראו lib/departmentGates).
   if (!(await isDepartmentAccessible('financial_aid', request.nextUrl.searchParams.get('preview')))) {
     return NextResponse.json({ error: departmentClosedMessage('financial_aid'), departmentClosed: true }, { status: 403 })

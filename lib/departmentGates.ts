@@ -24,7 +24,7 @@ export type GatedDepartment = (typeof GATED_DEPARTMENTS)[number]
 export const DEPARTMENT_LABELS: Record<GatedDepartment, string> = {
   maternity: 'עזר יולדות',
   gemach: 'גמ"ח הלוואות',
-  financial_aid: 'סיוע (רפואי, אלמנות ויתומים)',
+  financial_aid: 'סיוע',
   holidays: 'חלוקות חגים',
 }
 
