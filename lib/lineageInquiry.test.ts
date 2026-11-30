@@ -5,7 +5,46 @@ vi.mock('@/lib/activityLog', () => ({ logActivity: vi.fn() }))
 vi.mock('@/lib/emailTextsStore', () => ({ ensureEmailTexts: vi.fn() }))
 
 import { lineageInquiryTag, linkSentRecently } from './lineageInquiryTag'
-import { autoSendSkipReason } from './lineageInquiry'
+import { autoSendSkipReason, sendLineageFixLink } from './lineageInquiry'
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+// מסד מדומה: עץ קבוע + תיעוד של ההזמנה שנכתבה
+function fakeDb(nodes: { id: string; name: string; generation: number; parent_id: string | null }[]) {
+  const inserted: Record<string, unknown>[] = []
+  const db = {
+    from: (table: string) => ({
+      select: () => ({ range: async () => ({ data: table === 'lineage_nodes' ? nodes : [], error: null }) }),
+      insert: async (row: Record<string, unknown>) => { inserted.push(row); return { error: null } },
+      update: () => ({ eq: async () => ({ error: null }) }),
+    }),
+  }
+  return { db: db as unknown as SupabaseClient, inserted }
+}
+
+describe('sendLineageFixLink בלי שיוך לעץ', () => {
+  const nodes = [
+    { id: 'a', name: 'רבי אברהם כהן', generation: 4, parent_id: null },
+    { id: 'b', name: 'רבי משה לוי', generation: 5, parent_id: 'a' },
+    { id: 'c', name: 'רבי דוד פרידמן', generation: 4, parent_id: null },
+    { id: 'd', name: 'רבי דוד פרידמן', generation: 5, parent_id: 'a' },
+  ]
+  const ben = { id: 'x', full_name: 'יוסי', email: 'a@b.co', lineage_node_id: null as string | null }
+
+  it('שולח לפי השרשרת שהוזנה כשההתאמה חד-משמעית', async () => {
+    const { db, inserted } = fakeDb(nodes)
+    const res = await sendLineageFixLink(db, { ...ben, lineage_chain: [{ generation: 4, name: 'רבי אברהם כהן' }, { generation: 5, name: 'רבי משה לוי' }] })
+    expect(res.ok).toBe(true)
+    expect(inserted[0].root_node_id).toBe('b')
+  })
+  it('דו-משמעי או בלי שרשרת — נכשל עם הודעה ברורה', async () => {
+    const { db, inserted } = fakeDb(nodes)
+    const amb = await sendLineageFixLink(db, { ...ben, lineage_chain: [{ generation: 4, name: 'רבי דוד פרידמן' }] })
+    const none = await sendLineageFixLink(db, { ...ben, lineage_chain: null })
+    expect(amb.ok).toBe(false)
+    expect(none.ok).toBe(false)
+    expect(inserted).toHaveLength(0)
+  })
+})
 import { GAP_KIND_LABEL } from './deepReviewGaps'
 
 const NOW = Date.parse('2026-11-25T12:00:00Z')
