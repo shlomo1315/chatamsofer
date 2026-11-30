@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden } from '@/lib/apiAuth'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { invalidateLineageCache, subtreeNodeIds, type TreeNodeRow } from '@/lib/lineageSync'
+import { autoReleaseDeepReview } from '@/lib/deepReviewAutoRelease'
 import { expandRejectionTargets } from '@/lib/lineageRejectCascade'
 import { logActivity } from '@/lib/activityLog'
 
@@ -380,6 +381,8 @@ export async function POST(request: NextRequest) {
     entityId: body.parentId ?? body.subtreeOf ?? changing[0],
     details: { scope, status, count: changed, note: body.note ?? null },
   }).catch(() => {})
+  // אישור צמתים יכול להשלים משפחה שהייתה תקועה בבדיקה מעמיקה.
+  await autoReleaseDeepReview(admin, { userId: staff.userId, source: 'lineage_approvals' })
 
   return NextResponse.json({ ok: true, changed, preview })
 }

@@ -24,6 +24,7 @@ import type { ApprovedRefTreeLookup } from './lineageApprovedRef'
 import type { ChainStep } from './lineageChainEdit'
 import type { GateInput, GateResult } from './earlyLineageGate'
 import { generationsStatus, registrantGeneration } from './minGenerations'
+import { FIX_PENDING_PREFIX, FIX_MISMATCH_PREFIX } from './earlyLineageGate'
 
 type ApplyChain = (admin: SupabaseClient, beneficiaryId: string, chain: ChainStep[]) => Promise<{ createdNodes: number; movedTo: string | null }>
 type TreeNode = ChainNode & { name: string; relation?: string | null }
@@ -45,13 +46,9 @@ export type SaveResult =
   | { ok: true; applied: false; reason: string; status?: string }
   | { ok: false; error: string }
 
-/**
- * קידומת הסיבה שנכתבה בין הפריסה של #837 לתיקון הזה (29.11): תיק שעבר לאישור
- * ראשוני עם תיקון מהקישור שלא תואם. נשמרת כדי לזהות את התיקים האלה.
- */
-export const FIX_PENDING_PREFIX = 'תיקון סדר הדורות מהקישור ממתין לאישור בתור הבקשות'
-/** קידומת הסיבה בתיק שנשאר בבדיקה מעמיקה אחרי תיקון מהקישור שלא תואם. */
-export const FIX_MISMATCH_PREFIX = 'תיקון מהקישור לא תואם לקובץ המאושר'
+// הקידומות FIX_PENDING_PREFIX ו-FIX_MISMATCH_PREFIX מוגדרות ב-earlyLineageGate
+// (כדי ש-isAutoDeepReason יכיר אותן בלי תלות מעגלית), ומיוצאות מכאן כמו קודם.
+export { FIX_PENDING_PREFIX, FIX_MISMATCH_PREFIX }
 
 /** "דור 3 (רבי פלוני) אינו ..." — הדור שנכשל והשם שהמשפחה שלחה בו. */
 export function mismatchReason(chain: ChainStep[], generation: number): string {

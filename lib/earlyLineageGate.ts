@@ -67,14 +67,25 @@ export interface GateResult {
 const UNKNOWN_REASON_PREFIX = 'סדר הדורות לא נבדק מול הקובץ המאושר'
 
 /**
- * האם deep_review_reason נכתב ע"י השער (ולא הערה שהמזכיר הקליד).
+ * קידומת הסיבה שנכתבה בין הפריסה של #837 לתיקון הזה (29.11): תיק שעבר לאישור
+ * ראשוני עם תיקון מהקישור שלא תואם. נשמרת כדי לזהות את התיקים האלה.
+ */
+export const FIX_PENDING_PREFIX = 'תיקון סדר הדורות מהקישור ממתין לאישור בתור הבקשות'
+/** קידומת הסיבה בתיק שנשאר בבדיקה מעמיקה אחרי תיקון מהקישור שלא תואם. */
+export const FIX_MISMATCH_PREFIX = 'תיקון מהקישור לא תואם לקובץ המאושר'
+
+/**
+ * האם deep_review_reason נכתב ע"י המערכת (ולא הערה שהמזכיר הקליד).
  * ⚠️ הבאנר בכרטסת הציג כל סיבה כ"הערת המזכיר" ו"המסמכים אושרו ע"י המזכירות",
  * גם כשהשער קבע אותה ברישום ואיש לא אישר דבר.
+ * 🔴 גם הסיבות של מסלול הקישור (FIX_*) נכתבות ע"י המערכת. עד 30.11 הן נחשבו
+ * "ידניות", והחישוב המרוכז דילג על משפחות שתיקנו דרך הקישור ונשארו תקועות.
  */
 export function isAutoDeepReason(reason: string | null | undefined): boolean {
   const s = String(reason ?? '').trim()
   if (!s) return false
-  return s.startsWith(UNKNOWN_REASON_PREFIX) || Object.values(GAP_KIND_LABEL).some(l => s.startsWith(l))
+  return s.startsWith(UNKNOWN_REASON_PREFIX) || s.startsWith(FIX_PENDING_PREFIX) || s.startsWith(FIX_MISMATCH_PREFIX)
+    || Object.values(GAP_KIND_LABEL).some(l => s.startsWith(l))
 }
 
 /** האם הסיבה נכתבה כי השער לא הצליח לבדוק (כשל בטעינת הקובץ המאושר). */
