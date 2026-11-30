@@ -99,6 +99,10 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
   )
 }
 
+// בכרטיס "מה להכין מראש" לא מציגים את אלה, ובמקומם כתובת המייל של המשרד. שלבי הטופס לא משתנים.
+const ASIDE_HIDDEN_DOCS = ['הצעת מחיר או חשבונית לטיפול', 'תלושי שכר או אישור הכנסה', 'דפי בנק של 3 חודשים']
+const AID_OFFICE_EMAIL = 'office@chasamsofer.info'
+
 export default function AidWizard({ who, prefill, variant }: { who?: string; prefill?: AidPrefill; variant?: 'widows' }) {
   // סוג הבקשה נבחר בטופס עצמו. הקישור /aid/widows רק בוחר מראש "אלמנות ויתומים"
   const [kind, setKind] = useState<'medical' | 'widows'>(variant === 'widows' ? 'widows' : 'medical')
@@ -630,8 +634,9 @@ export default function AidWizard({ who, prefill, variant }: { who?: string; pre
                 <div className="box">
                   <h3>מה להכין מראש</h3>
                   <ul>
-                    {docs.map(d => <li key={d}><AidIcon name="check" size={14} />{d}</li>)}
+                    {docs.filter(d => !ASIDE_HIDDEN_DOCS.includes(d)).map(d => <li key={d}><AidIcon name="check" size={14} />{d}</li>)}
                   </ul>
+                  <p className="help" style={{ margin: 'var(--s3) 0 0' }}>את המסמכים אפשר לשלוח גם למייל <a href={`mailto:${AID_OFFICE_EMAIL}`} dir="ltr">{AID_OFFICE_EMAIL}</a></p>
                 </div>
                 <div className="box help-box">
                   <h3>שאלה על הטופס?</h3>
