@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden } from '@/lib/apiAuth'
+import { autoReleaseDeepReview } from '@/lib/deepReviewAutoRelease'
 import { NODE_SELECT, pathToRoot, chainFromPath, invalidateLineageCache, resyncSubtree, type TreeNodeRow } from '@/lib/lineageSync'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { logActivity } from '@/lib/activityLog'
@@ -256,6 +257,8 @@ export async function POST(request: NextRequest) {
       entityType: 'beneficiary', entityId: s.beneficiary_id ?? null,
       details: { suggestionId: id, kind: s.kind, ...applied },
     }).catch(() => {})
+    // הבקשה שהוחלה יכולה להשלים משפחה שהייתה תקועה בבדיקה מעמיקה.
+    await autoReleaseDeepReview(admin, { userId: staff.userId, source: 'lineage_requests' })
 
     return NextResponse.json({ ok: true, applied })
   } catch (e) {

@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requireNonMailStaff, requirePermission, forbidden } from '@/lib/apiAuth'
+import { autoReleaseDeepReview } from '@/lib/deepReviewAutoRelease'
 import { resyncSubtree, approveVerifiedBeneficiaries, cascadeRejectSubtree, invalidateLineageCache, lineageCacheVersion, getCachedLineageTree, NODE_SELECT, type TreeNodeRow } from '@/lib/lineageSync'
 import { syncChildrenOfBeneficiary } from '@/lib/lineageFamilyChildren'
 import { logActivity } from '@/lib/activityLog'
@@ -363,6 +364,8 @@ export async function PATCH(request: NextRequest) {
   }
 
   invalidateLineageCache()
+  // עריכת צומת (שם, הורה, סטטוס) יכולה להשלים משפחה שהייתה תקועה בבדיקה מעמיקה.
+  await autoReleaseDeepReview(admin, { userId: staff.userId, source: 'lineage_node_edit' })
   return NextResponse.json({ node: data, approvedBeneficiaries: approved, rejectedBeneficiaries: 0, ancestorsBlockedBy })
 }
 
