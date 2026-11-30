@@ -11,6 +11,9 @@ import {
   widowAidType, toWidowMarital, validateWidowExtras,
 } from '@/lib/aidWidows'
 import { portalLoginHref } from '@/lib/portalNext'
+import VerifyControl from '@/components/VerifyControl'
+import LineageStairs, { type StairGen } from '@/components/lineage/LineageStairs'
+import { docNumberError, type DocType } from '@/lib/idDocValidation'
 import { CONTACT_REQUIRED_MSG, contactErrors, EMPTY_CONTACTS, referrerName, type AidContacts, type ContactField } from '@/lib/aidContacts'
 import { answerErrors, EMPTY_ANSWERS, isWeddingRequest, questionnaireKind, WEDDING_DOC, type AidAnswers, type AnswerField } from '@/lib/aidAnswers'
 
@@ -23,6 +26,8 @@ export interface AidPrefill {
   address: string; city: string
   wife: { name: string; id: string; birth: string; phone: string }
   kids: FamilyKid[]
+  // סדר הדורות של הצאצא, מוצג לפני השליחה לבדיקה
+  lineage?: StairGen[]
 }
 
 type StepKey = 'personal' | 'request' | 'send'
@@ -138,6 +143,14 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const [done, setDone] = useState<{ no: number | null } | null>(null)
   const [thanksOpen, setThanksOpen] = useState(false)
   const [decl, setDecl] = useState(false)
+  // לא רשום באיגוד: ת"ז או דרכון, ואימות טלפון ומייל בקוד
+  const [idType, setIdType] = useState<DocType>('id')
+  const [phoneTok, setPhoneTok] = useState<string | null>(null)
+  const [emailTok, setEmailTok] = useState<string | null>(null)
+  // המספר שהוזן כבר רשום באיגוד: מעבירים לכניסה
+  // המזהה (סוג ומספר) שנמצא רשום באיגוד. ההודעה מוצגת רק כל עוד המזהה בשדה זהה לו
+  const [foundKey, setFoundKey] = useState('')
+  const [lineageOk, setLineageOk] = useState(false)
   const [privacy, setPrivacy] = useState(false)
   const [signed, setSigned] = useState(false)
   const sigRef = useRef<HTMLCanvasElement | null>(null)
@@ -178,7 +191,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   )
   const married = isMarried(me.marital)
   const pin: PersonalInput = {
-    id: me.id, first: me.first, last: me.last, birth: me.birth, marital: me.marital,
+    id: me.id, idType, first: me.first, last: me.last, birth: me.birth, marital: me.marital,
     phone: me.phone, phone2: me.phone2, email: me.email, city: me.city, address: me.address,
     wifeName: wife.name, wifeId: wife.id, wifePhone: wife.phone,
   }
@@ -189,6 +202,27 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const err = (f: PersonalField) => (touched[f] ? fieldError(f, pin) : '')
   const blur = (f: PersonalField) => () => setTouched(t => ({ ...t, [f]: true }))
   const inv = (f: PersonalField) => ({ onBlur: blur(f), 'aria-invalid': !!err(f) || undefined })
+
+  const inSystem = !own && foundKey !== '' && foundKey === `${idType}:${me.id.trim()}`
+  // מספר תקין שכבר רשום באיגוד: הודעה, ואחרי רגע מעבר אוטומטי לכניסה בקוד בטלפון או במייל
+  useEffect(() => {
+    if (own || docNumberError(me.id, idType)) return
+    const q = idType === 'passport' ? `passport=${encodeURIComponent(me.id.trim())}` : `id=${me.id.replace(/\D/g, '')}`
+    const key = `${idType}:${me.id.trim()}`
+    let live = true
+    const t = setTimeout(async () => {
+      try {
+        const j = await (await fetch(`/api/portal/lookup?${q}`)).json()
+        if (live && j?.found) setFoundKey(key)
+      } catch { /* בלי חיבור: ממשיכים כלא רשום, והשרת בודק שוב */ }
+    }, 500)
+    return () => { live = false; clearTimeout(t) }
+  }, [me.id, idType, own])
+  useEffect(() => {
+    if (!inSystem) return
+    const t = setTimeout(() => window.location.assign(portalLoginHref(widows ? '/aid/widows' : '/medical')), 4000)
+    return () => clearTimeout(t)
+  }, [inSystem, widows])
 
   const setM = (k: keyof typeof me) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setMe(s => ({ ...s, [k]: e.target.value }))
   const setW = (k: keyof typeof wife) => (e: React.ChangeEvent<HTMLInputElement>) => setWife(s => ({ ...s, [k]: e.target.value }))
@@ -217,12 +251,15 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   function check(idx: number): string {
     const k = keys[idx]
     if (k === 'personal') {
+      if (inSystem) return 'מספר הזהות הזה רשום באיגוד הצאצאים. יש להיכנס עם קוד בטלפון או במייל.'
       const bad = personalErrors(pin, own)
       const keys = Object.keys(bad) as PersonalField[]
       if (keys.length) {
         setTouched(t => ({ ...t, ...Object.fromEntries(keys.map(k => [k, true])) }))
         return 'יש לתקן את השדות המסומנים באדום.'
       }
+      if (!own && !phoneTok) return 'יש לאמת את מספר הטלפון בקוד שנשלח אליו.'
+      if (!own && !emailTok) return 'יש לאמת את כתובת המייל בקוד שנשלח אליו.'
       if (intOf(kidsHome) + intOf(kidsMarried) > intOf(kidsTotal)) return 'מספר הילדים בבית ושל הנשואים יחד גדול ממספר הילדים.'
       const abad = answerErrors(answers, { isOther, text: otherText }, qKind)
       const ak = Object.keys(abad) as AnswerField[]
@@ -246,6 +283,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     }
     if (k === 'send') {
       if (widows) { const e = extrasError(true); if (e) return e }
+      if (p?.lineage?.length && !lineageOk) return 'יש לאשר שעברתם על סדר הדורות ושהוא מעודכן.'
       if (!decl) return 'יש לסמן את ההצהרה ולאשר את מדיניות הפרטיות.'
       if (!signed) return 'יש לחתום במסגרת החתימה.'
     }
@@ -276,7 +314,10 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     const fd = new FormData()
     const put = (k: string, v: string) => fd.append(k, v)
     put('website', '')
-    put('id_number', digits(me.id))
+    put('id_number', idType === 'passport' ? me.id.trim() : digits(me.id))
+    put('id_doc_type', idType)
+    if (phoneTok) put('phone_verify_token', phoneTok)
+    if (emailTok) put('email_verify_token', emailTok)
     put('full_name', `${me.first.trim()} ${me.last.trim()}`.trim())
     put('phone', me.phone.trim())
     put('phone2', me.phone2.trim())
@@ -523,10 +564,29 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           <p className="sub">{own ? 'בדקו שהפרטים נכונים, והשלימו מה שחסר.' : 'הפרטים שלך ושל המשפחה.'}</p>
                           {own && <div className="lockhint"><AidIcon name="lock" />נמשך מכרטיס הצאצא שלך</div>}
                           <div className={`g2${own ? ' locked' : ''}`} style={{ marginBottom: 'var(--s4)' }}>
-                            <F label="תעודת זהות" req={!own} err={err('id')}>
-                              <input className="inp ltr" inputMode="numeric" maxLength={12} value={me.id} onChange={setM('id')} {...lock} {...(own ? {} : inv('id'))} />
+                            {!own && (
+                              <div className="field">
+                                <label>סוג מזהה</label>
+                                <div className="seg" role="group" aria-label="סוג מזהה">
+                                  {([['id', 'תעודת זהות'], ['passport', 'דרכון']] as const).map(([v, l]) => (
+                                    <button key={v} type="button" aria-pressed={idType === v}
+                                      onClick={() => { setIdType(v); setMe(s => ({ ...s, id: '' })); setTouched(t => ({ ...t, id: false })) }}>{l}</button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            <F label={idType === 'passport' ? 'מספר דרכון' : 'תעודת זהות'} req={!own} err={err('id')}>
+                              <input className="inp ltr" inputMode={idType === 'passport' ? 'text' : 'numeric'} maxLength={idType === 'passport' ? 20 : 12} value={me.id} onChange={setM('id')} {...lock} {...(own ? {} : inv('id'))} />
                             </F>
                           </div>
+                          {inSystem && (
+                            <div role="alert" className="note" style={{ marginBottom: 'var(--s4)' }}>
+                              <b>שימו לב: מספר זהות זה מופיע במערכת.</b> אתם רשומים באיגוד הצאצאים, ולכן עוברים לכניסה עם קוד בטלפון או במייל, ומשם חוזרים לטופס עם הפרטים שלכם.
+                              <div style={{ marginTop: 'var(--s2)' }}>
+                                <button type="button" className="btn pri" onClick={() => window.location.assign(portalLoginHref(widows ? '/aid/widows' : '/medical'))}>מעבר לכניסה עכשיו</button>
+                              </div>
+                            </div>
+                          )}
                           <div className="field" style={{ marginBottom: 'var(--s4)' }}>
                             <label className="req">מצב משפחתי</label>
                             <div className="seg" role="group" aria-label="מצב משפחתי">
@@ -563,8 +623,18 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           <div className="sect">פרטי קשר</div>
                           <div className="g2">
                             <F label="טלפון נייד" req err={err('phone')}><input className="inp ltr" type="tel" value={me.phone} onChange={setM('phone')} {...inv('phone')} /></F>
+                            {!own && (
+                              <div className="field" style={{ gridColumn: '1/-1' }}>
+                                <VerifyControl channel="phone" value={me.phone} valid={!fieldError('phone', pin)} onToken={setPhoneTok} />
+                              </div>
+                            )}
                             <F label="טלפון נוסף (לא חובה)" err={err('phone2')}><input className="inp ltr" type="tel" value={me.phone2} onChange={setM('phone2')} {...inv('phone2')} /></F>
                             <F label="מייל" req hint="לכאן נשלח את התשובה לבקשה." err={err('email')}><input className="inp ltr" type="email" value={me.email} onChange={setM('email')} {...inv('email')} /></F>
+                            {!own && (
+                              <div className="field" style={{ gridColumn: '1/-1' }}>
+                                <VerifyControl channel="email" value={me.email} valid={!fieldError('email', pin)} onToken={setEmailTok} />
+                              </div>
+                            )}
                             {own ? (
                               <>
                                 <F label="כתובת"><input className="inp" value={me.address} onChange={setM('address')} /></F>
@@ -675,6 +745,21 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                             <div><span>מסמכים</span><b>{Object.keys(files).filter(k => [...docs, EXTRA_DOC].includes(k)).length}</b></div>
                             <div><span>תשובה תישלח אל</span><b className="ltr">{me.email}</b></div>
                           </div>
+                          {!!p?.lineage?.length && (
+                            <>
+                              <div className="sect req">סדר הדורות</div>
+                              <div className="note" style={{ marginBottom: 'var(--s3)' }}>
+                                <b>שימו לב: חובה לעבור ולוודא שסדר הדורות שלכם מעודכן כמו שצריך במערכת.</b>
+                              </div>
+                              <LineageStairs gens={p.lineage} framed action={
+                                <a className="btn" href="/my" target="_blank" rel="noopener noreferrer">תיקון סדר הדורות</a>
+                              } />
+                              <label className="decl">
+                                <input type="checkbox" checked={lineageOk} onChange={e => setLineageOk(e.target.checked)} />
+                                <span>עברתי על סדר הדורות ואני מאשר שהוא מעודכן ונכון.</span>
+                              </label>
+                            </>
+                          )}
                           {widows && (
                             <label className="decl">
                               <input type="checkbox" checked={noCommit} onChange={e => setNoCommit(e.target.checked)} />

@@ -2821,7 +2821,7 @@ export function financialAidManagerEmail(d: AidManagerMailData): BuiltEmail {
 }
 
 // למגיש: אישור עם סכום והערה, או דחייה בניסוח מכבד. בלי בקשות קודמות ובלי ציטוט המנהל.
-export function financialAidApplicantEmail(o: { name: string; female?: boolean; requestNo: number | string | null; approved: boolean; amount?: number | null; note?: string | null; medical?: boolean }): BuiltEmail {
+export function financialAidApplicantEmail(o: { name: string; female?: boolean; requestNo: number | string | null; approved: boolean; amount?: number | null; note?: string | null; medical?: boolean; customText?: string | null }): BuiltEmail {
   const no = o.requestNo ? ` · בקשה ${o.requestNo}` : ''
   const to = o.name.trim() ? (o.female ? `לכבוד מרת ${escapeHtml(o.name)} תחי׳,` : `לכבוד ר׳ ${escapeHtml(o.name)} שליט"א,`) : 'שלום וברכה,'
   const p = (t: string) => `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.8;">${t}</p>`
@@ -2838,7 +2838,9 @@ export function financialAidApplicantEmail(o: { name: string; female?: boolean; 
     ${wish}${sign}` : `
     ${p(to)}
     <p style="margin:0 0 14px;color:#0f172a;font-size:20px;font-weight:800;">הבקשה נבדקה בעיון.</p>
-    ${p('לצערנו, בשלב זה לא נוכל להיענות לבקשה. אם יחול שינוי במצב, אפשר להגיש בקשה חדשה בכל עת.')}
+    ${o.customText?.trim()
+      ? o.customText.trim().split(/\n{2,}/).map(t => p(escapeHtml(t).replace(/\n/g, '<br>'))).join('')
+      : p('לצערנו, בשלב זה לא נוכל להיענות לבקשה. אם יחול שינוי במצב, אפשר להגיש בקשה חדשה בכל עת.')}
     ${o.note?.trim() ? p(escapeHtml(o.note.trim())) : ''}
     ${wish}${sign}`
   const subject = o.approved ? `בקשת הסיוע שלך אושרה${no}` : `תשובה לבקשת הסיוע שלך${no}`

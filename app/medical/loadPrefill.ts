@@ -22,6 +22,9 @@ export async function loadPrefill(): Promise<{ who: string; prefill: AidPrefill 
       address: s(b.address), city: s(b.city),
       wife: { name: s(b.spouse_name), id: s(b.spouse_id_number), birth: s(b.spouse_birth_date).slice(0, 10), phone: s(b.spouse_phone) },
       kids: kidsFromCard(b.children),
+      lineage: Array.isArray(b.lineage_chain)
+        ? b.lineage_chain.map(c => ({ generation: c.generation, name: c.name, relation: c.relation }))
+        : [],
     },
   }
 }

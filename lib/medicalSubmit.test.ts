@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
 const remove = vi.fn(async () => ({ error: null }))
@@ -9,12 +9,15 @@ const admin = {
 }
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => admin }))
 vi.mock('@/lib/departmentGates', () => ({ isDepartmentAccessible: async () => true, departmentClosedMessage: () => '' }))
-vi.mock('@/lib/portalBeneficiary', () => ({ resolveBeneficiaryByEnteredId: async () => ({ id: 'b1' }) }))
+// ברירת מחדל: הת"ז רשומה באיגוד. הבדיקות של מי שלא רשום מחליפות ל-null
+const registry = vi.hoisted(() => ({ found: true }))
+vi.mock('@/lib/portalBeneficiary', () => ({ resolveBeneficiaryByEnteredId: async () => (registry.found ? { id: 'b1' } : null) }))
 
 import { POST } from '@/app/api/medical/submit/route'
+import { createVerifyToken } from '@/lib/verifyToken'
 
 const NO_ANSWERS = JSON.stringify({ hechal: 'no', extra: 'no', medKind: 'ongoing', medDetails: 'פירוט המצוקה' })
-const RABBI_DOC = 'המלצה מרב המכיר את המשפחה ואת המקרה'
+const RABBI_DOC = 'המלצה מרב המכיר את המשפחה ואת המקרה (לא חובה)'
 const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3])
 const contactsJson = (o: Record<string, string> = {}) => JSON.stringify({ rabbiName: '', rabbiRole: '', rabbiPhone: '', askanName: '', askanPhone: '', ...o })
 const RABBI = { rabbiName: 'הרב דוגמה', rabbiPhone: '0501234567' }
@@ -196,12 +199,11 @@ describe('הגשת בקשה ציבורית', () => {
     expect((await med({ medKind: 'treatment', treatCost: '8000', treatCovered: 'קופה 2000' }, '5.5.5.7')).status).toBe(500)
   })
 
-  it('סיוע רפואי בלי המלצה מרב נדחה', async () => {
+  it('סיוע רפואי בלי המלצה מרב מתקבל (המלצה אופציונלית)', async () => {
     const f = full({ hechal: 'no', extra: 'no', medKind: 'ongoing', medDetails: 'פירוט' })
     f.delete('doc_0'); f.delete('doc_label_0')
     const res = await post(f, '5.5.6.1')
-    expect(res.status).toBe(400)
-    expect((await res.json()).error).toMatch(/המלצה מרב/)
+    expect(res.status).not.toBe(400)
   })
 
   const wid = (a: Record<string, string>, ip: string, withInvite = false) => {
@@ -253,6 +255,50 @@ describe('הגשת בקשה ציבורית', () => {
     expect(res.status).toBe(400)
     expect((await res.json()).error).toMatch(/לחתום/)
     expect(upload).not.toHaveBeenCalled()
+  })
+
+  describe('מי שלא רשום באיגוד חייב לאמת טלפון ומייל', () => {
+    const EMAIL = 'new@example.com'
+    const unreg = (extra: Record<string, string> = {}) => full(MED_ANSWERS, { email: EMAIL, ...extra })
+    const MED_ANSWERS = { hechal: 'no', extra: 'no', ...MED }
+    beforeEach(() => { registry.found = false })
+    afterEach(() => { registry.found = true })
+
+    it('בלי טוקן טלפון הבקשה נדחית', async () => {
+      const res = await post(unreg({ email_verify_token: createVerifyToken('email', EMAIL) }), '4.4.4.1')
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/לאמת את מספר הטלפון/)
+    })
+
+    it('בלי טוקן מייל הבקשה נדחית', async () => {
+      const res = await post(unreg({ phone_verify_token: createVerifyToken('phone', '0501234567') }), '4.4.4.2')
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/לאמת את כתובת המייל/)
+    })
+
+    it('טוקן שהונפק למספר אחר נדחה', async () => {
+      const res = await post(unreg({
+        phone_verify_token: createVerifyToken('phone', '0529999999'),
+        email_verify_token: createVerifyToken('email', EMAIL),
+      }), '4.4.4.3')
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/לאמת את מספר הטלפון/)
+    })
+
+    it('עם שני הטוקנים התקפים עוברים את שער האימות', async () => {
+      const res = await post(unreg({
+        phone_verify_token: createVerifyToken('phone', '0501234567'),
+        email_verify_token: createVerifyToken('email', EMAIL),
+      }), '4.4.4.4')
+      const err = (await res.json()).error as string
+      expect(err).not.toMatch(/לאמת את/)
+    })
+
+    it('צאצא רשום לא נדרש לטוקנים', async () => {
+      registry.found = true
+      const res = await post(full(MED_ANSWERS), '4.4.4.5')
+      expect(res.status).toBe(500)
+    })
   })
 })
 

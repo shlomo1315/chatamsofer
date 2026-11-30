@@ -262,6 +262,88 @@ function MailPreview({ mail, onClose }: { mail: { subject: string; html: string 
   )
 }
 
+export const DEFAULT_REJECT_TEXT = 'לצערנו, בשלב זה לא נוכל להיענות לבקשה. אם יחול שינוי במצב, אפשר להגיש בקשה חדשה בכל עת.'
+
+const EDIT_FIELDS: { key: 'applicant_name' | 'applicant_id_number' | 'applicant_phone' | 'applicant_email' | 'applicant_address' | 'applicant_city'; label: string; ltr?: boolean }[] = [
+  { key: 'applicant_name', label: 'שם מלא' },
+  { key: 'applicant_id_number', label: 'תעודת זהות / דרכון', ltr: true },
+  { key: 'applicant_phone', label: 'טלפון', ltr: true },
+  { key: 'applicant_email', label: 'מייל', ltr: true },
+  { key: 'applicant_address', label: 'כתובת' },
+  { key: 'applicant_city', label: 'עיר' },
+]
+
+// פעולות ניהול על בקשה: דחייה (עם בחירת נוסח המייל), עריכת פרטי המבקש ומחיקה
+function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onClose: () => void }) {
+  const [panel, setPanel] = useState<null | 'reject' | 'edit' | 'delete'>(null)
+  const [text, setText] = useState(DEFAULT_REJECT_TEXT)
+  const [sendMail, setSendMail] = useState(true)
+  const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(EDIT_FIELDS.map(f => [f.key, String(r[f.key] ?? '')])))
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const hasMail = !!(r.applicant_email || r.beneficiary?.email)
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setErr('')
+    try { await fn() } catch (e) { setErr((e as Error).message) }
+    setBusy(false)
+  }
+
+  return (
+    <div className="blk" style={{ marginBottom: 12 }}>
+      <h5>ניהול הבקשה</h5>
+      <div className="row">
+        {r.status !== 'rejected' && <button className="btn" onClick={() => setPanel(panel === 'reject' ? null : 'reject')}><AidIcon name="x" />דחיית הבקשה</button>}
+        <button className="btn" onClick={() => setPanel(panel === 'edit' ? null : 'edit')}>עריכת פרטי המבקש</button>
+        <button className="btn" style={{ color: 'var(--no)' }} onClick={() => setPanel(panel === 'delete' ? null : 'delete')}>מחיקת הבקשה</button>
+      </div>
+
+      {panel === 'reject' && (
+        <div style={{ marginTop: 12 }}>
+          <div className="field">
+            <label>מה לכתוב למבקש במייל הדחייה? (אפשר לערוך)</label>
+            <textarea className="inp" rows={5} value={text} onChange={e => setText(e.target.value)} style={{ width: '100%' }} />
+          </div>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}>
+            <input type="checkbox" checked={sendMail} disabled={!hasMail} onChange={e => setSendMail(e.target.checked)} />
+            {hasMail ? 'לשלוח את המייל למבקש' : 'אין כתובת מייל למבקש, הדחייה תישמר בלי מייל'}
+          </label>
+          <button className="btn pri" disabled={busy} onClick={() => run(async () => {
+            await post('/api/admin/financial-aid/decide', { id: r.id, status: 'rejected', customText: text, sendMail: sendMail && hasMail })
+            onDone()
+          })}>{busy ? 'שומר…' : sendMail && hasMail ? 'דחה ושלח את המייל' : 'דחה בלי לשלוח מייל'}</button>
+        </div>
+      )}
+
+      {panel === 'edit' && (
+        <div style={{ marginTop: 12 }}>
+          {EDIT_FIELDS.map(f => (
+            <div className="field" key={f.key}>
+              <label>{f.label}</label>
+              <input className="inp" dir={f.ltr ? 'ltr' : undefined} value={vals[f.key]} onChange={e => setVals({ ...vals, [f.key]: e.target.value })} />
+            </div>
+          ))}
+          <button className="btn pri" disabled={busy} onClick={() => run(async () => {
+            await post('/api/admin/financial-aid/update', { id: r.id, fields: vals })
+            onDone()
+          })}>{busy ? 'שומר…' : 'שמירת השינויים'}</button>
+        </div>
+      )}
+
+      {panel === 'delete' && (
+        <div style={{ marginTop: 12 }}>
+          <p className="note" style={{ color: 'var(--no)' }}>הבקשה והמסמכים שלה יימחקו לצמיתות. הפעולה תירשם ביומן.</p>
+          <button className="btn" style={{ color: 'var(--no)' }} disabled={busy} onClick={() => run(async () => {
+            await post('/api/admin/financial-aid/delete', { id: r.id })
+            onDone(); onClose()
+          })}>{busy ? 'מוחק…' : 'כן, מחק את הבקשה'}</button>
+        </div>
+      )}
+      {err && <p className="note" role="alert" style={{ color: 'var(--no)' }}>{err}</p>}
+    </div>
+  )
+}
+
 function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; onClose: () => void; onDone: () => void }) {
   const router = useRouter()
   const st = displayStatus(r)
@@ -433,6 +515,7 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
           )}
           {action}
           {err && <p className="note" role="alert" style={{ color: 'var(--no)', marginTop: -8 }}>{err}</p>}
+          <ManageBar r={r} onDone={onDone} onClose={onClose} />
 
           {flags.length > 0 && (
             <div className="blk"><h5>לתשומת לב הצוות</h5><div className="kv">

@@ -22,7 +22,7 @@ export const REASON_LABEL: Record<string, string> = Object.fromEntries(REASONS.m
 
 export const ID_CARD_DOC = 'צילום תעודת זהות עם ספח'
 
-export const RABBI_RECOMMENDATION_DOC = 'המלצה מרב המכיר את המשפחה ואת המקרה'
+export const RABBI_RECOMMENDATION_DOC = 'המלצה מרב המכיר את המשפחה ואת המקרה (לא חובה)'
 
 export const NEED: Record<AidReason, string[]> = {
   medical: [ID_CARD_DOC, 'סיכום רפואי או מכתב רופא', 'הצעת מחיר או חשבונית לטיפול', RABBI_RECOMMENDATION_DOC, 'דפי בנק של 3 חודשים'],

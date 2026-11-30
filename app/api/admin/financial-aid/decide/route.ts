@@ -41,6 +41,9 @@ export async function POST(request: NextRequest) {
   const amount = status === 'approved' ? Math.round(Number(body.amount)) : null
   if (status === 'approved' && !(amount && amount > 0 && amount < 10_000_000)) return NextResponse.json({ error: 'יש להזין סכום מאושר' }, { status: 400 })
   const note = String(body.note ?? '').trim().slice(0, 1000)
+  // דחייה: המזכירות קובעת את נוסח המייל (customText) או מחליטה לא לשלוח (sendMail=false)
+  const customText = status === 'rejected' ? String(body.customText ?? '').trim().slice(0, 3000) : ''
+  const sendMail = body.sendMail !== false
 
   const { data: req } = await admin
     .from('financial_aid_requests')
@@ -66,6 +69,7 @@ export async function POST(request: NextRequest) {
       amount,
       note,
       medical: r.aid_type === 'medical',
+      customText,
     })
   }
   // תצוגה מקדימה של המייל למגיש, בלי לשמור ובלי לשלוח
@@ -93,7 +97,7 @@ export async function POST(request: NextRequest) {
   })
 
   let mailed = false
-  if (final) {
+  if (final && sendMail) {
     const to = String(r.applicant_email || ben?.email || '').trim()
     if (to) {
       const mail = buildMail()

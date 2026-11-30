@@ -4,7 +4,8 @@ import { rateLimit, clientIp } from '@/lib/rateLimit'
 import { isDepartmentAccessible, departmentClosedMessage } from '@/lib/departmentGates'
 import { resolveBeneficiaryByEnteredId } from '@/lib/portalBeneficiary'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
-import { NEED, ID_CARD_DOC, RABBI_RECOMMENDATION_DOC, isOptionalDoc, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
+import { verifyVerifyToken } from '@/lib/verifyToken'
+import { NEED, ID_CARD_DOC, isOptionalDoc, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
 import {
   WIDOWS_VARIANT, WIDOW_MARITAL, DECEASED_MARITAL, widowAidType, validateWidowExtras, identityRecord, duplicateKeys,
   type SubmitterInput,
@@ -83,8 +84,10 @@ export async function POST(request: NextRequest) {
   const qKind = widows ? 'widows' : questionnaireKind(parseAidType(form.get('aid_type')))
   const answerBad = Object.values(answerErrors(answers, { isOther, text: otherText }, qKind))[0]
   if (answerBad) return NextResponse.json({ error: answerBad }, { status: 400 })
+  const idDocType = str(form, 'id_doc_type', 10) === 'passport' ? 'passport' as const : 'id' as const
   const input = {
-    idNumber: idDigits(form.get('id_number')),
+    idDocType,
+    idNumber: idDocType === 'passport' ? str(form, 'id_number', 20) : idDigits(form.get('id_number')),
     fullName: str(form, 'full_name', 120),
     phone: str(form, 'phone', 20),
     email: str(form, 'email', 120),
@@ -116,12 +119,9 @@ export async function POST(request: NextRequest) {
   const wizard = labeledDocs(form, input.aidType)
   if (!wizard) return NextResponse.json({ error: 'סוג מסמך לא מוכר' }, { status: 400 })
   const presentLabels = new Set(wizard.map(d => d.label))
-  // חתונת יתומים: ההזמנה לחתונה חובה. בסיוע רפואי ההמלצה מרב חובה.
+  // חתונת יתומים: ההזמנה לחתונה חובה. המלצה מרב בסיוע רפואי אופציונלית.
   if (qKind === 'widows' && isWeddingRequest(answers) && !presentLabels.has(WEDDING_DOC)) {
     return NextResponse.json({ error: 'בבקשה לחתונת יתומים חובה לצרף הזמנה לחתונה.' }, { status: 400 })
-  }
-  if (!widows && input.aidType === 'medical' && !presentLabels.has(RABBI_RECOMMENDATION_DOC)) {
-    return NextResponse.json({ error: 'יש לצרף המלצה מרב המכיר את המשפחה ואת המקרה.' }, { status: 400 })
   }
   // הצהרת פרטיות וחתימה על המסך: חובה בכל הגשה מהאשף
   if (str(form, 'privacy_consent') !== '1') {
@@ -149,9 +149,20 @@ export async function POST(request: NextRequest) {
 
   // זיהוי בשרת בלבד — הלקוח לא קובע אם הוא צאצא
   const ben = portalBen ?? (input.idNumber.length >= 5
-    ? await resolveBeneficiaryByEnteredId<{ id: string }>(admin, input.idNumber, 'id')
+    ? (idDocType === 'passport'
+      ? (await admin.from('beneficiaries').select('id').eq('id_number', input.idNumber).maybeSingle()).data as { id: string } | null
+      : await resolveBeneficiaryByEnteredId<{ id: string }>(admin, input.idNumber, 'id'))
     : null)
   const descendant = !!ben
+  // לא רשום באיגוד: הטלפון והמייל חייבים להיות מאומתים בקוד, כמו ברישום הרגיל
+  if (!descendant && !forOther) {
+    if (!verifyVerifyToken(str(form, 'phone_verify_token', 400), 'phone', input.phone)) {
+      return NextResponse.json({ error: 'יש לאמת את מספר הטלפון בקוד שנשלח אליו.' }, { status: 400 })
+    }
+    if (!verifyVerifyToken(str(form, 'email_verify_token', 400), 'email', input.email)) {
+      return NextResponse.json({ error: 'יש לאמת את כתובת המייל בקוד שנשלח אליו.' }, { status: 400 })
+    }
+  }
 
   const claimed = str(form, 'claimed', 5) === '1'
   const submitter: SubmitterInput | undefined = forOther ? {
