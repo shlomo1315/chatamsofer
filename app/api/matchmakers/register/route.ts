@@ -9,7 +9,17 @@ import { JSON_HEADERS } from '@/lib/matchmaker/session'
 export const dynamic = 'force-dynamic'
 
 // הרשמת שדכן. המייל מאומת בקוד לפני שהחשבון נחשב פעיל.
+// כל חריגה נרשמת בלוג ומוחזרת כ-JSON עם הודעה, כדי שהטופס לא יציג "שגיאה" ריקה.
 export async function POST(request: NextRequest) {
+  try {
+    return await register(request)
+  } catch (e) {
+    console.error('[matchmakers/register] חריגה:', e instanceof Error ? e.message : String(e))
+    return NextResponse.json({ error: 'תקלה זמנית בשרת. נסו שוב בעוד רגע.' }, { status: 500, headers: JSON_HEADERS })
+  }
+}
+
+async function register(request: NextRequest) {
   let body: Record<string, unknown>
   try { body = await request.json() } catch { return NextResponse.json({ error: 'בקשה לא תקינה' }, { status: 400, headers: JSON_HEADERS }) }
   // מלכודת בוטים שקטה: שדה מוסתר שאדם אינו ממלא. מדמים הצלחה.
@@ -23,10 +33,14 @@ export async function POST(request: NextRequest) {
   const f = v.value
 
   const db = getServiceClient()
-  if (!db) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500, headers: JSON_HEADERS })
+  if (!db) {
+    console.error('[matchmakers/register] אין חיבור למסד')
+    return NextResponse.json({ error: 'תקלה זמנית בשרת. נסו שוב בעוד רגע.' }, { status: 500, headers: JSON_HEADERS })
+  }
 
   const idHash = hashValue(f.id_number)
-  const { data: dup } = await db.from('matchmakers').select('id').or(`id_hash.eq.${idHash},email_norm.eq.${f.email},phone_norm.eq.${f.phone}`).limit(1)
+  const { data: dup, error: dupErr } = await db.from('matchmakers').select('id').or(`id_hash.eq.${idHash},email_norm.eq.${f.email},phone_norm.eq.${f.phone}`).limit(1)
+  if (dupErr) console.error('[matchmakers/register] בדיקת כפילות נכשלה:', dupErr.message)
   if (dup?.length) {
     return NextResponse.json({ error: 'כבר קיים חשבון עם הפרטים האלה. היכנסו עם קוד שנשלח למייל.', exists: true }, { status: 409, headers: JSON_HEADERS })
   }
@@ -40,9 +54,11 @@ export async function POST(request: NextRequest) {
   if (error || !created) {
     // מרוץ בין שתי הרשמות זהות: אילוץ הייחודיות במסד מכריע
     const raced = error?.code === '23505'
-    return NextResponse.json({ error: raced ? 'כבר קיים חשבון עם הפרטים האלה.' : 'שגיאת שרת' }, { status: raced ? 409 : 500, headers: JSON_HEADERS })
+    if (!raced) console.error('[matchmakers/register] שמירת ההרשמה נכשלה:', error?.code, error?.message)
+    return NextResponse.json({ error: raced ? 'כבר קיים חשבון עם הפרטים האלה. היכנסו עם קוד שנשלח למייל.' : 'שמירת ההרשמה נכשלה. נסו שוב בעוד רגע.' }, { status: raced ? 409 : 500, headers: JSON_HEADERS })
   }
   const sent = await issueLoginCode(db, created)
+  if (!sent) console.error('[matchmakers/register] שליחת הקוד נכשלה')
   if (!sent) return NextResponse.json({ error: 'ההרשמה נשמרה אך שליחת הקוד נכשלה. בקשו קוד חדש במסך הכניסה.' }, { status: 502, headers: JSON_HEADERS })
   return NextResponse.json({ ok: true, email: created.email }, { headers: JSON_HEADERS })
 }
