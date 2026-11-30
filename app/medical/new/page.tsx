@@ -4,7 +4,7 @@ import { isDepartmentAccessible, closedMessageFor } from '@/lib/departmentGates'
 
 export const metadata: Metadata = {
   title: 'בקשת סיוע | איגוד צאצאי החתם סופר',
-  description: 'טופס בקשת סיוע ממחלקת הסיוע, בלי הרשמה ובלי סיסמה: פרטים אישיים, משפחה, הכנסות, סיבת הבקשה ומסמכים.',
+  description: 'טופס בקשת סיוע ממחלקת הסיוע, בלי הרשמה ובלי סיסמה: פרטים אישיים, משפחה, סיבת הבקשה ומסמכים.',
 }
 
 export const dynamic = 'force-dynamic'

@@ -113,7 +113,18 @@ export default async function FinancialAidDetailPage({ params }: { params: Promi
             const rows: [string, string | undefined][] = [['הרב המליץ', [c.rabbiName, c.rabbiRole].filter(Boolean).join(', ')], ['טלפון הרב', c.rabbiPhone], ['עסקן מלווה', c.askanName], ['טלפון העסקן', c.askanPhone]]
             return rows.filter(([, v]) => v).map(([l, v]) => <p key={l}><span className="text-slate-500">{l}: </span><span className={l.startsWith('טלפון') ? 'ltr-num' : undefined}>{v}</span></p>)
           })()}
-          {req.referrer && !(req as { applicant_details?: { contacts?: unknown } | null }).applicant_details?.contacts && <p className="col-span-2"><span className="text-slate-500">רב / ממליץ: </span>{req.referrer}</p>}
+          {(() => {
+            // סוג "אחר" ושתי שאלות החובה. בקשות ישנות בלי השדות האלה נפתחות כרגיל
+            const d = (req as { applicant_details?: { other_text?: string; answers?: Record<string, string> } | null }).applicant_details
+            const a = d?.answers
+            const rows: [string, string | undefined][] = [['פירוט סוג הבקשה', d?.other_text]]
+            if (a?.hechal === 'yes') rows.push(['נעזר בעבר בהיכל החתם סופר', `כן · סכום ${a.hechalAmount} · תאריך ${a.hechalDate} · סיבה: ${a.hechalReason}`])
+            else if (a?.hechal === 'no') rows.push(['נעזר בעבר בהיכל החתם סופר', 'לא'])
+            if (a?.extra === 'yes') rows.push(['קיבל סיוע נוסף דרכינו', `כן · ${a.extraDetails}`])
+            else if (a?.extra === 'no') rows.push(['קיבל סיוע נוסף דרכינו', 'לא'])
+            return rows.filter(([, v]) => v).map(([l, v]) => <p key={l} className="col-span-2"><span className="text-slate-500">{l}: </span>{v}</p>)
+          })()}
+          {req.referrer && !(req as { applicant_details?: { contacts?: unknown } | null }).applicant_details?.contacts &&<p className="col-span-2"><span className="text-slate-500">רב / ממליץ: </span>{req.referrer}</p>}
           {req.requested_amount != null &&<p><span className="text-slate-500">סכום מבוקש: </span><span className="ltr-num font-semibold">{money(req.requested_amount)}</span></p>}
           {b?.phone && <p><span className="text-slate-500">טלפון: </span><span className="ltr-num">{b.phone}</span></p>}
           {(b?.address || b?.city) && <p className="col-span-2"><span className="text-slate-500">כתובת: </span>{[b.address, b.city].filter(Boolean).join(', ')}</p>}
