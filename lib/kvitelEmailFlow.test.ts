@@ -3,10 +3,11 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 // זרימה מלאה של מייל ל-k@: פענוח → ingestKvitel → kvitel_requests + kvitel_request_lines.
 // ה-AI כבוי (מחזיר null), כך שנבדק הפענוח לפי תבנית בלבד.
-vi.mock('./kvitelAi', () => ({ askClaudeJson: async () => null }))
+const ai = vi.hoisted(() => ({ result: null as unknown }))
+vi.mock('./kvitelAi', () => ({ askClaudeJson: async () => ai.result }))
 
 import { handleKvitelEmail, reingestKvitelEmail } from './kvitelEmail'
-import { audioAttachmentUrl, extractAttachmentTexts, storedAttachmentTexts, type KvitelAttachmentText } from './kvitelAttachments'
+import { audioAttachmentUrl, extractAttachmentTexts, storedAttachmentTexts, unreadAttachments, type KvitelAttachmentText, type UnreadAttachment } from './kvitelAttachments'
 
 type Row = Record<string, unknown>
 
@@ -48,7 +49,7 @@ function fakeDb() {
   return db as unknown as SupabaseClient & { tables: Record<string, Row[]> }
 }
 
-const mail = (o: Partial<{ messageId: string; subject: string; text: string; attachments: KvitelAttachmentText[]; recordingUrl: string }>) => ({
+const mail = (o: Partial<{ messageId: string; subject: string; text: string; attachments: KvitelAttachmentText[]; recordingUrl: string; fromEmail: string; mailbox: boolean; unreadFiles: UnreadAttachment[] }>) => ({
   messageId: '<m1@mail>', fromEmail: 'Donor@Gmail.com', fromName: 'משפחת כהן', subject: 'שמות לתפילה', text: '', ...o,
 })
 
@@ -225,12 +226,24 @@ describe('קובץ מצורף במייל ל-k@', () => {
     expect(db.tables.kvitel_requests).toHaveLength(2)
   })
 
-  it('יותר מ-40 שמות: 40 נקלטים והבקשה עוברת לבדיקה', async () => {
+  it('יותר מ-40 שמות: אף שם לא אובד, הבקשה מתפצלת ל-40 + 5 (השנייה עם #2)', async () => {
     const abc = 'אבגדהוזחטיכלמנסעפצקרשת'
     const many = Array.from({ length: 45 }, (_, i) => `משה${abc[i % 22]}${abc[Math.floor(i / 22)]} בן יהודית`)
     await handleKvitelEmail(db, mail({ attachments: await wordFile(many) }))
-    expect(db.tables.kvitel_request_lines).toHaveLength(40)
-    expect(db.tables.kvitel_requests[0].status).toBe('review')
+    expect(db.tables.kvitel_request_lines).toHaveLength(45)
+    expect(db.tables.kvitel_requests.map(r => r.source_ref).sort()).toEqual(['<m1@mail>', '<m1@mail>#2'])
+    const sizes = db.tables.kvitel_requests.map(r => db.tables.kvitel_request_lines.filter(l => l.request_id === r.id).length).sort((a, b) => a - b)
+    expect(sizes).toEqual([5, 40])
+  })
+
+  it('ניסיון חוזר של מייל גדול: בלי כפילות בבקשות ובשורות', async () => {
+    const abc = 'אבגדהוזחטיכלמנסעפצקרשת'
+    const many = Array.from({ length: 45 }, (_, i) => `משה${abc[i % 22]}${abc[Math.floor(i / 22)]} בן יהודית`)
+    const m = mail({ attachments: await wordFile(many) })
+    await handleKvitelEmail(db, m)
+    expect(await handleKvitelEmail(db, m)).toEqual({ ok: true, duplicate: true })
+    expect(db.tables.kvitel_requests).toHaveLength(2)
+    expect(db.tables.kvitel_request_lines).toHaveLength(45)
   })
 
   it('קובץ PDF: הטקסט נקרא', async () => {
@@ -361,5 +374,101 @@ describe('storedAttachmentTexts', () => {
     ])
     expect(paths).toEqual(['documents:mail/m/0.txt'])
     expect(out).toEqual([{ filename: 'k.txt', text: 'אברהם בן שרה' }])
+  })
+})
+
+describe('מייל ל-k@ שלא נאבד בשקט (נתוני דמה)', () => {
+  let db: ReturnType<typeof fakeDb>
+  beforeEach(() => { db = fakeDb(); ai.result = null })
+  const box = (o: Parameters<typeof mail>[0]) => mail({ mailbox: true, ...o })
+
+  it('בלי שם, כשל AI: נקלט לבדיקה ידנית עם המקור והשולח', async () => {
+    const r = await handleKvitelEmail(db, box({ subject: 'בקשה', text: 'נא להתפלל על הבן שלי' }))
+    expect(r).toMatchObject({ ok: true, status: 'review' })
+    const [req] = db.tables.kvitel_requests
+    expect(String(req.note)).toContain('לבדיקה ידנית')
+    expect(String(req.note)).toContain('ה-AI נכשל')
+    expect(String(req.raw_text)).toContain('נא להתפלל על הבן שלי')
+    expect(String(req.raw_text)).toContain('<Donor@Gmail.com>')
+    expect(db.tables.kvitel_request_lines ?? []).toHaveLength(0)
+  })
+
+  it('בלי שם, ה-AI ענה ואין שמות: נקלט לבדיקה ידנית עם סיבה אחרת', async () => {
+    ai.result = { lines: [] }
+    await handleKvitelEmail(db, box({ subject: 'בקשה', text: 'נא להתפלל על הבן שלי' }))
+    expect(String(db.tables.kvitel_requests[0].note)).toContain('לא זוהו שמות')
+    expect(db.tables.kvitel_requests[0].status).toBe('review')
+  })
+
+  it('אותו מייל בלי mailbox (תיבה אחרת, לפי נושא): בלי שם לא נקלט', async () => {
+    const r = await handleKvitelEmail(db, mail({ subject: 'קויטל', text: 'שאלה כללית' }))
+    expect(r).toEqual({ ok: true, skipped: 'no-names' })
+    expect(db.tables.kvitel_requests ?? []).toHaveLength(0)
+  })
+
+  it('תשובה אוטומטית ו"תודה" בלבד לא נקלטות', async () => {
+    expect(await handleKvitelEmail(db, box({ messageId: '<a>', fromEmail: 'mailer-daemon@x.com', text: 'Delivery failed' })))
+      .toEqual({ ok: true, skipped: 'no-names' })
+    expect(await handleKvitelEmail(db, box({ messageId: '<b>', subject: 'Re: שמות', text: 'תודה רבה!\n> משה בן שרה' })))
+      .toEqual({ ok: true, skipped: 'no-names' })
+    expect(db.tables.kvitel_requests ?? []).toHaveLength(0)
+  })
+
+  it('תמונה גדולה בלבד: נקלט לבדיקה ידנית עם שם הקובץ והכתובת', async () => {
+    const files = unreadAttachments([{ filename: 'kvitel.jpg', mimeType: 'image/jpeg', url: 'https://x/mail/m/0.jpg', size: 900_000 }], [])
+    const r = await handleKvitelEmail(db, box({ text: '', unreadFiles: files }))
+    expect(r.status).toBe('review')
+    const raw = String(db.tables.kvitel_requests[0].raw_text)
+    expect(raw).toContain('[קבצים שלא נקראו]')
+    expect(raw).toContain('kvitel.jpg https://x/mail/m/0.jpg')
+  })
+
+  it('doc, xls וקובץ גדול מדי: כולם נרשמים כלא נקראו, וההקלטה לא', () => {
+    const got = unreadAttachments([
+      { filename: 'a.doc', mimeType: 'application/msword' }, { filename: 'b.xls', mimeType: 'application/vnd.ms-excel' },
+      { filename: 'big.pdf', mimeType: 'application/pdf', size: 9e6 }, { filename: 'r.wav', mimeType: 'audio/wav' },
+      { filename: 'ok.txt', mimeType: 'text/plain' },
+    ], [{ filename: 'ok.txt', text: 'x' }])
+    expect(got.map(f => f.filename)).toEqual(['a.doc', 'b.xls', 'big.pdf'])
+  })
+
+  it('שמות בגוף ותמונה גדולה: נקלט עם השמות, מסומן לבדיקה, והקובץ מצוין', async () => {
+    const files = unreadAttachments([{ filename: 'kvitel.jpg', mimeType: 'image/jpeg', size: 900_000 }], [])
+    await handleKvitelEmail(db, box({ text: 'משה בן יהודית', unreadFiles: files }))
+    const [req] = db.tables.kvitel_requests
+    expect(req.status).toBe('review')
+    expect(String(req.note)).toContain('קבצים שלא נקראו: kvitel.jpg')
+    expect(db.tables.kvitel_request_lines).toHaveLength(1)
+  })
+
+  it('לוגו קטן בחתימה לא מסמן לבדיקה כשיש שמות', async () => {
+    const files = unreadAttachments([{ filename: 'logo.png', mimeType: 'image/png', size: 4000 }], [])
+    await handleKvitelEmail(db, box({ text: 'משה בן יהודית', unreadFiles: files }))
+    expect(String(db.tables.kvitel_requests[0].note)).not.toContain('קבצים שלא נקראו')
+    expect(String(db.tables.kvitel_requests[0].raw_text)).not.toContain('logo.png')
+  })
+
+  it('תשובה (Re:) עם ציטוט: נקלטת רק התוכן החדש', async () => {
+    await handleKvitelEmail(db, box({ subject: 'Re: קויטל', text: 'דוד בן לאה\n\nOn Mon, 3 Nov 2026 someone wrote:\n> משה בן שרה' }))
+    expect(names(db)).toEqual(['דוד בן לאה'])
+  })
+
+  it('ניסיון חוזר של מייל ידני: בלי כפילות', async () => {
+    const m = box({ subject: 'בקשה', text: 'נא להתפלל על הבן שלי' })
+    await handleKvitelEmail(db, m)
+    expect(await handleKvitelEmail(db, m)).toEqual({ ok: true, duplicate: true })
+    expect(db.tables.kvitel_requests).toHaveLength(1)
+  })
+
+  it('סנכרון (reingest) של מייל ישן בלי שם נקלט לבדיקה ידנית', async () => {
+    const r = await reingestKvitelEmail(db, box({ subject: 'בקשה', text: 'נא להתפלל' }))
+    expect(r).toMatchObject({ ok: true, created: true, lines: 0 })
+    expect(db.tables.kvitel_requests[0].status).toBe('review')
+  })
+
+  it('AI עם יותר מ-40 שמות: לא נחתך', async () => {
+    ai.result = { lines: Array.from({ length: 42 }, (_, i) => ({ name: `שם${'אבגדהוזחטיכלמנסעפצקרשת'[i % 22]}${'אבגדה'[Math.floor(i / 22)]}`, relation: 'ben', parentName: 'לאה', requestType: '' })) }
+    await handleKvitelEmail(db, box({ subject: 'שמות', text: 'רשימה בטקסט חופשי בלי תבנית' }))
+    expect(db.tables.kvitel_request_lines).toHaveLength(42)
   })
 })

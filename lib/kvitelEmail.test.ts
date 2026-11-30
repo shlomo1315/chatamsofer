@@ -1,10 +1,34 @@
 import { describe, it, expect } from 'vitest'
-import { stripYedaPhoneNoise, decodeEntities, detectKvitelEmail, guessRequestType, isKvitelMailbox, parseKvitelEmailText } from './kvitelEmail'
+import { stripYedaPhoneNoise, decodeEntities, detectKvitelEmail, guessRequestType, isAutoReplyMail, isKvitelMailbox, parseKvitelEmailText } from './kvitelEmail'
 
 describe('kvitelEmail', () => {
   it('isKvitelMailbox', () => {
     expect(isKvitelMailbox(['office@chasamsofer.info', 'K@chasamsofer.info'])).toBe(true)
     expect(isKvitelMailbox(['office@chasamsofer.info'])).toBe(false)
+  })
+
+  it('isKvitelMailbox: גם הדומיין .co.il, k+משהו@, וכתובת בתוך <...>', () => {
+    expect(isKvitelMailbox(['k@chasamsofer.co.il'])).toBe(true)
+    expect(isKvitelMailbox(['K+shmot@chasamsofer.info'])).toBe(true)
+    expect(isKvitelMailbox(['"קוויטל" <k+x@chasamsofer.co.il>'])).toBe(true)
+    expect(isKvitelMailbox(['kk@chasamsofer.info', 'k@gmail.com', 'kosher@chasamsofer.info'])).toBe(false)
+  })
+
+  it('isAutoReplyMail: רק תשובה אוטומטית ו"תודה" בלבד', () => {
+    const m = { subject: 'שמות', text: 'משה', fromEmail: 'a@gmail.com' }
+    expect(isAutoReplyMail({ ...m, fromEmail: 'MAILER-DAEMON@x.com' })).toBe(true)
+    expect(isAutoReplyMail({ ...m, subject: 'Automatic reply: שמות' })).toBe(true)
+    expect(isAutoReplyMail({ ...m, text: 'תודה רבה!' })).toBe(true)
+    expect(isAutoReplyMail({ ...m, text: 'תודה רבה!', hasFiles: true })).toBe(false)
+    expect(isAutoReplyMail({ ...m, text: 'תודה, נא להוסיף את דוד בן לאה' })).toBe(false)
+    expect(isAutoReplyMail({ ...m, text: '' })).toBe(false)
+  })
+
+  it('תשובה (Re:) עם ציטוט: רק התוכן החדש מפוענח', () => {
+    const p = parseKvitelEmailText('Re: קויטל', 'דוד בן לאה\n\nOn Mon, 3 Nov 2026 someone wrote:\n> משה בן שרה')
+    expect(p.lines.map(l => l.name)).toEqual(['דוד'])
+    const o = parseKvitelEmailText('RE: קויטל', 'דוד בן לאה\nמאת: יוסי\nמשה בן שרה')
+    expect(o.lines.map(l => l.name)).toEqual(['דוד'])
   })
 
   it('guessRequestType', () => {
@@ -56,8 +80,10 @@ describe('kvitelEmail', () => {
     const base = { recipients: ['m@chasamsofer.info'], fromEmail: 'ytigross@gmail.com', isOrgAddr }
     expect(detectKvitelEmail({ ...base, subject: 'ברצוני לשלוח קויטל לציון' })).toBe('subject')
     expect(detectKvitelEmail({ ...base, subject: 'קוויטל' })).toBe('subject')
-    expect(detectKvitelEmail({ ...base, subject: 'Re: Fwd: קויטל' })).toBeNull()
-    expect(detectKvitelEmail({ ...base, subject: 'השב: קויטל' })).toBeNull()
+    expect(detectKvitelEmail({ ...base, subject: 'Re: קויטל' })).toBe('subject')
+    expect(detectKvitelEmail({ ...base, subject: 'השב: קויטל' })).toBe('subject')
+    expect(detectKvitelEmail({ ...base, subject: 'Fwd: קויטל' })).toBeNull()
+    expect(detectKvitelEmail({ ...base, subject: 'TR: קויטל' })).toBeNull()
     expect(detectKvitelEmail({ ...base, subject: 'קויטל', fromEmail: 'office@chasamsofer.info' })).toBeNull()
     expect(detectKvitelEmail({ ...base, subject: 'שאלה' })).toBeNull()
     expect(detectKvitelEmail({ ...base, recipients: ['k@chasamsofer.info'], subject: 'שמות' })).toBe('mailbox')

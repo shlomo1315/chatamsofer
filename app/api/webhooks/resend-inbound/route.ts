@@ -218,7 +218,18 @@ function debugSnapshot(d: any): any {
 
 // Webhook לקבלת מיילים נכנסים מ-Resend Inbound.
 // Resend עוטף את הנתונים תחת data; תומכים גם במבנה שטוח ליתר ביטחון.
+// כשל בקליטת קוויטל לא נבלע: הטיפול הרגיל במייל (תיבה, מענים, ניתוב) רץ עד הסוף, ובסופו מוחזרת שגיאה
+// כדי ש-Resend ינסה שוב. הניסיון החוזר בטוח: ה-upsert של התיבה מדלג, וקליטת הקוויטל נמנעת מכפילות לפי message-id.
 export async function POST(request: NextRequest) {
+  const state = { kvitelRetry: false }
+  const res = await handleInbound(request, state)
+  if (state.kvitelRetry && res.status < 400) {
+    return NextResponse.json({ error: 'kvitel ingest failed, retry' }, { status: 500 })
+  }
+  return res
+}
+
+async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean }) {
   await ensureEmailTexts()
   // חובה לקרוא את הגוף כטקסט גולמי — אימות חתימת Svix מחושב עליו בדיוק
   // כפי שהתקבל. כל שינוי (אפילו רווח) ישבור את החתימה.
@@ -923,16 +934,21 @@ export async function POST(request: NextRequest) {
     const kvitelBy = detectKvitelEmail({ recipients: [resolvedToEmail, ...candidates], subject, fromEmail: from.email, isOrgAddr })
     if (kvitelBy) {
       const text = (plain && plain.trim()) ? plain : htmlToPlainText(html ?? '')
-      const { extractAttachmentTexts, audioAttachmentUrl } = await import('@/lib/kvitelAttachments')
+      const { extractAttachmentTexts, audioAttachmentUrl, unreadAttachments } = await import('@/lib/kvitelAttachments')
+      const readTexts = await extractAttachmentTexts(attachmentFiles)
       const r = await handleKvitelEmail(admin, {
         messageId, fromEmail: from.email, fromName: from.name, subject, text,
-        attachments: await extractAttachmentTexts(attachmentFiles),
+        attachments: readTexts,
         recordingUrl: audioAttachmentUrl(attachments),
+        mailbox: kvitelBy === 'mailbox',
+        unreadFiles: unreadAttachments(attachments, readTexts),
       })
       console.log('[resend-inbound] קוויטל:', r)
+      if (!r.ok) state.kvitelRetry = true
     }
   } catch (e) {
     console.error('[resend-inbound] kvitel ingest failed:', e)
+    state.kvitelRetry = true
   }
 
   // העברת עותק ל-Gmail רק עבור מייל חדש (לא בכפילות/ניסיון חוזר של ה-webhook)
