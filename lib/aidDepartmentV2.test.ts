@@ -106,3 +106,16 @@ describe('מייל למנהל', () => {
     expect(d.income.map(i => i.label)).toEqual(['הבעל', 'שכר דירה'])
   })
 })
+
+describe('לשונית כללי', () => {
+  it('היא ברירת המחדל ומכילה בקשה חדשה וכל סטטוס אחר', async () => {
+    const { DEFAULT_AID_TAB, inAidTab } = await import('./aidDepartmentV2')
+    expect(DEFAULT_AID_TAB).toBe('general')
+    const חדשה = { status: 'pending' }
+    for (const r of [חדשה, { status: 'approved' }, { status: 'awaiting_decision', decision_reply: 'מאושר' }, { status: 'deep_review' }]) {
+      expect(inAidTab(r, 'general')).toBe(true)
+    }
+    expect(inAidTab(חדשה, 'pending')).toBe(true)
+    expect(inAidTab(חדשה, 'approved')).toBe(false)
+  })
+})
