@@ -308,42 +308,43 @@
 .aidui .modal-b{padding:var(--s5)}
 }
 
-/* טופס הסיוע הציבורי (/medical, /aid/widows): טופס רגיל ומינימלי, בלי קישוטים, צללים ואנימציות */
-.aidui.plainform{background:#fff;color:#111;font-family:system-ui,Arial,sans-serif;font-size:16px}
+/* טופס הסיוע הציבורי (/medical, /aid/widows): שאלון נקי בסגנון טופס סטנדרטי, כרטיס לבן על רקע אפור, צבע דגש אחד, בלי אנימציות */
+.aidui.plainform{--pf-accent:#673ab7;--pf-err:#d93025;--pf-line:#dadce0;background:#f1f3f4;color:#202124;font-family:system-ui,Arial,sans-serif;font-size:16px}
 .aidui.plainform *{transition:none!important;animation:none!important}
-.aidui.plainform .pub{max-width:720px;padding:24px 16px 64px}
-.aidui.plainform .pf-org{margin:0 0 8px;font-size:14px;color:#555}
-.aidui.plainform .pub h1{font-family:inherit;font-size:24px;font-weight:700;letter-spacing:0;margin:0 0 16px}
-.aidui.plainform .pf-warn{border:2px solid #111;padding:16px;margin:0 0 16px}
-.aidui.plainform .pf-warn strong{display:block;font-size:28px;line-height:1.2;color:#a00000;margin-bottom:8px}
-.aidui.plainform .pf-warn p,.aidui.plainform .pf-warn ul{margin:0 0 8px;font-size:17px;line-height:1.6}
-.aidui.plainform .pf-warn ul{padding-inline-start:24px;font-weight:700;list-style:disc}
-.aidui.plainform .pf-warn p:last-child{margin:0;font-size:15px;color:#333}
-.aidui.plainform .pf-go{background:none;border:0;padding:4px 0;font-size:13px;color:#333;text-decoration:underline;cursor:pointer}
-.aidui.plainform .pf-step{margin:0 0 16px;font-size:14px;color:#333;border-bottom:1px solid #ccc;padding-bottom:8px}
-.aidui.plainform .pf-foot{margin:24px 0 0;font-size:13px;color:#555}
-.aidui.plainform .formcard{background:none;border:0;border-radius:0;padding:0}
-.aidui.plainform .formcard h2{font-size:20px}
-.aidui.plainform .formcard .sub{color:#444}
-.aidui.plainform .sect{color:#111;font-size:15px;letter-spacing:0;border-top-color:#ddd}
-.aidui.plainform .inp,.aidui.plainform .btn,.aidui.plainform .reason,.aidui.plainform .seg button,.aidui.plainform .doc,.aidui.plainform .doc .upbtn,.aidui.plainform .addrow,.aidui.plainform .signpad,.aidui.plainform .signclear{border:1px solid #888;border-radius:2px;box-shadow:none;background:#fff;color:#111}
-.aidui.plainform .inp:focus{border-color:#111;box-shadow:none;outline:2px solid #111;outline-offset:0}
-.aidui.plainform .reason{min-height:0}
-.aidui.plainform .reason span,.aidui.plainform .field small:not(.ferr){color:#555}
-.aidui.plainform .reason[aria-pressed=true],.aidui.plainform .seg button[aria-pressed=true]{border:2px solid #111;background:#eee;color:#111;box-shadow:none}
-.aidui.plainform .btn.pri{background:#111;border-color:#111;color:#fff}
+.aidui.plainform .pub{max-width:640px;margin:24px auto;padding:24px 28px 32px;background:#fff;border:1px solid var(--pf-line);border-top:10px solid var(--pf-accent);border-radius:8px;box-shadow:0 1px 2px rgba(60,64,67,.15)}
+.aidui.plainform .pf-org{margin:0 0 8px;font-size:13px;color:#5f6368}
+.aidui.plainform .pub h1{font-family:inherit;font-size:28px;font-weight:400;letter-spacing:0;margin:0 0 20px;color:#202124}
+.aidui.plainform .pf-warn{background:#fff;border:1px solid var(--pf-line);border-inline-start:6px solid var(--pf-err);border-radius:8px;padding:16px 20px;margin:0 0 20px}
+.aidui.plainform .pf-warn strong{display:block;font-size:24px;font-weight:500;line-height:1.3;color:var(--pf-err);margin-bottom:8px}
+.aidui.plainform .pf-warn p,.aidui.plainform .pf-warn ul{margin:0 0 8px;font-size:16px;line-height:1.6;color:#202124}
+.aidui.plainform .pf-warn ul{padding-inline-start:24px;font-weight:500;list-style:disc}
+.aidui.plainform .pf-warn p:last-child{margin:0;font-size:14px;color:#5f6368}
+.aidui.plainform .pf-go{background:none;border:0;padding:4px 0;font-size:12px;color:var(--pf-accent);text-decoration:underline;cursor:pointer}
+.aidui.plainform .pf-step{margin:0 0 16px;font-size:14px;color:#5f6368}
+.aidui.plainform .pf-foot{margin:24px 0 0;font-size:13px;color:#5f6368}
+.aidui.plainform .formcard{background:none;border:0;border-radius:0;padding:0;box-shadow:none}
+.aidui.plainform .formcard h2{font-size:20px;font-weight:500}
+.aidui.plainform .formcard .sub{color:#5f6368}
+.aidui.plainform .sect{color:#202124;font-size:15px;letter-spacing:0;border-top-color:var(--pf-line)}
+.aidui.plainform .inp{border:0;border-bottom:1px solid #9aa0a6;border-radius:0;box-shadow:none;background:transparent;color:#202124}
+.aidui.plainform .inp:focus{border-bottom:2px solid var(--pf-accent);box-shadow:none;outline:none}
+.aidui.plainform .btn,.aidui.plainform .reason,.aidui.plainform .seg button,.aidui.plainform .doc,.aidui.plainform .doc .upbtn,.aidui.plainform .addrow,.aidui.plainform .signpad,.aidui.plainform .signclear{border:1px solid var(--pf-line);border-radius:4px;box-shadow:none;background:#fff;color:var(--pf-accent)}
+.aidui.plainform .reason{min-height:0;color:#202124}
+.aidui.plainform .reason span,.aidui.plainform .field small:not(.ferr){color:#5f6368}
+.aidui.plainform .reason[aria-pressed=true],.aidui.plainform .seg button[aria-pressed=true]{border-color:var(--pf-accent);background:#f3effb;color:#202124;box-shadow:none}
+.aidui.plainform .btn.pri{background:var(--pf-accent);border-color:var(--pf-accent);color:#fff}
 .aidui.plainform .btn:active{transform:none}
-.aidui.plainform .doc.up{background:#fff;border-color:#888}
-.aidui.plainform .doc .fn{color:#1a5c2a}
-.aidui.plainform .locked .inp{background:#f3f3f3;color:#444}
-.aidui.plainform .notice{border:1px solid #888;border-radius:2px;background:#fff}
-.aidui.plainform .decl{background:#fff;border:1px solid #ccc;border-radius:2px}
-.aidui.plainform .decl input{accent-color:#111}
-.aidui.plainform .lockhint{color:#444}
-.aidui.plainform .thanks .big{font-family:inherit;color:#111;font-size:48px}
+.aidui.plainform .doc.up{background:#fff;border-color:var(--pf-line)}
+.aidui.plainform .doc .fn{color:#188038}
+.aidui.plainform .locked .inp{background:#f1f3f4;color:#5f6368}
+.aidui.plainform .notice{border:1px solid var(--pf-line);border-radius:8px;background:#fff}
+.aidui.plainform .decl{background:#fff;border:1px solid var(--pf-line);border-radius:8px}
+.aidui.plainform .decl input{accent-color:var(--pf-accent)}
+.aidui.plainform .lockhint{color:#5f6368}
+.aidui.plainform .thanks .big{font-family:inherit;color:#202124;font-size:48px}
 @media (max-width:600px){
-.aidui.plainform .pub{padding:16px 16px 48px}
-.aidui.plainform .pub h1{font-size:22px}
-.aidui.plainform .pf-warn strong{font-size:24px}
-.aidui.plainform .pf-warn p,.aidui.plainform .pf-warn ul{font-size:16px}
+.aidui.plainform .pub{margin:0;padding:20px 16px 40px;border-radius:0;border-inline:0}
+.aidui.plainform .pub h1{font-size:24px}
+.aidui.plainform .pf-warn{padding:14px 16px}
+.aidui.plainform .pf-warn strong{font-size:22px}
 }
