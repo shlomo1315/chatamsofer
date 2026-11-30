@@ -21,6 +21,7 @@ export interface AidPrefill {
   phone: string; phone2: string; email: string; marital: string
   address: string; city: string
   wife: { name: string; id: string; birth: string; phone: string }
+  kids: FamilyKid[]
 }
 
 type StepKey = 'personal' | 'request' | 'income' | 'send'
@@ -129,7 +130,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     marital: toMarital(p?.marital ?? '', widows), address: p?.address ?? '', city: p?.city ?? '', relation: '',
   })
   const [wife, setWife] = useState(p?.wife ?? { name: '', id: '', birth: '', phone: '' })
-  const [kids, setKids] = useState<FamilyKid[]>([{ ...EMPTY_KID }])
+  const [kids, setKids] = useState<FamilyKid[]>(p?.kids?.length ? p.kids : [{ ...EMPTY_KID }])
   const [inc, setInc] = useState({ husbandJob: '', husband: '', wifeJob: '', wife: '', benefits: '', other: '', rent: '', debts: '' })
   const [reason, setReason] = useState<AidReason>('medical')
   const [story, setStory] = useState('')
