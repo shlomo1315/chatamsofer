@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import ExcelJS from 'exceljs'
-import { aidsAsReceipts, chargeHomes, chargesFileName, chargesSheets, filterHomes, groupCharges, selectionDays, israelDateTime, parseDateSelection, selectionLabel, toCharges } from './donorCharges'
+import { aidsAsReceipts, chargeHomes, chargesFileName, chargesSheets, filterHomes, groupCharges, selectionDays, israelDateTime, parseDateSelection, selectionLabel, toCharges, loadCharges } from './donorCharges'
 import { allChargesRows } from './donorChargesList'
 import { buildXlsx } from './xlsx'
 
@@ -168,5 +168,28 @@ describe('aidsAsReceipts', () => {
     expect(rows.map(r => r.id)).toEqual(['aid-1'])
     const [c] = toCharges(rows, { from: '2026-08-16', to: '2026-09-18' }, null)
     expect(c).toMatchObject({ id: 'aid-1', date: '2026-08-20', home: 'בית א', amount: 220, initial: true })
+  })
+})
+
+describe('loadCharges', () => {
+  it('בדיקת הקבלות בקבוצות קטנות: רשימת מזהים ארוכה לא מפילה את הדוח', async () => {
+    const aids = Array.from({ length: 160 }, (_, i) => ({
+      id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, status: 'active', recovery_home: 'בית א',
+      recovery_amount: 100, recovery_nights: 1, recovery_amount_at: '2026-11-10T08:00:00Z', beneficiary: null,
+    }))
+    const sizes: number[] = []
+    const db = {
+      from: (t: string) => {
+        const q: Record<string, unknown> = {}
+        for (const m of ['select', 'eq', 'gte', 'lt', 'order']) q[m] = () => q
+        q.range = (from: number, to: number) => Promise.resolve({ data: t === 'maternity_aids' ? aids.slice(from, to + 1) : [], error: null })
+        // כמו ה-nginx מול המסד: רשימה ארוכה מדי נכשלת
+        q.in = (_c: string, ids: string[]) => { sizes.push(ids.length); return Promise.resolve(ids.length > 50 ? { data: null, error: { message: 'too big header' } } : { data: [], error: null }) }
+        return q
+      },
+    }
+    const charges = await loadCharges(db as never, { dates: ['2026-11-10'] }, null)
+    expect(charges).toHaveLength(160)
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(50)
   })
 })
