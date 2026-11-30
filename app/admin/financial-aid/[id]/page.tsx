@@ -122,6 +122,18 @@ export default async function FinancialAidDetailPage({ params }: { params: Promi
             else if (a?.hechal === 'no') rows.push(['נעזר בעבר בהיכל החתם סופר', 'לא'])
             if (a?.extra === 'yes') rows.push(['קיבל סיוע נוסף דרכינו', `כן · ${a.extraDetails}`])
             else if (a?.extra === 'no') rows.push(['קיבל סיוע נוסף דרכינו', 'לא'])
+            if (a?.medKind === 'ongoing') rows.push(['בקשה רפואית עבור', `צריכה שוטפת בתקופת המחלה · ${a.medDetails}`])
+            else if (a?.medKind === 'treatment') rows.push(['בקשה רפואית עבור', `תשלום טיפול רפואי · עלות ${a.treatCost} · משולם ע"י קופ"ח/ביטוח/קרנות/אחר: ${a.treatCovered}`])
+            if (a?.widKind === 'ongoing') rows.push(['אלמנות ויתומים עבור', 'צריכה שוטפת'])
+            else if (a?.widKind === 'special') {
+              const sp = a.widSpecial === 'wedding'
+                ? `חתונת יתומים · קרן/תוכנית ערבים: ${a.wedFund === 'yes' ? `כן · ${a.wedFundDetails}` : 'לא'} (ההזמנה בין המסמכים)`
+                : `אחר: ${a.widSpecialText}`
+              rows.push(['אלמנות ויתומים עבור', `עזרה במקרה מיוחד · ${sp}`])
+            }
+            if (a?.fund) rows.push(['הוקמה קרן למשפחה', a.fund === 'yes' ? 'כן' : 'לא'])
+            if (a?.support === 'yes') rows.push(['נתמכת בקביעות (למחייתם/צדקה)', `כן · ${a.supportDetails}`])
+            else if (a?.support === 'no') rows.push(['נתמכת בקביעות (למחייתם/צדקה)', 'לא'])
             return rows.filter(([, v]) => v).map(([l, v]) => <p key={l} className="col-span-2"><span className="text-slate-500">{l}: </span>{v}</p>)
           })()}
           {req.referrer && !(req as { applicant_details?: { contacts?: unknown } | null }).applicant_details?.contacts &&<p className="col-span-2"><span className="text-slate-500">רב / ממליץ: </span>{req.referrer}</p>}
