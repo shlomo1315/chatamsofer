@@ -15,6 +15,16 @@ describe('אימות שדות בטופס בקשת סיוע', () => {
     expect(fieldError('id', { ...ok, id: '000000000' })).toMatch(/אינו תקין/)
   })
 
+  it('דרכון: 5 עד 20 אותיות באנגלית או ספרות, בלי ספרת ביקורת', () => {
+    const pp = { ...ok, idType: 'passport' as const }
+    expect(fieldError('id', { ...pp, id: 'AB123456' })).toBe('')
+    expect(fieldError('id', { ...pp, id: '123' })).toMatch(/הדרכון/)
+    expect(fieldError('id', { ...pp, id: 'AB 12#' })).toMatch(/הדרכון/)
+    expect(fieldError('id', { ...pp, id: '' })).toMatch(/הדרכון/)
+    // אותו מספר כת"ז נדחה בגלל ספרת הביקורת
+    expect(fieldError('id', { ...ok, id: 'AB123456' })).toMatch(/תעודת הזהות/)
+  })
+
   it('טלפון נייד: 10 ספרות שמתחילות ב-05', () => {
     expect(fieldError('phone', ok)).toBe('')
     expect(fieldError('phone', { ...ok, phone: '03-6123456' })).toMatch(/05/)

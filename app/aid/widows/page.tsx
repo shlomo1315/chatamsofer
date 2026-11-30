@@ -5,8 +5,8 @@ import { isDepartmentAccessible, closedMessageFor } from '@/lib/departmentGates'
 import { isSkipLogin } from '@/lib/portalNext'
 
 export const metadata: Metadata = {
-  title: 'הגשת בקשה לסיוע לאלמנים ואלמנות | איגוד צאצאי החתם סופר',
-  description: 'הגשת בקשה לסיוע לאלמנים ואלמנות. אין התחייבות למענק, וכל בקשה עוברת בדיקה מעמיקה.',
+  title: 'הגשת בקשה לסיוע לאלמנות ויתומים | איגוד צאצאי החתם סופר',
+  description: 'הגשת בקשה לסיוע לאלמנות ויתומים. אין התחייבות למענק, וכל בקשה עוברת בדיקה מעמיקה.',
 }
 
 export const dynamic = 'force-dynamic'
