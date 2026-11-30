@@ -289,6 +289,7 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
   const fam = asFamily(r.family)
   const inc = asIncome(r.income)
   const det = (r.applicant_details ?? {}) as Record<string, unknown>
+  const con = ((det.contacts ?? {}) as Record<string, string | undefined>)
   const kids = fam?.kids ?? []
   const docs = r.documents ?? []
   const have = new Set(docs.map(d => d.label).filter(Boolean))
@@ -312,6 +313,10 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
     ...(r.deceased_date ? [['תאריך פטירה', fmtDate(r.deceased_date), 'num'] as [string, string, string]] : []),
     ['מצב משפחתי', b?.marital_status || String(det.marital_status ?? '')],
     ['כתובת', [b?.address ?? r.applicant_address, b?.city ?? r.applicant_city].filter(Boolean).join(', ')],
+    ['הרב שהמליץ', [con.rabbiName, con.rabbiRole].filter(Boolean).join(', ')],
+    ['טלפון הרב', con.rabbiPhone, 'ltr'],
+    ['עסקן מלווה', con.askanName],
+    ['טלפון העסקן', con.askanPhone, 'ltr'],
   ]
   const incRows: [string, number][] = inc ? ([
     [['הבעל', inc.husbandJob].filter(Boolean).join(' · '), inc.husband],

@@ -107,7 +107,13 @@ export default async function FinancialAidDetailPage({ params }: { params: Promi
             return rows.filter(([, v]) => v !== null && v !== undefined && v !== '').map(([l, v]) => <p key={l}><span className="text-slate-500">{l}: </span>{v}</p>)
           })()}
           {req.relation && <p><span className="text-slate-500">קשר למשפחה: </span>{req.relation}</p>}
-          {req.referrer && <p className="col-span-2"><span className="text-slate-500">רב / ממליץ: </span>{req.referrer}</p>}
+          {(() => {
+            const c = (req as { applicant_details?: { contacts?: Record<string, string> } | null }).applicant_details?.contacts
+            if (!c) return null
+            const rows: [string, string | undefined][] = [['הרב המליץ', [c.rabbiName, c.rabbiRole].filter(Boolean).join(', ')], ['טלפון הרב', c.rabbiPhone], ['עסקן מלווה', c.askanName], ['טלפון העסקן', c.askanPhone]]
+            return rows.filter(([, v]) => v).map(([l, v]) => <p key={l}><span className="text-slate-500">{l}: </span><span className={l.startsWith('טלפון') ? 'ltr-num' : undefined}>{v}</span></p>)
+          })()}
+          {req.referrer && !(req as { applicant_details?: { contacts?: unknown } | null }).applicant_details?.contacts && <p className="col-span-2"><span className="text-slate-500">רב / ממליץ: </span>{req.referrer}</p>}
           {req.requested_amount != null &&<p><span className="text-slate-500">סכום מבוקש: </span><span className="ltr-num font-semibold">{money(req.requested_amount)}</span></p>}
           {b?.phone && <p><span className="text-slate-500">טלפון: </span><span className="ltr-num">{b.phone}</span></p>}
           {(b?.address || b?.city) && <p className="col-span-2"><span className="text-slate-500">כתובת: </span>{[b.address, b.city].filter(Boolean).join(', ')}</p>}

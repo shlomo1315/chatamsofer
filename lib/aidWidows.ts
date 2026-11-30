@@ -14,6 +14,8 @@ export const OTHER_RELATION = 'אחר'
 export const SUBMITTER_RELATIONS = ['בן/בת', 'אח/אחות', 'הורה', 'חתן/כלה', 'קרוב אחר', 'רב/ממליץ', 'שכן/מכר', 'גורם ציבורי', OTHER_RELATION]
 
 export const NO_COMMITMENT = 'אין התחייבות למענק. כל בקשה עוברת בדיקה מעמיקה, ונחזור אליכם עם תשובה.'
+export const FOR_OTHER_REJECTED = 'את הבקשה יכול להגיש רק מבקש הסיוע עצמו. בקשות עבור אדם אחר לא יתקבלו.'
+export const SELF_ONLY_NOTICE = 'את הבקשה יכול להגיש רק מבקש הסיוע עצמו. בקשות עבור אדם אחר לא יתקבלו כלל! על כל הפרטים להיות של מקבל הסיוע בעצמו!'
 export const NO_COMMITMENT_CONSENT = 'קראתי והבנתי שאין התחייבות'
 
 export const widowAidType = (marital: string): 'widow' | 'orphans' => (marital === ORPHAN ? 'orphans' : 'widow')
@@ -62,6 +64,7 @@ export interface WidowExtras {
 
 // בדיקות שמיוחדות לקישור (מעבר ל-validateMedical). null = תקין.
 export function validateWidowExtras(x: WidowExtras): string | null {
+  if (x.forOther) return FOR_OTHER_REJECTED
   if (!x.consent) return 'יש לסמן שקראתם והבנתם שאין התחייבות.'
   if (!WIDOW_MARITAL.includes(x.maritalStatus)) return 'יש לבחור מצב משפחתי.'
   if (DECEASED_MARITAL.includes(x.maritalStatus) && !validDate(x.deceasedDate)) return 'יש להזין תאריך פטירה תקין.'

@@ -9,6 +9,7 @@ import {
   WIDOWS_VARIANT, WIDOW_MARITAL, DECEASED_MARITAL, widowAidType, validateWidowExtras, identityRecord, duplicateKeys,
   type SubmitterInput,
 } from '@/lib/aidWidows'
+import { contactErrors, parseContacts } from '@/lib/aidContacts'
 import {
   MEDICAL_FILE_TYPES, MEDICAL_MAX_DOCS, MEDICAL_MAX_FILE,
   fileSignatureMatches, idDigits, parseAidType, validateMedical,
@@ -71,6 +72,11 @@ export async function POST(request: NextRequest) {
   if (str(form, 'website')) return NextResponse.json({ ok: true })
 
   const family = sanitizeFamily(json(form, 'family'))
+  // אנשי קשר (רב ועסקן): נבדקים רק כשהטופס שלח אותם, כדי לא לשבור לקוחות ישנים
+  const hasContacts = form.has('contacts')
+  const contacts = parseContacts(str(form, 'contacts', 1500))
+  const contactBad = hasContacts ? Object.values(contactErrors(contacts))[0] : ''
+  if (contactBad) return NextResponse.json({ error: contactBad }, { status: 400 })
   const input = {
     idNumber: idDigits(form.get('id_number')),
     fullName: str(form, 'full_name', 120),
@@ -220,7 +226,8 @@ export async function POST(request: NextRequest) {
     applicant_email: input.email || null,
     applicant_address: input.address || null,
     applicant_city: input.city || null,
-    applicant_details: descendant && !widows ? null : {
+    applicant_details: descendant && !widows ? (hasContacts ? { contacts } : null) : {
+      ...(hasContacts ? { contacts } : {}),
       phone2: input.phone2 || null,
       birth_date: input.birthDate,
       gender: input.gender,

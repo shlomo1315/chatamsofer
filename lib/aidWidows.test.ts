@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   validateWidowExtras, validateSubmitter, identityRecord, identityFlag, duplicateKeys, widowAidType, toWidowMarital,
-  type WidowExtras,
+  FOR_OTHER_REJECTED, SELF_ONLY_NOTICE, type WidowExtras,
 } from './aidWidows'
 
 const sub = { name: 'דוד כהן', idNumber: '000000018', phone: '0501234567', email: 'a@b.co', relation: 'בן/בת', relationText: '' }
@@ -20,13 +20,14 @@ describe('validateWidowExtras', () => {
   it('מצב משפחתי לא מוכר נחסם', () => expect(validateWidowExtras({ ...base, maritalStatus: 'רווק' })).toMatch(/מצב משפחתי/))
 })
 
-describe('הגשה עבור אחר', () => {
+describe('הגשה עבור אחר נחסמת', () => {
   const other: WidowExtras = { ...base, forOther: true, submitter: sub, declaration: true }
-  it('תקינה', () => expect(validateWidowExtras(other)).toBeNull())
-  it('בלי פרטי מגיש נחסמת', () => expect(validateWidowExtras({ ...other, submitter: undefined })).toMatch(/מגיש/))
+  it('נדחית גם עם כל הפרטים תקינים', () => expect(validateWidowExtras(other)).toBe(FOR_OTHER_REJECTED))
+  it('נדחית גם בלי פרטי מגיש', () => expect(validateWidowExtras({ ...other, submitter: undefined })).toBe(FOR_OTHER_REJECTED))
+  it('הגשה עצמית תקינה', () => expect(validateWidowExtras(base)).toBeNull())
+  it('נוסח ההודעה המודגשת מדגיש שרק המבקש עצמו מגיש', () => expect(SELF_ONLY_NOTICE).toMatch(/רק מבקש הסיוע עצמו.*עבור אדם אחר לא יתקבלו כלל/))
   it('ת.ז. מגיש זהה למקבל נחסמת', () => expect(validateSubmitter(sub, '000000018')).toMatch(/שונה/))
   it('קרבה אחר בלי טקסט נחסמת', () => expect(validateSubmitter({ ...sub, relation: 'אחר' }, base.recipientId)).toMatch(/קרבה/))
-  it('בלי הצהרה נחסמת', () => expect(validateWidowExtras({ ...other, declaration: false })).toMatch(/הצהרת/))
 })
 
 describe('זיהוי: שלושה נתונים נפרדים', () => {
