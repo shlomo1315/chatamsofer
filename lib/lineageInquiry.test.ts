@@ -36,13 +36,14 @@ describe('sendLineageFixLink בלי שיוך לעץ', () => {
     expect(res.ok).toBe(true)
     expect(inserted[0].root_node_id).toBe('b')
   })
-  it('דו-משמעי או בלי שרשרת — נכשל עם הודעה ברורה', async () => {
+  it('דו-משמעי, שרשרת שלא נמצאה או בלי שרשרת — נשלח עם שורש העץ ולא נכשל', async () => {
     const { db, inserted } = fakeDb(nodes)
     const amb = await sendLineageFixLink(db, { ...ben, lineage_chain: [{ generation: 4, name: 'רבי דוד פרידמן' }] })
+    const missing = await sendLineageFixLink(db, { ...ben, lineage_chain: [{ generation: 4, name: 'רבי לא קיים' }] })
     const none = await sendLineageFixLink(db, { ...ben, lineage_chain: null })
-    expect(amb.ok).toBe(false)
-    expect(none.ok).toBe(false)
-    expect(inserted).toHaveLength(0)
+    expect([amb.ok, missing.ok, none.ok]).toEqual([true, true, true])
+    expect(inserted.map(i => i.root_node_id)).toEqual(['a', 'a', 'a'])
+    expect(inserted.every(i => i.mode === 'order' && i.beneficiary_id === 'x')).toBe(true)
   })
 })
 import { GAP_KIND_LABEL } from './deepReviewGaps'

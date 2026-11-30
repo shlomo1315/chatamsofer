@@ -45,15 +45,20 @@ export function autoSendSkipReason(ben: AutoSendBen, now = Date.now()): string |
 
 const BEN_COLUMNS = 'id, full_name, family_name, spouse_name, marital_status, email, lineage_node_id, lineage_chain, eligibility_status, deep_review_reason, lineage_link_sent_at, lineage_inquiry_returned_at'
 
-/** צומת השורש לפי שרשרת שהוזנה: ההתאמה העמוקה ביותר, רק אם אינה דו-משמעית. */
-async function rootFromChain(db: SupabaseClient, rawChain: unknown): Promise<string | null> {
-  const chain = readChain(rawChain)
-  if (!chain.length) return null
+/**
+ * שורש ההזמנה לצאצא שאין לו שיוך: ההתאמה העמוקה ביותר של השרשרת שהזין (רק אם
+ * אינה דו-משמעית), ואחרת שורש העץ. בקישור 'order' הדף עורך את השרשרת בלבד
+ * וממילא לא חושף תת-עץ, והשמירה (applyChain) משייכת משפחה שלא הייתה משויכת.
+ */
+async function rootForUnassigned(db: SupabaseClient, rawChain: unknown): Promise<string | null> {
   const nodes = await fetchAllRows<TreeNode>((from, to) =>
     db.from('lineage_nodes').select('id, name, generation, parent_id').range(from, to))
-  if (nodes.error) return null
-  const s = suggestNode(chain, indexNodesByName(nodes.rows))
-  return s && !s.ambiguous ? s.nodeId : null
+  if (nodes.error || !nodes.rows.length) return null
+  const chain = readChain(rawChain)
+  const s = chain.length ? suggestNode(chain, indexNodesByName(nodes.rows)) : null
+  if (s && !s.ambiguous) return s.nodeId
+  const top = nodes.rows.filter(n => !n.parent_id).sort((a, b) => a.generation - b.generation)[0]
+  return top?.id ?? null
 }
 
 type BenRow = AutoSendBen & {
@@ -81,10 +86,8 @@ export async function sendLineageFixLink(
   // 🔴 צאצא בלי lineage_node_id עדיין יכול לקבל קישור: שורש הענף נלקח מהשרשרת
   // שהוא עצמו הזין, אם הדור העמוק ביותר שנמצא בעץ חד-משמעי. הכרטסת לא משויכת
   // מחדש כאן — זה נשאר החלטה של המנהל.
-  const rootNodeId = ben.lineage_node_id || await rootFromChain(db, ben.lineage_chain)
-  if (!rootNodeId) {
-    return { ok: false, error: 'לצאצא אין שיוך לעץ הדורות, ולא נמצא בעץ ענף מתאים לפי השרשרת שהזין — יש לשייך אותו לצומת לפני שליחת הקישור', status: 400 }
-  }
+  const rootNodeId = ben.lineage_node_id || await rootForUnassigned(db, ben.lineage_chain)
+  if (!rootNodeId) return { ok: false, error: 'עץ הדורות ריק — לא ניתן ליצור קישור', status: 500 }
 
   await ensureEmailTexts()
   const token = randomBytes(16).toString('base64url')
