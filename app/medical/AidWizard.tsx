@@ -31,7 +31,7 @@ const ACCEPT = Object.keys(MEDICAL_FILE_TYPES).map(e => `.${e}`).join(',')
 const digits = (v: string) => v.replace(/\D/g, '')
 const num = (v: string) => Math.max(0, Number(v.replace(/[^\d.]/g, '')) || 0)
 // בכרטיס כתוב לפעמים "נשוי" או "רווק". השרת מקבל רק את הסטטוסים של הטופס.
-const toMarital = (m: string, widows: boolean) => (widows ? toWidowMarital(m) : isMarried(m) ? 'נשואים' : MARITAL_STATUSES.includes(m.trim()) ? m.trim() : '')
+const toMarital = (m: string, widows: boolean) => (widows ? (toWidowMarital(m) === ORPHAN ? '' : toWidowMarital(m)) : isMarried(m) ? 'נשואים' : MARITAL_STATUSES.includes(m.trim()) ? m.trim() : '')
 const EMPTY_SUBMITTER = { name: '', id: '', phone: '', email: '', relation: '', relationText: '' }
 
 function F({ label, req, hint, err, children, wide }: { label: string; req?: boolean; hint?: string; err?: string; children: React.ReactNode; wide?: boolean }) {
@@ -102,7 +102,7 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
 const AID_OFFICE_EMAIL = 'office@chasamsofer.info'
 
 export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: string; prefill?: AidPrefill; variant?: 'widows'; skipLogin?: boolean }) {
-  // סוג הבקשה נבחר בטופס עצמו. הקישור /aid/widows רק בוחר מראש "אלמנות ויתומים"
+  // סוג הבקשה נבחר בטופס עצמו. הקישור /aid/widows רק בוחר מראש "אלמנות"
   const [kind, setKind] = useState<'medical' | 'widows'>(variant === 'widows' ? 'widows' : 'medical')
   const widows = kind === 'widows'
   const registered = !!prefill
@@ -315,7 +315,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   }
 
   const lock = own ? { readOnly: true } : {}
-  const reasonLabel = widows ? (reasonKey === 'orphans' ? 'יתומים' : 'אלמנה') : (REASONS.find(r => r[0] === reason)?.[1] ?? '')
+  const reasonLabel = widows ? 'אלמנות' : (REASONS.find(r => r[0] === reason)?.[1] ?? '')
   const RECEIVED = 'הבקשה שלך התקבלה בהצלחה ועברה למזכירות לטיפול. עדכון יישלח אליך במייל כשהבקשה תטופל.'
 
   return (
@@ -333,10 +333,10 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
           </div>
         ) : (
           <>
-            <h1>{widows ? 'בקשת סיוע לאלמנות ויתומים' : 'בקשת סיוע'}</h1>
+            <h1>{widows ? 'בקשת סיוע לאלמנות' : 'בקשת סיוע'}</h1>
             <section className="pf-warn" role="note" aria-labelledby="pf-warn-t">
               <strong id="pf-warn-t">שימו לב</strong>
-              <p>טופס זה מיועד <b>לנכדי החתם סופר בלבד</b>, ונועד לעת עתה אך ורק לבקשות עבור אלמנות ויתומים או עבור הוצאות רפואה חריגות. נא לא להגיש בקשות בנושאים אחרים.</p>
+              <p>טופס זה מיועד <b>לנכדי החתם סופר בלבד</b>, ונועד לעת עתה אך ורק לבקשות עבור אלמנות או עבור הוצאות רפואה חריגות. נא לא להגיש בקשות בנושאים אחרים.</p>
               <p>מחלקת הסיוע מטפלת במקרים קשים וחריגים בלבד.</p>
               <p>{NO_COMMITMENT}</p>
             </section>
@@ -378,7 +378,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                         <>
                           <div className="sect">סוג הבקשה</div>
                           <div className="reasons" role="group" aria-label="סוג הבקשה" style={{ marginBottom: 'var(--s5)' }}>
-                            {([['medical', 'סיוע רפואי', 'מקרה רפואי מורכב: מחלה קשה, טיפול או הוצאה רפואית חריגה'], ['widows', 'אלמנות ויתומים', 'בקשה של אלמנה, אלמן או יתומים']] as const).map(([k, l, d]) => (
+                            {([['medical', 'סיוע רפואי', 'מקרה רפואי מורכב: מחלה קשה, טיפול או הוצאה רפואית חריגה'], ['widows', 'אלמנות', 'בקשה של אלמנה או אלמן']] as const).map(([k, l, d]) => (
                               <button key={k} type="button" className="reason" aria-pressed={kind === k}
                                 onClick={() => { setKind(k); setMe(s => ({ ...s, marital: toMarital(s.marital, k === 'widows') })) }}>
                                 <b>{l}</b><span>{d}</span>
@@ -431,7 +431,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           <div className="field" style={{ marginBottom: 'var(--s4)' }}>
                             <label className="req">מצב משפחתי</label>
                             <div className="seg" role="group" aria-label="מצב משפחתי">
-                              {(widows ? WIDOW_MARITAL : MARITAL_STATUSES).map(m => (
+                              {(widows ? WIDOW_MARITAL.filter(m => m !== ORPHAN) : MARITAL_STATUSES).map(m => (
                                 <button key={m} type="button" aria-pressed={me.marital === m}
                                   onClick={() => { setMe(s => ({ ...s, marital: m })); setTouched(t => ({ ...t, marital: true })) }}>{m}</button>
                               ))}
@@ -444,7 +444,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           </div>
                           {widows && isDeceased && (
                             <div className="g2" style={{ marginBottom: 'var(--s4)' }}>
-                              <F label="תאריך הפטירה" req><input className="inp" type="date" value={deceased} onChange={e => setDeceased(e.target.value)} /></F>
+                              <F label="תאריך פטירת בן/בת הזוג" req><input className="inp" type="date" value={deceased} onChange={e => setDeceased(e.target.value)} /></F>
                             </div>
                           )}
 
@@ -486,7 +486,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                             )}
                           </div>
 
-                          <div className="sect req">{widows && me.marital === ORPHAN ? 'האחים והאחיות (לפחות אחד)' : 'הילדים'}</div>
+                          <div className="sect req">הילדים</div>
                           <table className="kids">
                             <thead><tr><th>שם</th><th>תעודת זהות</th><th>תאריך לידה</th><th>מצב</th></tr></thead>
                             <tbody>
