@@ -298,10 +298,10 @@ function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onCl
   return (
     <div className="blk" style={{ marginBottom: 12 }}>
       <h5>ניהול הבקשה</h5>
-      <div className="row">
+      <div className="mgbtns">
         {r.status !== 'rejected' && <button className="btn" onClick={() => setPanel(panel === 'reject' ? null : 'reject')}><AidIcon name="x" />דחיית הבקשה</button>}
         <button className="btn" onClick={() => setPanel(panel === 'edit' ? null : 'edit')}>עריכת פרטי המבקש</button>
-        <button className="btn" style={{ color: 'var(--no)' }} onClick={() => setPanel(panel === 'delete' ? null : 'delete')}>מחיקת הבקשה</button>
+        <button className="btn no" onClick={() => setPanel(panel === 'delete' ? null : 'delete')}>מחיקת הבקשה</button>
       </div>
 
       {panel === 'reject' && (

@@ -173,6 +173,8 @@
 .aidui .act{background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:var(--s4)}
 .aidui .act h4{margin:0 0 var(--s3);font-size:var(--t-sm);display:flex;align-items:center;gap:var(--s2)}
 .aidui .act .row{display:flex;gap:var(--s2);flex-wrap:wrap;align-items:center}
+.aidui .mgbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:var(--s2);align-items:stretch}
+.aidui .mgbtns .btn{width:100%;white-space:nowrap}
 .aidui .letter{border-inline-start:3px solid var(--mgr);background:#fff;border-radius:var(--r1);padding:var(--s3) var(--s4);margin-bottom:var(--s4);font-size:var(--t-md)}
 .aidui .letter .from{font-size:var(--t-xs);color:var(--muted);margin-bottom:var(--s1);display:flex;gap:var(--s2);flex-wrap:wrap}
 .aidui .letter q{quotes:none;font-weight:500}
