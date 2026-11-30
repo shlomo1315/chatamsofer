@@ -13,6 +13,13 @@ describe('validateMedical', () => {
     expect(validateMedical(full, false, false, 1)).toMatch(/צילום תעודת זהות/)
     expect(validateMedical(full, false, true, 1)).toBeNull()
   })
+  it('לא רשום עם דרכון: פורמט דרכון במקום ספרת ביקורת', () => {
+    const full = { ...base, idNumber: 'AB123456', idDocType: 'passport' as const, email: 'a@b.co', birthDate: '1980-05-01', gender: 'male', maritalStatus: 'נשואים', fullName: 'משה כהן', address: 'הרצל 1', city: 'בני ברק', referrer: 'הרב לוי' }
+    expect(validateMedical(full, false, true, 1)).toBeNull()
+    expect(validateMedical({ ...full, idNumber: 'A1' }, false, true, 1)).toMatch(/דרכון/)
+    // אותו מספר כת"ז נדחה
+    expect(validateMedical({ ...full, idDocType: 'id' }, false, true, 1)).toMatch(/זהות/)
+  })
   it('דורש מסמך רפואי וסכום חיובי', () => {
     expect(validateMedical(base, true, false, 0)).toMatch(/מסמך רפואי/)
     expect(validateMedical({ ...base, amount: 0 }, true, false, 1)).toMatch(/סכום/)

@@ -4,13 +4,14 @@ import { rateLimit, clientIp } from '@/lib/rateLimit'
 import { isDepartmentAccessible, departmentClosedMessage } from '@/lib/departmentGates'
 import { resolveBeneficiaryByEnteredId } from '@/lib/portalBeneficiary'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
+import { verifyVerifyToken } from '@/lib/verifyToken'
 import { NEED, ID_CARD_DOC, isOptionalDoc, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
 import {
   WIDOWS_VARIANT, WIDOW_MARITAL, DECEASED_MARITAL, widowAidType, validateWidowExtras, identityRecord, duplicateKeys,
   type SubmitterInput,
 } from '@/lib/aidWidows'
-import { contactErrors, parseContacts } from '@/lib/aidContacts'
-import { answerErrors, cleanOtherText, parseAnswers } from '@/lib/aidAnswers'
+import { CONTACT_REQUIRED_MSG, contactErrors, parseContacts } from '@/lib/aidContacts'
+import { WEDDING_DOC, answerErrors, cleanOtherText, isWeddingRequest, parseAnswers, questionnaireKind } from '@/lib/aidAnswers'
 import {
   MEDICAL_FILE_TYPES, MEDICAL_MAX_DOCS, MEDICAL_MAX_FILE,
   fileSignatureMatches, idDigits, parseAidType, validateMedical,
@@ -39,7 +40,7 @@ const MEDICAL_DOCS = ['סיכום רפואי או מכתב רופא', 'הצעת 
 
 // מסמכים מהאשף: doc_<i> עם doc_label_<i> מתוך רשימת המסמכים של הסיבה. התווית נבדקת בשרת.
 function labeledDocs(f: FormData, aidType: keyof typeof NEED) {
-  const allowed = [...NEED[aidType], EXTRA_DOC]
+  const allowed = [...NEED[aidType], EXTRA_DOC, WEDDING_DOC]
   const out: { f: File; kind: 'id_card' | 'medical' | 'other'; label: string }[] = []
   for (let i = 0; i < 12; i++) {
     const file = files(f, `doc_${i}`)[0]
@@ -73,19 +74,20 @@ export async function POST(request: NextRequest) {
   if (str(form, 'website')) return NextResponse.json({ ok: true })
 
   const family = sanitizeFamily(json(form, 'family'))
-  // אנשי קשר (רב ועסקן): נבדקים רק כשהטופס שלח אותם, כדי לא לשבור לקוחות ישנים
-  const hasContacts = form.has('contacts')
+  // רב או עסקן שמכיר ומלווה את המקרה: חובה לפחות אחד שלם, בכל סוגי הבקשה
   const contacts = parseContacts(str(form, 'contacts', 1500))
-  const contactBad = hasContacts ? Object.values(contactErrors(contacts))[0] : ''
-  if (contactBad) return NextResponse.json({ error: contactBad }, { status: 400 })
+  if (Object.keys(contactErrors(contacts)).length) return NextResponse.json({ error: CONTACT_REQUIRED_MSG }, { status: 400 })
   // שתי שאלות החובה ופירוט "אחר": נבדקים תמיד בשרת, גם אם הדפדפן דילג
   const answers = parseAnswers(str(form, 'answers', 3000))
   const otherText = cleanOtherText(str(form, 'other_text', 400))
   const isOther = !widows && parseAidType(form.get('aid_type')) === 'other'
-  const answerBad = Object.values(answerErrors(answers, { isOther, text: otherText }))[0]
+  const qKind = widows ? 'widows' : questionnaireKind(parseAidType(form.get('aid_type')))
+  const answerBad = Object.values(answerErrors(answers, { isOther, text: otherText }, qKind))[0]
   if (answerBad) return NextResponse.json({ error: answerBad }, { status: 400 })
+  const idDocType = str(form, 'id_doc_type', 10) === 'passport' ? 'passport' as const : 'id' as const
   const input = {
-    idNumber: idDigits(form.get('id_number')),
+    idDocType,
+    idNumber: idDocType === 'passport' ? str(form, 'id_number', 20) : idDigits(form.get('id_number')),
     fullName: str(form, 'full_name', 120),
     phone: str(form, 'phone', 20),
     email: str(form, 'email', 120),
@@ -117,6 +119,10 @@ export async function POST(request: NextRequest) {
   const wizard = labeledDocs(form, input.aidType)
   if (!wizard) return NextResponse.json({ error: 'סוג מסמך לא מוכר' }, { status: 400 })
   const presentLabels = new Set(wizard.map(d => d.label))
+  // חתונת יתומים: ההזמנה לחתונה חובה. המלצה מרב בסיוע רפואי אופציונלית.
+  if (qKind === 'widows' && isWeddingRequest(answers) && !presentLabels.has(WEDDING_DOC)) {
+    return NextResponse.json({ error: 'בבקשה לחתונת יתומים חובה לצרף הזמנה לחתונה.' }, { status: 400 })
+  }
   // הצהרת פרטיות וחתימה על המסך: חובה בכל הגשה מהאשף
   if (str(form, 'privacy_consent') !== '1') {
     return NextResponse.json({ error: 'יש לאשר את ההצהרה ואת מדיניות הפרטיות.' }, { status: 400 })
@@ -143,9 +149,20 @@ export async function POST(request: NextRequest) {
 
   // זיהוי בשרת בלבד — הלקוח לא קובע אם הוא צאצא
   const ben = portalBen ?? (input.idNumber.length >= 5
-    ? await resolveBeneficiaryByEnteredId<{ id: string }>(admin, input.idNumber, 'id')
+    ? (idDocType === 'passport'
+      ? (await admin.from('beneficiaries').select('id').eq('id_number', input.idNumber).maybeSingle()).data as { id: string } | null
+      : await resolveBeneficiaryByEnteredId<{ id: string }>(admin, input.idNumber, 'id'))
     : null)
   const descendant = !!ben
+  // לא רשום באיגוד: הטלפון והמייל חייבים להיות מאומתים בקוד, כמו ברישום הרגיל
+  if (!descendant && !forOther) {
+    if (!verifyVerifyToken(str(form, 'phone_verify_token', 400), 'phone', input.phone)) {
+      return NextResponse.json({ error: 'יש לאמת את מספר הטלפון בקוד שנשלח אליו.' }, { status: 400 })
+    }
+    if (!verifyVerifyToken(str(form, 'email_verify_token', 400), 'email', input.email)) {
+      return NextResponse.json({ error: 'יש לאמת את כתובת המייל בקוד שנשלח אליו.' }, { status: 400 })
+    }
+  }
 
   const claimed = str(form, 'claimed', 5) === '1'
   const submitter: SubmitterInput | undefined = forOther ? {
@@ -235,7 +252,7 @@ export async function POST(request: NextRequest) {
     applicant_address: input.address || null,
     applicant_city: input.city || null,
     applicant_details: {
-      ...(hasContacts ? { contacts } : {}),
+      contacts,
       answers,
       ...(isOther ? { other_text: otherText } : {}),
       ...(descendant && !widows ? {} : {

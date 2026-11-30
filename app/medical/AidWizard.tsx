@@ -11,8 +11,11 @@ import {
   widowAidType, toWidowMarital, validateWidowExtras,
 } from '@/lib/aidWidows'
 import { portalLoginHref } from '@/lib/portalNext'
-import { contactErrors, EMPTY_CONTACTS, type AidContacts, type ContactField } from '@/lib/aidContacts'
-import { answerErrors, EMPTY_ANSWERS, type AidAnswers, type AnswerField } from '@/lib/aidAnswers'
+import VerifyControl from '@/components/VerifyControl'
+import LineageStairs, { type StairGen } from '@/components/lineage/LineageStairs'
+import { docNumberError, type DocType } from '@/lib/idDocValidation'
+import { CONTACT_REQUIRED_MSG, contactErrors, EMPTY_CONTACTS, referrerName, type AidContacts, type ContactField } from '@/lib/aidContacts'
+import { answerErrors, EMPTY_ANSWERS, isWeddingRequest, questionnaireKind, WEDDING_DOC, type AidAnswers, type AnswerField } from '@/lib/aidAnswers'
 
 // טופס בקשת סיוע: שאלת פתיחה (צאצא רשום עובר לכניסה הראשית וחוזר לכאן, אחר ממשיך לטופס), ואז ארבעה שלבים.
 // צאצא מחובר מקבל את הפרטים האישיים מהכרטיס; מי שהגיע מהקישור ממלא הכול.
@@ -23,6 +26,8 @@ export interface AidPrefill {
   address: string; city: string
   wife: { name: string; id: string; birth: string; phone: string }
   kids: FamilyKid[]
+  // סדר הדורות של הצאצא, מוצג לפני השליחה לבדיקה
+  lineage?: StairGen[]
 }
 
 type StepKey = 'personal' | 'request' | 'send'
@@ -30,6 +35,23 @@ const STEP_LABEL: Record<StepKey, string> = { personal: 'פרטים אישיים
 const DEATH_CERT = 'תעודת פטירה'
 const EXTRA_DOC = 'מסמך נוסף'
 const YES_NO = [['yes', 'כן'], ['no', 'לא']] as const
+
+// שאלת בחירה חובה בכרטיסי כפתורים (כן/לא או שתי אפשרויות), עם הודעת שגיאה מתחת
+function Pick<T extends string>({ label, value, options, onPick, err }: {
+  label: string; value: string; options: readonly (readonly [T, string])[]; onPick: (v: T) => void; err: string
+}) {
+  return (
+    <div className="field" style={{ marginBottom: 'var(--s4)' }}>
+      <label className="req">{label}</label>
+      <div className="seg" role="group" aria-label={label}>
+        {options.map(([v, l]) => (
+          <button key={v} type="button" aria-pressed={value === v} onClick={() => onPick(v)}>{l}</button>
+        ))}
+      </div>
+      {err && <small className="ferr" role="alert">{err}</small>}
+    </div>
+  )
+}
 const EMPTY_KID: FamilyKid = { name: '', id: '', birth: '', status: 'בבית' }
 const ACCEPT = Object.keys(MEDICAL_FILE_TYPES).map(e => `.${e}`).join(',')
 const digits = (v: string) => v.replace(/\D/g, '')
@@ -121,6 +143,14 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const [done, setDone] = useState<{ no: number | null } | null>(null)
   const [thanksOpen, setThanksOpen] = useState(false)
   const [decl, setDecl] = useState(false)
+  // לא רשום באיגוד: ת"ז או דרכון, ואימות טלפון ומייל בקוד
+  const [idType, setIdType] = useState<DocType>('id')
+  const [phoneTok, setPhoneTok] = useState<string | null>(null)
+  const [emailTok, setEmailTok] = useState<string | null>(null)
+  // המספר שהוזן כבר רשום באיגוד: מעבירים לכניסה
+  // המזהה (סוג ומספר) שנמצא רשום באיגוד. ההודעה מוצגת רק כל עוד המזהה בשדה זהה לו
+  const [foundKey, setFoundKey] = useState('')
+  const [lineageOk, setLineageOk] = useState(false)
   const [privacy, setPrivacy] = useState(false)
   const [signed, setSigned] = useState(false)
   const sigRef = useRef<HTMLCanvasElement | null>(null)
@@ -149,17 +179,19 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const own = registered
   const isOther = !widows && reason === 'other'
   const setA = (k: keyof AidAnswers, v: string) => setAnswers(a => ({ ...a, [k]: v }))
-  const aerr = (k: AnswerField) => (answerTouched[k] ? answerErrors(answers, { isOther, text: otherText })[k] ?? '' : '')
+  const qKind = questionnaireKind(widows ? widowAidType(me.marital) : reason)
+  const wedding = qKind === 'widows' && isWeddingRequest(answers)
+  const aerr = (k: AnswerField) => (answerTouched[k] ? answerErrors(answers, { isOther, text: otherText }, qKind)[k] ?? '' : '')
   const ainv = (k: AnswerField) => ({ onBlur: () => setAnswerTouched(t => ({ ...t, [k]: true })), 'aria-invalid': !!aerr(k) || undefined })
   const reasonKey: AidReason = widows ? widowAidType(me.marital) : reason
   const isDeceased = DECEASED_MARITAL.includes(me.marital)
   const docs = useMemo(
-    () => NEED[reasonKey].filter(d => !widows || d !== DEATH_CERT || isDeceased),
-    [reasonKey, widows, isDeceased],
+    () => [...NEED[reasonKey].filter(d => !widows || d !== DEATH_CERT || isDeceased), ...(wedding ? [WEDDING_DOC] : [])],
+    [reasonKey, widows, isDeceased, wedding],
   )
   const married = isMarried(me.marital)
   const pin: PersonalInput = {
-    id: me.id, first: me.first, last: me.last, birth: me.birth, marital: me.marital,
+    id: me.id, idType, first: me.first, last: me.last, birth: me.birth, marital: me.marital,
     phone: me.phone, phone2: me.phone2, email: me.email, city: me.city, address: me.address,
     wifeName: wife.name, wifeId: wife.id, wifePhone: wife.phone,
   }
@@ -170,6 +202,27 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const err = (f: PersonalField) => (touched[f] ? fieldError(f, pin) : '')
   const blur = (f: PersonalField) => () => setTouched(t => ({ ...t, [f]: true }))
   const inv = (f: PersonalField) => ({ onBlur: blur(f), 'aria-invalid': !!err(f) || undefined })
+
+  const inSystem = !own && foundKey !== '' && foundKey === `${idType}:${me.id.trim()}`
+  // מספר תקין שכבר רשום באיגוד: הודעה, ואחרי רגע מעבר אוטומטי לכניסה בקוד בטלפון או במייל
+  useEffect(() => {
+    if (own || docNumberError(me.id, idType)) return
+    const q = idType === 'passport' ? `passport=${encodeURIComponent(me.id.trim())}` : `id=${me.id.replace(/\D/g, '')}`
+    const key = `${idType}:${me.id.trim()}`
+    let live = true
+    const t = setTimeout(async () => {
+      try {
+        const j = await (await fetch(`/api/portal/lookup?${q}`)).json()
+        if (live && j?.found) setFoundKey(key)
+      } catch { /* בלי חיבור: ממשיכים כלא רשום, והשרת בודק שוב */ }
+    }, 500)
+    return () => { live = false; clearTimeout(t) }
+  }, [me.id, idType, own])
+  useEffect(() => {
+    if (!inSystem) return
+    const t = setTimeout(() => window.location.assign(portalLoginHref(widows ? '/aid/widows' : '/medical')), 4000)
+    return () => clearTimeout(t)
+  }, [inSystem, widows])
 
   const setM = (k: keyof typeof me) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setMe(s => ({ ...s, [k]: e.target.value }))
   const setW = (k: keyof typeof wife) => (e: React.ChangeEvent<HTMLInputElement>) => setWife(s => ({ ...s, [k]: e.target.value }))
@@ -198,18 +251,21 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   function check(idx: number): string {
     const k = keys[idx]
     if (k === 'personal') {
+      if (inSystem) return 'מספר הזהות הזה רשום באיגוד הצאצאים. יש להיכנס עם קוד בטלפון או במייל.'
       const bad = personalErrors(pin, own)
       const keys = Object.keys(bad) as PersonalField[]
       if (keys.length) {
         setTouched(t => ({ ...t, ...Object.fromEntries(keys.map(k => [k, true])) }))
         return 'יש לתקן את השדות המסומנים באדום.'
       }
+      if (!own && !phoneTok) return 'יש לאמת את מספר הטלפון בקוד שנשלח אליו.'
+      if (!own && !emailTok) return 'יש לאמת את כתובת המייל בקוד שנשלח אליו.'
       if (intOf(kidsHome) + intOf(kidsMarried) > intOf(kidsTotal)) return 'מספר הילדים בבית ושל הנשואים יחד גדול ממספר הילדים.'
-      const abad = answerErrors(answers, { isOther, text: otherText })
+      const abad = answerErrors(answers, { isOther, text: otherText }, qKind)
       const ak = Object.keys(abad) as AnswerField[]
       if (ak.length) {
         setAnswerTouched(t => ({ ...t, ...Object.fromEntries(ak.map(a => [a, true])) }))
-        return 'יש להשלים את סוג הבקשה ואת שתי השאלות המסומנות באדום.'
+        return 'יש להשלים את סוג הבקשה ואת השאלות המסומנות באדום.'
       }
       if (widows) return extrasError(false) ?? ''
     }
@@ -219,16 +275,15 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
       const ck = Object.keys(cbad) as ContactField[]
       if (ck.length) {
         setContactTouched(t => ({ ...t, ...Object.fromEntries(ck.map(c => [c, true])) }))
-        return 'יש לתקן את פרטי הרב והעסקן המסומנים באדום.'
+        return CONTACT_REQUIRED_MSG
       }
-      // בקישור האלמנות חסר מסמך לא חוסם: הבקשה נשלחת ומסומנת "חסרים מסמכים"
-      if (!widows) {
-        const missing = docs.filter(d => !isOptionalDoc(d) && !files[d])
-        if (missing.length) return `חסר מסמך: ${missing.join(', ')}.`
-      }
+      // בקישור האלמנות חסר מסמך לא חוסם: הבקשה נשלחת ומסומנת "חסרים מסמכים". ההזמנה לחתונה חובה תמיד.
+      const missing = docs.filter(d => !isOptionalDoc(d) && !files[d] && (!widows || d === WEDDING_DOC))
+      if (missing.length) return `חסר מסמך: ${missing.join(', ')}.`
     }
     if (k === 'send') {
       if (widows) { const e = extrasError(true); if (e) return e }
+      if (p?.lineage?.length && !lineageOk) return 'יש לאשר שעברתם על סדר הדורות ושהוא מעודכן.'
       if (!decl) return 'יש לסמן את ההצהרה ולאשר את מדיניות הפרטיות.'
       if (!signed) return 'יש לחתום במסגרת החתימה.'
     }
@@ -259,7 +314,10 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     const fd = new FormData()
     const put = (k: string, v: string) => fd.append(k, v)
     put('website', '')
-    put('id_number', digits(me.id))
+    put('id_number', idType === 'passport' ? me.id.trim() : digits(me.id))
+    put('id_doc_type', idType)
+    if (phoneTok) put('phone_verify_token', phoneTok)
+    if (emailTok) put('email_verify_token', emailTok)
     put('full_name', `${me.first.trim()} ${me.last.trim()}`.trim())
     put('phone', me.phone.trim())
     put('phone2', me.phone2.trim())
@@ -279,7 +337,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
       put('no_commitment', noCommit ? '1' : '0')
       put('declaration', decl ? '1' : '0')
     }
-    put('referrer', contacts.rabbiName.trim())
+    put('referrer', referrerName(contacts))
     put('contacts', JSON.stringify(contacts))
     put('aid_type', reasonKey)
     put('answers', JSON.stringify(answers))
@@ -336,11 +394,11 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
           </div>
         ) : (
           <>
-            <h1>{widows ? 'בקשת סיוע לאלמנים ואלמנות' : 'בקשת סיוע'}</h1>
+            <h1>{widows ? 'בקשת סיוע לאלמנות ויתומים' : 'בקשת סיוע'}</h1>
             <section className="pf-warn" role="note" aria-labelledby="pf-warn-t">
               <strong id="pf-warn-t">שימו לב</strong>
               <p className="pf-self"><b>{SELF_ONLY_NOTICE}</b></p>
-              <p>טופס זה מיועד <b>לנכדי החתם סופר בלבד</b>, ונועד לעת עתה <b>אך ורק לבקשות עבור אלמנים ואלמנות או עבור הוצאות רפואה חריגות בלבד</b>. נא לא להגיש בקשות בנושאים אחרים.</p>
+              <p>טופס זה מיועד <b>לנכדי החתם סופר בלבד</b>, ונועד לעת עתה <b>אך ורק לבקשות עבור אלמנות ויתומים או עבור הוצאות רפואה חריגות</b>. נא לא להגיש בקשות בנושאים אחרים.</p>
               <p>מחלקת הסיוע מטפלת במקרים קשים וחריגים בלבד.</p>
               <p>{NO_COMMITMENT}</p>
             </section>
@@ -435,14 +493,100 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                               <F label="נא לפרט" req wide err={aerr('extraDetails')}><textarea className="inp" maxLength={1000} value={answers.extraDetails} onChange={e => setA('extraDetails', e.target.value)} {...ainv('extraDetails')} /></F>
                             </div>
                           )}
+                          {qKind === 'medical' && (
+                            <>
+                              <div className="sect">פרטי הסיוע הרפואי</div>
+                              <Pick label="האם הבקשה היא עבור:" value={answers.medKind} err={aerr('medKind')} onPick={v => setA('medKind', v)}
+                                options={[['ongoing', 'צריכה שוטפת בתקופת המחלה'], ['treatment', 'תשלום טיפול רפואי']] as const} />
+                              {answers.medKind === 'ongoing' && (
+                                <div className="g2" style={{ marginBottom: 'var(--s5)' }}>
+                                  <F label="נא לפרט ביתר הרחבה את המצוקה והעזרה הנדרשת" req wide err={aerr('medDetails')}
+                                    hint="למשל עקב מחלה נדרשתי להפסיק את עבודתי וכדו', ולפרט אם אין החזר ביטוח לאומי וכדו'.">
+                                    <textarea className="inp" maxLength={1500} value={answers.medDetails} onChange={e => setA('medDetails', e.target.value)} {...ainv('medDetails')} />
+                                  </F>
+                                </div>
+                              )}
+                              {answers.medKind === 'treatment' && (
+                                <div className="g2" style={{ marginBottom: 'var(--s5)' }}>
+                                  <F label="עלות הטיפול" req err={aerr('treatCost')}>
+                                    <input className="inp ltr" inputMode="numeric" maxLength={12} value={answers.treatCost} onChange={e => setA('treatCost', e.target.value)} {...ainv('treatCost')} />
+                                  </F>
+                                  <F label="כמה מתוכו משולם על ידי קופת חולים, ביטוח, קרנות צדקה או אחר" req wide err={aerr('treatCovered')} hint="נא לפרט.">
+                                    <textarea className="inp" maxLength={1000} value={answers.treatCovered} onChange={e => setA('treatCovered', e.target.value)} {...ainv('treatCovered')} />
+                                  </F>
+                                </div>
+                              )}
+                            </>
+                          )}
+                          {qKind === 'widows' && (
+                            <>
+                              <div className="sect">פרטי הבקשה לאלמנות ויתומים</div>
+                              <Pick label="הבקשה היא עבור:" value={answers.widKind} err={aerr('widKind')} onPick={v => setA('widKind', v)}
+                                options={[['ongoing', 'צריכה שוטפת'], ['special', 'עזרה במקרה מיוחד']] as const} />
+                              {answers.widKind === 'special' && (
+                                <>
+                                  <Pick label="המקרה המיוחד:" value={answers.widSpecial} err={aerr('widSpecial')} onPick={v => setA('widSpecial', v)}
+                                    options={[['wedding', 'חתונת יתומים'], ['other', 'מקרה מיוחד אחר']] as const} />
+                                  {answers.widSpecial === 'other' && (
+                                    <div className="g2" style={{ marginBottom: 'var(--s4)' }}>
+                                      <F label="נא לפרט את המקרה המיוחד" req wide err={aerr('widSpecialText')}>
+                                        <textarea className="inp" maxLength={500} value={answers.widSpecialText} onChange={e => setA('widSpecialText', e.target.value)} {...ainv('widSpecialText')} />
+                                      </F>
+                                    </div>
+                                  )}
+                                  {answers.widSpecial === 'wedding' && (
+                                    <>
+                                      <Pick label="האם הוקמה קרן או תוכנית ערבים לחתונה?" value={answers.wedFund} err={aerr('wedFund')} onPick={v => setA('wedFund', v)} options={YES_NO} />
+                                      {answers.wedFund === 'yes' && (
+                                        <div className="g2" style={{ marginBottom: 'var(--s4)' }}>
+                                          <F label="נא לפרט" req wide err={aerr('wedFundDetails')}>
+                                            <textarea className="inp" maxLength={1000} value={answers.wedFundDetails} onChange={e => setA('wedFundDetails', e.target.value)} {...ainv('wedFundDetails')} />
+                                          </F>
+                                        </div>
+                                      )}
+                                      <p className="sub">בבקשה לחתונת יתומים חובה לצרף הזמנה לחתונה, בשלב הבא.</p>
+                                    </>
+                                  )}
+                                </>
+                              )}
+                              <Pick label="האם הוקמה קרן עבור המשפחה?" value={answers.fund} err={aerr('fund')} onPick={v => setA('fund', v)} options={YES_NO} />
+                              <Pick label={'האם המשפחה נתמכת בקביעות על ידי תוכנית "למחייתם" או תוכנית צדקה אחרת?'} value={answers.support} err={aerr('support')} onPick={v => setA('support', v)} options={YES_NO} />
+                              {answers.support === 'yes' && (
+                                <div className="g2" style={{ marginBottom: 'var(--s5)' }}>
+                                  <F label="נא לפרט" req wide err={aerr('supportDetails')}>
+                                    <textarea className="inp" maxLength={1000} value={answers.supportDetails} onChange={e => setA('supportDetails', e.target.value)} {...ainv('supportDetails')} />
+                                  </F>
+                                </div>
+                              )}
+                            </>
+                          )}
                           <h2>פרטים אישיים</h2>
                           <p className="sub">{own ? 'בדקו שהפרטים נכונים, והשלימו מה שחסר.' : 'הפרטים שלך ושל המשפחה.'}</p>
                           {own && <div className="lockhint"><AidIcon name="lock" />נמשך מכרטיס הצאצא שלך</div>}
                           <div className={`g2${own ? ' locked' : ''}`} style={{ marginBottom: 'var(--s4)' }}>
-                            <F label="תעודת זהות" req={!own} err={err('id')}>
-                              <input className="inp ltr" inputMode="numeric" maxLength={12} value={me.id} onChange={setM('id')} {...lock} {...(own ? {} : inv('id'))} />
+                            {!own && (
+                              <div className="field">
+                                <label>סוג מזהה</label>
+                                <div className="seg" role="group" aria-label="סוג מזהה">
+                                  {([['id', 'תעודת זהות'], ['passport', 'דרכון']] as const).map(([v, l]) => (
+                                    <button key={v} type="button" aria-pressed={idType === v}
+                                      onClick={() => { setIdType(v); setMe(s => ({ ...s, id: '' })); setTouched(t => ({ ...t, id: false })) }}>{l}</button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            <F label={idType === 'passport' ? 'מספר דרכון' : 'תעודת זהות'} req={!own} err={err('id')}>
+                              <input className="inp ltr" inputMode={idType === 'passport' ? 'text' : 'numeric'} maxLength={idType === 'passport' ? 20 : 12} value={me.id} onChange={setM('id')} {...lock} {...(own ? {} : inv('id'))} />
                             </F>
                           </div>
+                          {inSystem && (
+                            <div role="alert" className="note" style={{ marginBottom: 'var(--s4)' }}>
+                              <b>שימו לב: מספר זהות זה מופיע במערכת.</b> אתם רשומים באיגוד הצאצאים, ולכן עוברים לכניסה עם קוד בטלפון או במייל, ומשם חוזרים לטופס עם הפרטים שלכם.
+                              <div style={{ marginTop: 'var(--s2)' }}>
+                                <button type="button" className="btn pri" onClick={() => window.location.assign(portalLoginHref(widows ? '/aid/widows' : '/medical'))}>מעבר לכניסה עכשיו</button>
+                              </div>
+                            </div>
+                          )}
                           <div className="field" style={{ marginBottom: 'var(--s4)' }}>
                             <label className="req">מצב משפחתי</label>
                             <div className="seg" role="group" aria-label="מצב משפחתי">
@@ -479,8 +623,18 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           <div className="sect">פרטי קשר</div>
                           <div className="g2">
                             <F label="טלפון נייד" req err={err('phone')}><input className="inp ltr" type="tel" value={me.phone} onChange={setM('phone')} {...inv('phone')} /></F>
+                            {!own && (
+                              <div className="field" style={{ gridColumn: '1/-1' }}>
+                                <VerifyControl channel="phone" value={me.phone} valid={!fieldError('phone', pin)} onToken={setPhoneTok} />
+                              </div>
+                            )}
                             <F label="טלפון נוסף (לא חובה)" err={err('phone2')}><input className="inp ltr" type="tel" value={me.phone2} onChange={setM('phone2')} {...inv('phone2')} /></F>
                             <F label="מייל" req hint="לכאן נשלח את התשובה לבקשה." err={err('email')}><input className="inp ltr" type="email" value={me.email} onChange={setM('email')} {...inv('email')} /></F>
+                            {!own && (
+                              <div className="field" style={{ gridColumn: '1/-1' }}>
+                                <VerifyControl channel="email" value={me.email} valid={!fieldError('email', pin)} onToken={setEmailTok} />
+                              </div>
+                            )}
                             {own ? (
                               <>
                                 <F label="כתובת"><input className="inp" value={me.address} onChange={setM('address')} /></F>
@@ -544,13 +698,14 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           <div className="g2">
                             <F label="סיבת הבקשה" req wide hint="כאן יש לכתוב בקיצור את המקרה והבקשה, בהמשך תוכלו לצרף מכתב ארוך המפרט את המקרה שלכם."><textarea className="inp" maxLength={3000} value={story} onChange={e => setStory(e.target.value)} /></F>
                           </div>
-                          <div className="sect">הרב המכיר את המקרה מקרוב ויכול להמליץ</div>
+                          <div className="sect">רב או עסקן שמכיר ומלווה את המקרה</div>
+                          <p className="sub">חובה למלא פרטים של רב או של עסקן. מספיק אחד מהם.</p>
                           <div className="g2">
-                            <F label="שם הרב" req err={cerr('rabbiName')}><input className="inp" maxLength={120} value={contacts.rabbiName} onChange={setC('rabbiName')} {...cinv('rabbiName')} /></F>
+                            <F label="שם הרב" err={cerr('rabbiName')}><input className="inp" maxLength={120} value={contacts.rabbiName} onChange={setC('rabbiName')} {...cinv('rabbiName')} /></F>
                             <F label="תפקידו (לא חובה)"><input className="inp" maxLength={120} value={contacts.rabbiRole} onChange={setC('rabbiRole')} /></F>
-                            <F label="מספר טלפון ליצירת קשר לרב" req err={cerr('rabbiPhone')}><input className="inp ltr" type="tel" value={contacts.rabbiPhone} onChange={setC('rabbiPhone')} {...cinv('rabbiPhone')} /></F>
+                            <F label="מספר טלפון ליצירת קשר לרב" err={cerr('rabbiPhone')}><input className="inp ltr" type="tel" value={contacts.rabbiPhone} onChange={setC('rabbiPhone')} {...cinv('rabbiPhone')} /></F>
                           </div>
-                          <div className="sect">עסקן המלווה את המשפחה או את המקרה (לא חובה)</div>
+                          <p className="sub" style={{ margin: 0 }}>או:</p>
                           <div className="g2">
                             <F label="שם עסקן המלווה את המשפחה או את המקרה" err={cerr('askanName')}><input className="inp" maxLength={120} value={contacts.askanName} onChange={setC('askanName')} {...cinv('askanName')} /></F>
                             <F label="מספר הטלפון שלו לבירורים" err={cerr('askanPhone')}><input className="inp ltr" type="tel" value={contacts.askanPhone} onChange={setC('askanPhone')} {...cinv('askanPhone')} /></F>
@@ -590,6 +745,21 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                             <div><span>מסמכים</span><b>{Object.keys(files).filter(k => [...docs, EXTRA_DOC].includes(k)).length}</b></div>
                             <div><span>תשובה תישלח אל</span><b className="ltr">{me.email}</b></div>
                           </div>
+                          {!!p?.lineage?.length && (
+                            <>
+                              <div className="sect req">סדר הדורות</div>
+                              <div className="note" style={{ marginBottom: 'var(--s3)' }}>
+                                <b>שימו לב: חובה לעבור ולוודא שסדר הדורות שלכם מעודכן כמו שצריך במערכת.</b>
+                              </div>
+                              <LineageStairs gens={p.lineage} framed action={
+                                <a className="btn" href="/my" target="_blank" rel="noopener noreferrer">תיקון סדר הדורות</a>
+                              } />
+                              <label className="decl">
+                                <input type="checkbox" checked={lineageOk} onChange={e => setLineageOk(e.target.checked)} />
+                                <span>עברתי על סדר הדורות ואני מאשר שהוא מעודכן ונכון.</span>
+                              </label>
+                            </>
+                          )}
                           {widows && (
                             <label className="decl">
                               <input type="checkbox" checked={noCommit} onChange={e => setNoCommit(e.target.checked)} />

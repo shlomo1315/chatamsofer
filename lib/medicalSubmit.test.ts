@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
 const remove = vi.fn(async () => ({ error: null }))
@@ -9,11 +9,21 @@ const admin = {
 }
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => admin }))
 vi.mock('@/lib/departmentGates', () => ({ isDepartmentAccessible: async () => true, departmentClosedMessage: () => '' }))
-vi.mock('@/lib/portalBeneficiary', () => ({ resolveBeneficiaryByEnteredId: async () => ({ id: 'b1' }) }))
+// ברירת מחדל: הת"ז רשומה באיגוד. הבדיקות של מי שלא רשום מחליפות ל-null
+const registry = vi.hoisted(() => ({ found: true }))
+vi.mock('@/lib/portalBeneficiary', () => ({ resolveBeneficiaryByEnteredId: async () => (registry.found ? { id: 'b1' } : null) }))
 
 import { POST } from '@/app/api/medical/submit/route'
+import { createVerifyToken } from '@/lib/verifyToken'
 
-const NO_ANSWERS = JSON.stringify({ hechal: 'no', extra: 'no' })
+const NO_ANSWERS = JSON.stringify({ hechal: 'no', extra: 'no', medKind: 'ongoing', medDetails: 'פירוט המצוקה' })
+const RABBI_DOC = 'המלצה מרב המכיר את המשפחה ואת המקרה (לא חובה)'
+const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3])
+const contactsJson = (o: Record<string, string> = {}) => JSON.stringify({ rabbiName: '', rabbiRole: '', rabbiPhone: '', askanName: '', askanPhone: '', ...o })
+const RABBI = { rabbiName: 'הרב דוגמה', rabbiPhone: '0501234567' }
+const ASKAN = { askanName: 'עסקן דוגמה', askanPhone: '0527654321' }
+// המלצת רב כמסמך מתויג (חובה בסיוע רפואי)
+const addRecommendation = (f: FormData) => { f.append('doc_0', new File([PDF_BYTES], 'rec.pdf')); f.set('doc_label_0', RABBI_DOC) }
 
 describe('הגשת בקשה ציבורית', () => {
   beforeEach(() => {
@@ -31,15 +41,17 @@ describe('הגשת בקשה ציבורית', () => {
     form.set('reason', 'צריך סיוע לטיפול רפואי')
     form.append('medical', new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3])], 'a.pdf'))
     form.set('answers', NO_ANSWERS)
+    form.set('contacts', contactsJson(RABBI))
+    addRecommendation(form)
     form.set('privacy_consent', '1')
     form.append('signature', new File([PNG], 'signature.png'))
     const req = { nextUrl: new URL('http://x/api/medical/submit'), headers: new Headers({ 'x-forwarded-for': '9.9.9.9' }), cookies: { get: () => undefined }, formData: async () => form } as never
     const res = await POST(req)
     expect(res.status).toBe(500)
-    expect(upload).toHaveBeenCalledTimes(2)
+    expect(upload).toHaveBeenCalledTimes(3)
     expect(remove).toHaveBeenCalledTimes(1)
     const paths = (remove.mock.calls[0] as unknown as [string[]])[0]
-    expect(paths).toHaveLength(2)
+    expect(paths).toHaveLength(3)
   })
 
   const post = (form: FormData, ip: string) => POST({ nextUrl: new URL('http://x/api/medical/submit'), headers: new Headers({ 'x-forwarded-for': ip }), cookies: { get: () => undefined }, formData: async () => form } as never)
@@ -48,6 +60,7 @@ describe('הגשת בקשה ציבורית', () => {
     f.set('id_number', '123456782')
     f.set('phone', '0501234567')
     f.set('answers', NO_ANSWERS)
+    f.set('contacts', contactsJson(RABBI))
     return f
   }
 
@@ -60,6 +73,7 @@ describe('הגשת בקשה ציבורית', () => {
       f.set('children_count', '0')
       f.set('answers', NO_ANSWERS)
       f.set('other_text', 'פירוט')
+      if (type === 'medical') addRecommendation(f)
       f.set('family', JSON.stringify({ wife: null, kids: [], counts: null }))
       f.set('privacy_consent', '1')
       f.append('signature', new File([PNG], 'signature.png'))
@@ -76,6 +90,7 @@ describe('הגשת בקשה ציבורית', () => {
     f.set('amount', '1500')
     f.set('income', JSON.stringify({ husband: 3000 }))
     f.set('answers', NO_ANSWERS)
+    addRecommendation(f)
     f.set('privacy_consent', '1')
     f.append('signature', new File([PNG], 'signature.png'))
     f.append('medical', new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3])], 'a.pdf'))
@@ -99,11 +114,13 @@ describe('הגשת בקשה ציבורית', () => {
     if (answers === undefined) f.delete('answers')
     else f.set('answers', JSON.stringify(answers))
     for (const [k, v] of Object.entries(extra)) f.set(k, v)
+    if (f.get('aid_type') === 'medical') addRecommendation(f)
     f.set('privacy_consent', '1')
     f.append('signature', new File([PNG], 'signature.png'))
     f.append('medical', new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3])], 'a.pdf'))
     return f
   }
+  const MED = { medKind: 'ongoing', medDetails: 'פירוט' }
   const HECHAL = { hechalAmount: '500', hechalDate: '1.3.2026', hechalReason: 'ניתוח' }
 
   it('בלי תשובות לשתי השאלות הבקשה נדחית', async () => {
@@ -121,8 +138,8 @@ describe('הגשת בקשה ציבורית', () => {
   })
 
   it('"כן" עם פירוט מלא עובר, וגם "לא" בשתיים', async () => {
-    expect((await post(full({ hechal: 'yes', ...HECHAL, extra: 'yes', extraDetails: 'מענק מהקופה' }), '6.6.8.1')).status).toBe(500)
-    expect((await post(full({ hechal: 'no', extra: 'no' }), '6.6.8.2')).status).toBe(500)
+    expect((await post(full({ hechal: 'yes', ...HECHAL, extra: 'yes', extraDetails: 'מענק מהקופה', ...MED }), '6.6.8.1')).status).toBe(500)
+    expect((await post(full({ hechal: 'no', extra: 'no', ...MED }), '6.6.8.2')).status).toBe(500)
   })
 
   it('"אחר" בלי טקסט נדחה ועם טקסט עובר', async () => {
@@ -137,8 +154,92 @@ describe('הגשת בקשה ציבורית', () => {
     expect((await other({ other_text: 'עזרה בשכר לימוד' }, '6.6.9.3')).status).toBe(500)
   })
 
+  // רב או עסקן: חובה לפחות אחד, בשלושת הסוגים (רפואי, אלמנות ויתומים, אחר)
+  const KINDS: [string, Record<string, string>, string][] = [
+    ['medical', {}, JSON.stringify({ hechal: 'no', extra: 'no', medKind: 'ongoing', medDetails: 'פירוט' })],
+    ['widow', { marital_status: 'אלמנה' }, JSON.stringify({ hechal: 'no', extra: 'no', widKind: 'ongoing', fund: 'no', support: 'no' })],
+    ['other', { other_text: 'עזרה בשכר לימוד' }, NO_ANSWERS],
+  ]
+  const withKind = (type: string, extra: Record<string, string>, answers: string, contacts: string) => {
+    const f = full(undefined, { aid_type: type === 'widow' ? 'widow' : type, ...extra, answers, contacts })
+    return f
+  }
+
+  it('בלי רב ובלי עסקן הבקשה נדחית, בכל סוג בקשה', async () => {
+    let n = 0
+    for (const [type, extra, answers] of KINDS) {
+      const res = await post(withKind(type, extra, answers, contactsJson()), `5.5.1.${++n}`)
+      expect(res.status, type).toBe(400)
+      expect((await res.json()).error, type).toMatch(/רב או של עסקן/)
+    }
+  })
+
+  it('עם רב בלבד או עם עסקן בלבד הבקשה עוברת, בכל סוג בקשה', async () => {
+    let n = 0
+    for (const [type, extra, answers] of KINDS) {
+      expect((await post(withKind(type, extra, answers, contactsJson(RABBI)), `5.5.2.${++n}`)).status, `${type} רב`).toBe(500)
+      expect((await post(withKind(type, extra, answers, contactsJson(ASKAN)), `5.5.3.${n}`)).status, `${type} עסקן`).toBe(500)
+    }
+  })
+
+  it('רב חלקי בלי עסקן נדחה, וחלקי לצד שלם לא חוסם', async () => {
+    const [type, extra, answers] = KINDS[0]
+    expect((await post(withKind(type, extra, answers, contactsJson({ rabbiName: 'הרב דוגמה' })), '5.5.4.1')).status).toBe(400)
+    expect((await post(withKind(type, extra, answers, contactsJson({ rabbiName: 'הרב דוגמה', ...ASKAN })), '5.5.4.2')).status).toBe(500)
+  })
+
+  const med = (a: Record<string, string>, ip: string) => post(full({ hechal: 'no', extra: 'no', ...a }), ip)
+  it('סיוע רפואי: חובה לבחור סוג ולפרט לפיו', async () => {
+    expect((await med({}, '5.5.5.1')).status).toBe(400)
+    expect((await med({ medKind: 'ongoing' }, '5.5.5.2')).status).toBe(400)
+    expect((await med({ medKind: 'ongoing', medDetails: 'עקב מחלה הפסקתי לעבוד' }, '5.5.5.3')).status).toBe(500)
+    expect((await med({ medKind: 'treatment' }, '5.5.5.4')).status).toBe(400)
+    expect((await med({ medKind: 'treatment', treatCost: '8000' }, '5.5.5.5')).status).toBe(400)
+    expect((await med({ medKind: 'treatment', treatCovered: 'קופה 2000' }, '5.5.5.6')).status).toBe(400)
+    expect((await med({ medKind: 'treatment', treatCost: '8000', treatCovered: 'קופה 2000' }, '5.5.5.7')).status).toBe(500)
+  })
+
+  it('סיוע רפואי בלי המלצה מרב מתקבל (המלצה אופציונלית)', async () => {
+    const f = full({ hechal: 'no', extra: 'no', medKind: 'ongoing', medDetails: 'פירוט' })
+    f.delete('doc_0'); f.delete('doc_label_0')
+    const res = await post(f, '5.5.6.1')
+    expect(res.status).not.toBe(400)
+  })
+
+  const wid = (a: Record<string, string>, ip: string, withInvite = false) => {
+    const f = full({ hechal: 'no', extra: 'no', ...a }, { aid_type: 'widow', marital_status: 'אלמנה' })
+    if (withInvite) { f.append('doc_1', new File([PDF_BYTES], 'inv.pdf')); f.set('doc_label_1', 'הזמנה לחתונה') }
+    return post(f, ip)
+  }
+  const WID_OK = { fund: 'no', support: 'no' }
+  it('אלמנות ויתומים: בחירה, קרן ותמיכה חובה', async () => {
+    expect((await wid({ ...WID_OK }, '5.5.7.1')).status).toBe(400)
+    expect((await wid({ widKind: 'ongoing', support: 'no' }, '5.5.7.2')).status).toBe(400)
+    expect((await wid({ widKind: 'ongoing', fund: 'no' }, '5.5.7.3')).status).toBe(400)
+    expect((await wid({ widKind: 'ongoing', fund: 'no', support: 'yes' }, '5.5.7.4')).status).toBe(400)
+    expect((await wid({ widKind: 'ongoing', ...WID_OK }, '5.5.7.5')).status).toBe(500)
+    expect((await wid({ widKind: 'ongoing', fund: 'yes', support: 'yes', supportDetails: 'למחייתם' }, '5.5.7.6')).status).toBe(500)
+  })
+
+  it('אלמנות ויתומים, מקרה מיוחד: חובה לבחור ולפרט', async () => {
+    expect((await wid({ widKind: 'special', ...WID_OK }, '5.5.8.1')).status).toBe(400)
+    expect((await wid({ widKind: 'special', widSpecial: 'other', ...WID_OK }, '5.5.8.2')).status).toBe(400)
+    expect((await wid({ widKind: 'special', widSpecial: 'other', widSpecialText: 'ריהוט', ...WID_OK }, '5.5.8.3')).status).toBe(500)
+  })
+
+  it('חתונת יתומים: חובה קרן/ערבים (כן/לא + פירוט) והזמנה לחתונה', async () => {
+    const W = { widKind: 'special', widSpecial: 'wedding', ...WID_OK }
+    expect((await wid({ ...W }, '5.5.9.1', true)).status).toBe(400) // בלי תשובה על קרן
+    expect((await wid({ ...W, wedFund: 'yes' }, '5.5.9.2', true)).status).toBe(400) // כן בלי פירוט
+    const noInvite = await wid({ ...W, wedFund: 'no' }, '5.5.9.3')
+    expect(noInvite.status).toBe(400)
+    expect((await noInvite.json()).error).toMatch(/הזמנה לחתונה/)
+    expect((await wid({ ...W, wedFund: 'no' }, '5.5.9.4', true)).status).toBe(500)
+    expect((await wid({ ...W, wedFund: 'yes', wedFundDetails: 'ערבים' }, '5.5.9.5', true)).status).toBe(500)
+  })
+
   it('בלי אישור פרטיות הבקשה נחסמת', async () => {
-    const f = base()
+    const f = base(); addRecommendation(f)
     f.append('signature', new File([PNG], 'signature.png'))
     const res = await post(f, '8.8.8.1')
     expect(res.status).toBe(400)
@@ -146,7 +247,7 @@ describe('הגשת בקשה ציבורית', () => {
   })
 
   it('בלי חתימה, או עם חתימה שאינה תמונה, הבקשה נחסמת', async () => {
-    const f = base()
+    const f = base(); addRecommendation(f)
     f.set('privacy_consent', '1')
     expect((await post(f, '8.8.8.2')).status).toBe(400)
     f.append('signature', new File(['hello'], 'signature.png'))
@@ -154,6 +255,50 @@ describe('הגשת בקשה ציבורית', () => {
     expect(res.status).toBe(400)
     expect((await res.json()).error).toMatch(/לחתום/)
     expect(upload).not.toHaveBeenCalled()
+  })
+
+  describe('מי שלא רשום באיגוד חייב לאמת טלפון ומייל', () => {
+    const EMAIL = 'new@example.com'
+    const unreg = (extra: Record<string, string> = {}) => full(MED_ANSWERS, { email: EMAIL, ...extra })
+    const MED_ANSWERS = { hechal: 'no', extra: 'no', ...MED }
+    beforeEach(() => { registry.found = false })
+    afterEach(() => { registry.found = true })
+
+    it('בלי טוקן טלפון הבקשה נדחית', async () => {
+      const res = await post(unreg({ email_verify_token: createVerifyToken('email', EMAIL) }), '4.4.4.1')
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/לאמת את מספר הטלפון/)
+    })
+
+    it('בלי טוקן מייל הבקשה נדחית', async () => {
+      const res = await post(unreg({ phone_verify_token: createVerifyToken('phone', '0501234567') }), '4.4.4.2')
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/לאמת את כתובת המייל/)
+    })
+
+    it('טוקן שהונפק למספר אחר נדחה', async () => {
+      const res = await post(unreg({
+        phone_verify_token: createVerifyToken('phone', '0529999999'),
+        email_verify_token: createVerifyToken('email', EMAIL),
+      }), '4.4.4.3')
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/לאמת את מספר הטלפון/)
+    })
+
+    it('עם שני הטוקנים התקפים עוברים את שער האימות', async () => {
+      const res = await post(unreg({
+        phone_verify_token: createVerifyToken('phone', '0501234567'),
+        email_verify_token: createVerifyToken('email', EMAIL),
+      }), '4.4.4.4')
+      const err = (await res.json()).error as string
+      expect(err).not.toMatch(/לאמת את/)
+    })
+
+    it('צאצא רשום לא נדרש לטוקנים', async () => {
+      registry.found = true
+      const res = await post(full(MED_ANSWERS), '4.4.4.5')
+      expect(res.status).toBe(500)
+    })
   })
 })
 

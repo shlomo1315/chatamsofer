@@ -1,3 +1,4 @@
+import { docNumberError, type DocType } from '@/lib/idDocValidation'
 import { validateIsraeliId, validatePhone, validatePhoneOrLandline } from '@/lib/validation'
 
 // אימות שדות בטופס בקשת הסיוע: הודעה ליד השדה ביציאה ממנו, וחסימת מעבר לשלב הבא.
@@ -15,11 +16,11 @@ export function emailOk(v: string): boolean {
 }
 
 export interface PersonalInput {
-  id: string; first: string; last: string; birth: string; marital: string
+  id: string; idType?: DocType; first: string; last: string; birth: string; marital: string
   phone: string; phone2: string; email: string; city: string; address: string
   wifeName: string; wifeId: string; wifePhone: string
 }
-export type PersonalField = keyof PersonalInput
+export type PersonalField = Exclude<keyof PersonalInput, 'idType'>
 
 const MSG: Record<PersonalField, string> = {
   id: 'מספר תעודת הזהות אינו תקין. בדקו את כל 9 הספרות.',
@@ -45,7 +46,7 @@ export function fieldError(f: PersonalField, d: PersonalInput): string {
   const married = isMarried(d.marital)
   let ok = true
   switch (f) {
-    case 'id': ok = validateIsraeliId(v); break
+    case 'id': ok = !docNumberError(v, d.idType ?? 'id'); break
     case 'phone': ok = validatePhone(v); break
     case 'phone2': ok = !filled(v) || validatePhoneOrLandline(v); break
     case 'email': ok = emailOk(v); break
@@ -55,6 +56,7 @@ export function fieldError(f: PersonalField, d: PersonalInput): string {
     case 'birth': ok = /^\d{4}-\d{2}-\d{2}$/.test(v) && v <= new Date().toISOString().slice(0, 10); break
     default: ok = filled(v)
   }
+  if (!ok && f === 'id' && d.idType === 'passport') return 'מספר הדרכון אינו תקין: 5 עד 20 אותיות באנגלית או ספרות.'
   return ok ? '' : MSG[f]
 }
 

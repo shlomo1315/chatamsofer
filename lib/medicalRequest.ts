@@ -1,4 +1,5 @@
 import { validateIsraeliId } from '@/lib/validation'
+import { docNumberError, type DocType } from '@/lib/idDocValidation'
 
 // טופס סיוע רפואי ציבורי: אימות קלט, בדיקת קבצים וטיוטת ההודעה למבקש.
 
@@ -19,6 +20,8 @@ export const MARITAL_STATUSES = ['נשואים', 'גרוש', 'גרושה', 'אל
 
 export interface MedicalInput {
   idNumber: string
+  // ברירת מחדל ת"ז. דרכון: המספר נשמר כמו שהוקלד ונבדק רק בפורמט
+  idDocType?: DocType
   fullName: string
   phone: string
   email: string
@@ -48,7 +51,8 @@ export interface MedicalOptions {
 }
 
 export function validateMedical(i: MedicalInput, descendant: boolean, hasIdCard: boolean, medicalDocs: number, opt: MedicalOptions = {}): string | null {
-  if (i.idNumber.replace(/\D/g, '').length < 5) return 'יש להזין מספר תעודת זהות תקין'
+  const passport = i.idDocType === 'passport'
+  if (passport ? i.idNumber.trim().length < 5 : i.idNumber.replace(/\D/g, '').length < 5) return passport ? 'יש להזין מספר דרכון תקין' : 'יש להזין מספר תעודת זהות תקין'
   if (!i.reason.trim()) return 'יש לפרט את סיבת הבקשה'
   if (!(opt.optionalAmount && !i.amount) && (!(i.amount > 0) || i.amount > 1_000_000)) return 'יש להזין את הסכום המבוקש'
   if (!/^[\d\-+ ]{7,15}$/.test(i.phone.trim())) return 'יש להזין מספר טלפון תקין'
@@ -57,7 +61,8 @@ export function validateMedical(i: MedicalInput, descendant: boolean, hasIdCard:
   if ((i.aidType ?? 'medical') === 'medical' && medicalDocs < 1) return 'יש לצרף לפחות מסמך רפואי אחד'
   if (!descendant) {
     if (i.fullName.trim().length < 3) return 'יש להזין שם מלא'
-    if (!validateIsraeliId(idDigits(i.idNumber))) return 'מספר תעודת זהות לא תקין'
+    const idBad = docNumberError(i.idNumber, passport ? 'passport' : 'id')
+    if (idBad) return idBad
     if (!i.email.trim()) return 'יש להזין כתובת מייל'
     if (!i.birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(i.birthDate) || Number.isNaN(Date.parse(i.birthDate)) || i.birthDate > new Date().toISOString().slice(0, 10)) return 'יש להזין תאריך לידה תקין'
     if (i.gender && !GENDERS.includes(i.gender)) return 'יש לבחור מין'
