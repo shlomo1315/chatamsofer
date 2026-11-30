@@ -6,7 +6,7 @@ import type { LinkCheck, RecheckPlan } from '@/lib/lineageFixRecheck'
 import type { ChainStep } from '@/lib/lineageChainEdit'
 import { LineageFaultView, type FaultData } from './LineageFaultButton'
 
-// "בדוק מצב תיקון" — מקלידים ת.ז. או דרכון של משפחה שפנתה, ורואים מה היא שמרה
+// "בדוק מצב תיקון" — מקלידים ת.ז., דרכון או מייל של משפחה שפנתה, ורואים מה היא שמרה
 // בקישור התיקון ומתי, באיזה דור זה לא תואם לקובץ המאושר ומה מצופה שם, ונוסח
 // מענה. "בדוק שוב" ו"שלח במייל" פועלים רק על התיק הזה ורק אחרי אישור.
 // ראו app/api/admin/lineage-fix-status ו-lib/lineageFixRecheck.ts.
@@ -203,9 +203,9 @@ export default function LineageFixStatusButton() {
 
             <form className="flex gap-2 border-b border-line p-5"
               onSubmit={e => { e.preventDefault(); if (doc.trim()) load(`doc=${encodeURIComponent(doc.trim())}`) }}>
-              <label htmlFor="fix-doc" className="sr-only">תעודת זהות או דרכון</label>
+              <label htmlFor="fix-doc" className="sr-only">תעודת זהות, דרכון או מייל</label>
               <input id="fix-doc" value={doc} onChange={e => setDoc(e.target.value)} inputMode="text" autoFocus
-                placeholder="תעודת זהות או דרכון (גם של בן או בת הזוג)"
+                placeholder="תעודת זהות, דרכון (גם של בן או בת הזוג) או מייל"
                 className="min-w-0 flex-1 rounded-xl border border-line px-3 py-2 text-sm focus:border-navy focus:outline-none" />
               <button type="submit" disabled={busy || !doc.trim()}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-4 py-2 text-sm font-bold text-white hover:bg-navy-dark disabled:opacity-50">
@@ -217,7 +217,7 @@ export default function LineageFixStatusButton() {
             {err && <p className="p-5 text-rose-700">{err}</p>}
             {matches && (
               <div className="p-5 text-sm">
-                <p className="mb-2 font-bold text-navy-dark">נמצאו כמה תיקים עם המספר הזה. בחרו תיק:</p>
+                <p className="mb-2 font-bold text-navy-dark">נמצאו כמה תיקים שמתאימים לחיפוש. בחרו תיק:</p>
                 <ul className="space-y-2">
                   {matches.map(m => (
                     <li key={m.id}>

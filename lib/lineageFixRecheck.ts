@@ -30,6 +30,12 @@ export function docCandidates(raw: string): string[] {
   return [...new Set([t, t.toUpperCase()])]
 }
 
+/** כתובת מייל תקינה לחיפוש (בלי רווחים, אותיות קטנות), או null אם זה לא מייל. */
+export function emailCandidate(raw: string): string | null {
+  const t = String(raw ?? '').trim().toLowerCase()
+  return t.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? t : null
+}
+
 export interface LinkSubmission {
   at: string
   token: string | null
