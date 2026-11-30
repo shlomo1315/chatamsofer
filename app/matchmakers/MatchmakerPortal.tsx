@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import './portal.css'
+import { responseError } from '@/lib/matchmaker/clientError'
 
 type Screen = 'welcome' | 'register' | 'login' | 'code' | 'home' | 'claim' | 'done'
 interface ClaimRow {
@@ -28,7 +29,8 @@ const STEPS = 6
 
 async function post(url: string, body: unknown) {
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-  const data = await res.json().catch(() => ({}))
+  const raw = (await res.json().catch(() => null)) ?? {}
+  const data = { ...raw, error: res.ok ? raw.error : responseError(res.status, raw) }
   return { ok: res.ok, status: res.status, data }
 }
 
