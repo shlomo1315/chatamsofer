@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { loadLineageFault } from '@/lib/lineageFaultLoad'
 import {
-  checkLinkChain, docCandidates, fixStatusEmail, latestLinkSubmission, linkReplyText, planRecheck,
+  checkLinkChain, docCandidates, emailCandidate, fixStatusEmail, latestLinkSubmission, linkReplyText, planRecheck,
 } from '@/lib/lineageFixRecheck'
 import { saveChainFromLink } from '@/lib/lineageChainSave'
 import { lineageSaveDeps } from '@/lib/lineageChainSaveDeps'
@@ -12,10 +12,11 @@ import { recipientNameOf } from '@/lib/lineageFaultNotice'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
 import { logActivity } from '@/lib/activityLog'
+import { escapeLike } from '@/lib/likeEscape'
 
 export const dynamic = 'force-dynamic'
 
-// "בדוק מצב תיקון" — תיק אחד לפי ת.ז. או דרכון. ראו lib/lineageFixRecheck.ts.
+// "בדוק מצב תיקון" — תיק אחד לפי ת.ז., דרכון או מייל (השדה email בכרטסת, בלי הבדל אותיות). ראו lib/lineageFixRecheck.ts.
 //   GET  ?doc=<ת.ז./דרכון> או ?id=<כרטסת> → מה נשמר בקישור ומתי, דור אחר דור,
 //        מה "בדוק שוב" יעשה, ונוסח מענה. קריאה בלבד.
 //   POST { id, action: 'recheck' } → תואם: מחיל (ממתין לאישור ראשוני); לא תואם: מעדכן סיבה.
@@ -48,16 +49,21 @@ export async function GET(req: NextRequest) {
   const url = new URL(req.url)
   let id = url.searchParams.get('id')?.trim() || ''
   if (!id) {
-    const c = docCandidates(url.searchParams.get('doc') ?? '')
-    if (!c.length) return err('יש להקליד מספר תעודת זהות או דרכון תקין', 400)
+    const q = url.searchParams.get('doc') ?? ''
+    const email = emailCandidate(q)
+    const c = email ? [] : docCandidates(q)
+    if (!email && !c.length) return err('יש להקליד מספר תעודת זהות, דרכון או כתובת מייל תקינים', 400)
     const list = `(${c.join(',')})`
-    const { data, error } = await db.from('beneficiaries')
-      .select('id, id_number, full_name, family_name, eligibility_status')
-      .or(`id_number.in.${list},spouse_id_number.in.${list}`)
-      .limit(10)
+    const base = db.from('beneficiaries').select('id, id_number, full_name, family_name, eligibility_status')
+    const { data, error } = await (email
+      ? base.ilike('email', escapeLike(email))
+      : base.or(`id_number.in.${list},spouse_id_number.in.${list}`)
+    ).limit(10)
     if (error) return err('החיפוש נכשל', 500)
     const rows = (data ?? []) as { id: string; id_number: string | null; full_name: string | null; family_name: string | null; eligibility_status: string | null }[]
-    if (!rows.length) return err('לא נמצא תיק עם המספר הזה (נבדק גם מספר בן או בת הזוג)', 404)
+    if (!rows.length) {
+      return err(email ? 'לא נמצא תיק עם כתובת המייל הזו' : 'לא נמצא תיק עם המספר הזה (נבדק גם מספר בן או בת הזוג)', 404)
+    }
     if (rows.length > 1) {
       return NextResponse.json({
         matches: rows.map(r => ({ id: r.id, id_number: r.id_number, name: r.family_name || r.full_name, status: r.eligibility_status })),

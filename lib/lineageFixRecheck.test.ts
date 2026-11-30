@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { docCandidates, latestLinkSubmission, linkReplyText, planRecheck, fixStatusEmail, type LinkCheck, type LinkSubmission } from './lineageFixRecheck'
+import { docCandidates, emailCandidate, latestLinkSubmission, linkReplyText, planRecheck, fixStatusEmail, type LinkCheck, type LinkSubmission } from './lineageFixRecheck'
+
+describe('emailCandidate', () => {
+  it('מייל תקין: בלי רווחים ובאותיות קטנות', () => {
+    expect(emailCandidate('  Demo.User@Example.COM ')).toBe('demo.user@example.com')
+  })
+  it('ת.ז., דרכון, ריק וקלט שבור — לא מייל', () => {
+    for (const bad of ['012345678', 'AB123', '', 'a@b', 'a b@c.com', '@x.com', 'a@@x.com']) expect(emailCandidate(bad)).toBeNull()
+  })
+})
 
 describe('docCandidates', () => {
   it('ת.ז.: כמו שהוקלד, עם השלמה ל-9 ספרות ובלי אפסים מובילים', () => {
