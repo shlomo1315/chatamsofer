@@ -4,7 +4,7 @@ import { resolveGates, departmentClosedMessage } from './departmentGates'
 
 const OPEN_AT = '2026-11-10T06:00:00.000Z'
 const raw = (extra: Record<string, unknown> = {}) =>
-  JSON.stringify({ maternity: 'open', gemach: 'closed', financial_aid: 'closed', widows: 'closed', ...extra })
+  JSON.stringify({ maternity: 'open', gemach: 'closed', financial_aid: 'closed', ...extra })
 
 describe('resolveGates — פתיחה אוטומטית', () => {
   it('לפני התאריך: סגור, והתאריך מוחזר', () => {
@@ -24,7 +24,6 @@ describe('resolveGates — פתיחה אוטומטית', () => {
   it('תאריך של גמ"ח לא משפיע על מחלקות אחרות', () => {
     const r = resolveGates(raw({ opens_at: { gemach: OPEN_AT } }), new Date('2027-01-01Z'))
     expect(r.gates.financial_aid).toBe(false)
-    expect(r.gates.widows).toBe(false)
   })
 
   it('תאימות לאחור: בלי opens_at, וגם boolean ישן', () => {

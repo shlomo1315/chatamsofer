@@ -24,8 +24,8 @@ export async function POST(request: NextRequest) {
   await ensureEmailTexts()
   // שער המחלקה — אלמנות ויתומים סגור → לא מקבלים בקשות
   // ⚠️ ?preview= עוקף את השער לבקשה זו בלבד (ראו lib/departmentGates).
-  if (!(await isDepartmentAccessible('widows', request.nextUrl.searchParams.get('preview')))) {
-    return NextResponse.json({ error: departmentClosedMessage('widows'), departmentClosed: true }, { status: 403 })
+  if (!(await isDepartmentAccessible('financial_aid', request.nextUrl.searchParams.get('preview')))) {
+    return NextResponse.json({ error: departmentClosedMessage('financial_aid'), departmentClosed: true }, { status: 403 })
   }
   let body: Record<string, unknown>
   try { body = await request.json() }

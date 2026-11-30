@@ -253,13 +253,13 @@ export function benefitsLinkEmail(
   const widower = maritalStatus === 'אלמן' || maritalStatus === 'אלמנה'
   // ⚠️ מחלקה סגורה (בהגדרות) לא מציגה כפתור בקשה כלל. אם gates לא הועבר —
   // מציגים הכל (תאימות לאחור). מחלקה שאינה מוגדרת נחשבת פתוחה.
-  const deptOpen = (d: 'maternity' | 'gemach' | 'financial_aid' | 'widows') => !gates || gates[d] !== false
+  const deptOpen = (d: 'maternity' | 'gemach' | 'financial_aid') => !gates || gates[d] !== false
   const gap = '<div style="height:10px;font-size:0;line-height:0;">&nbsp;</div>'
   const buttons = [
     (married && deptOpen('maternity')) ? btn(`${base}/?action=birth`, t('btn_birth'), '#fce7f3', '#9d174d') : '',
     deptOpen('gemach') ? btn(`${base}/?action=loan`, t('btn_loan'), '#e0f2fe', '#075985') : '',
     deptOpen('financial_aid') ? btn(`${base}/?action=aid`, t('btn_aid'), '#dcfce7', '#166534') : '',
-    (widower && deptOpen('widows')) ? btn(`${base}/?action=aid`, t('btn_widow'), '#ede9fe', '#5b21b6') : '',
+    (widower && deptOpen('financial_aid')) ? btn(`${base}/?action=aid`, t('btn_widow'), '#ede9fe', '#5b21b6') : '',
     // חלוקת חגים — רק כשהרישום פתוח בפועל. שם החלוקה נכנס לטקסט הכפתור אם יש.
     holiday?.open
       ? btn(`${base}/?action=holiday`,
@@ -926,7 +926,7 @@ export function registrationReceivedEmail(
         married ? gatedBtn(gates?.maternity, `${base}/?action=birth`, t('btn_birth'), '#fce7f3', '#9d174d') : '',
         gatedBtn(gates?.gemach, `${base}/?action=loan`, t('btn_loan'), '#e0f2fe', '#075985'),
         gatedBtn(gates?.financial_aid, `${base}/?action=aid`, t('btn_aid'), '#dcfce7', '#166534'),
-        widowerBen ? gatedBtn(gates?.widows, `${base}/?action=aid`, t('btn_widow'), '#ede9fe', '#5b21b6') : '',
+        widowerBen ? gatedBtn(gates?.financial_aid, `${base}/?action=aid`, t('btn_widow'), '#ede9fe', '#5b21b6') : '',
         // עדכון פרטים אישיים — תמיד פעיל, אינו כפוף לשערי המחלקות
         btn(`${base}/?action=details`, t('btn_details'), '#f1f5f9', '#334155'),
       ].filter(Boolean).join('<div style="height:10px;font-size:0;line-height:0;">&nbsp;</div>')

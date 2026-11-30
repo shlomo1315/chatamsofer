@@ -9,7 +9,7 @@ import { getServiceClient } from '@/lib/apiAuth'
 // יולדות פתוח, השאר סגור.
 //
 // נשמר ב-app_settings תחת מפתח 'department_gates' כ-JSON:
-//   { maternity: 'open', gemach: 'closed', financial_aid: 'closed', widows: 'closed' }
+//   { maternity: 'open', gemach: 'closed', financial_aid: 'closed' }
 // ─────────────────────────────────────────────────────────────────────────────
 
 const GATES_KEY = 'department_gates'
@@ -18,14 +18,13 @@ const GATES_KEY = 'department_gates'
 // ⚠️ 'holidays' הוא מתג-אב: הוא *מעל* מצב הרישום של החלוקה עצמה. חלוקה יכולה
 // להיות פתוחה לרישום ובכל זאת לא תוצג בשום ערוץ אם המתג כאן סגור. כך יש נקודת
 // כיבוי אחת לכל המחלקה, בלי לגעת בחלוקות עצמן.
-export const GATED_DEPARTMENTS = ['maternity', 'gemach', 'financial_aid', 'widows', 'holidays'] as const
+export const GATED_DEPARTMENTS = ['maternity', 'gemach', 'financial_aid', 'holidays'] as const
 export type GatedDepartment = (typeof GATED_DEPARTMENTS)[number]
 
 export const DEPARTMENT_LABELS: Record<GatedDepartment, string> = {
   maternity: 'עזר יולדות',
   gemach: 'גמ"ח הלוואות',
-  financial_aid: 'סיוע רפואי',
-  widows: 'אלמנות ויתומים',
+  financial_aid: 'סיוע (רפואי, אלמנות ויתומים)',
   holidays: 'חלוקות חגים',
 }
 
@@ -36,7 +35,6 @@ export const DEFAULT_GATES: DepartmentGates = {
   maternity: true,
   gemach: false,
   financial_aid: false,
-  widows: false,
   // ⚠️ פתוח כברירת מחדל, ובכוונה: השליטה האמיתית היא registration_open של
   // החלוקה. אילו היה סגור כברירת מחדל, התקנת העדכון הייתה מכבה בשקט ערוץ
   // שעובד — למי שטרם נגע בהגדרות אין רשומה שמורה, והברירה היא שקובעת.
