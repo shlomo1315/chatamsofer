@@ -2,6 +2,7 @@ import { cookies } from 'next/headers'
 import { verifyPortalToken } from '@/lib/portalSession'
 import { getAdminClient } from '@/lib/govData'
 import type { Beneficiary } from '@/types'
+import { kidsFromCard } from '@/lib/aidPrefillKids'
 import type { AidPrefill } from './AidWizard'
 
 // צאצא שמחובר לאזור האישי מקבל את הפרטים מהכרטיס. בלי סשן: טופס מלא כמו בקישור.
@@ -20,6 +21,7 @@ export async function loadPrefill(): Promise<{ who: string; prefill: AidPrefill 
       phone: s(b.phone), phone2: s(b.phone2), email: s(b.email), marital: s(b.marital_status),
       address: s(b.address), city: s(b.city),
       wife: { name: s(b.spouse_name), id: s(b.spouse_id_number), birth: s(b.spouse_birth_date).slice(0, 10), phone: s(b.spouse_phone) },
+      kids: kidsFromCard(b.children),
     },
   }
 }
