@@ -8,6 +8,8 @@ import { ensureEmailTexts } from '@/lib/emailTextsStore'
 import { logActivity } from '@/lib/activityLog'
 import { isAutoDeepReason, isUncheckedDeepReason } from '@/lib/earlyLineageGate'
 import { isTooFewReason } from '@/lib/minGenerations'
+import { fetchAllRows } from '@/lib/fetchAllRows'
+import { readChain, suggestNode, indexNodesByName, type TreeNode } from '@/lib/unlinkedSuggest'
 import { LINEAGE_LINK_DAYS, linkSentRecently, type InquiryRow } from '@/lib/lineageInquiryTag'
 
 // ── בירור סדר הדורות: שליחת הקישור לתיקון וסימון התשובה ──
@@ -41,9 +43,21 @@ export function autoSendSkipReason(ben: AutoSendBen, now = Date.now()): string |
   return null
 }
 
-const BEN_COLUMNS = 'id, full_name, family_name, spouse_name, marital_status, email, lineage_node_id, eligibility_status, deep_review_reason, lineage_link_sent_at, lineage_inquiry_returned_at'
+const BEN_COLUMNS = 'id, full_name, family_name, spouse_name, marital_status, email, lineage_node_id, lineage_chain, eligibility_status, deep_review_reason, lineage_link_sent_at, lineage_inquiry_returned_at'
+
+/** צומת השורש לפי שרשרת שהוזנה: ההתאמה העמוקה ביותר, רק אם אינה דו-משמעית. */
+async function rootFromChain(db: SupabaseClient, rawChain: unknown): Promise<string | null> {
+  const chain = readChain(rawChain)
+  if (!chain.length) return null
+  const nodes = await fetchAllRows<TreeNode>((from, to) =>
+    db.from('lineage_nodes').select('id, name, generation, parent_id').range(from, to))
+  if (nodes.error) return null
+  const s = suggestNode(chain, indexNodesByName(nodes.rows))
+  return s && !s.ambiguous ? s.nodeId : null
+}
 
 type BenRow = AutoSendBen & {
+  lineage_chain?: unknown
   id: string; full_name: string | null; family_name?: string | null
   spouse_name?: string | null; marital_status?: string | null
 }
@@ -64,8 +78,12 @@ export async function sendLineageFixLink(
 ): Promise<SendLinkResult> {
   const email = (opts.email ?? '').trim() || (ben.email ?? '').trim()
   if (!email || !isValidEmail(email)) return { ok: false, error: 'לצאצא אין כתובת מייל תקינה — יש להזין אחת', status: 400 }
-  if (!ben.lineage_node_id) {
-    return { ok: false, error: 'לצאצא אין שיוך לעץ הדורות — יש לשייך אותו לצומת לפני שליחת הקישור', status: 400 }
+  // 🔴 צאצא בלי lineage_node_id עדיין יכול לקבל קישור: שורש הענף נלקח מהשרשרת
+  // שהוא עצמו הזין, אם הדור העמוק ביותר שנמצא בעץ חד-משמעי. הכרטסת לא משויכת
+  // מחדש כאן — זה נשאר החלטה של המנהל.
+  const rootNodeId = ben.lineage_node_id || await rootFromChain(db, ben.lineage_chain)
+  if (!rootNodeId) {
+    return { ok: false, error: 'לצאצא אין שיוך לעץ הדורות, ולא נמצא בעץ ענף מתאים לפי השרשרת שהזין — יש לשייך אותו לצומת לפני שליחת הקישור', status: 400 }
   }
 
   await ensureEmailTexts()
@@ -77,7 +95,7 @@ export async function sendLineageFixLink(
 
   const { error } = await db.from('lineage_share_invites').insert({
     token,
-    root_node_id: ben.lineage_node_id,
+    root_node_id: rootNodeId,
     beneficiary_id: ben.id,
     mode: 'order',
     expires_at: expiresAt,
@@ -103,7 +121,7 @@ export async function sendLineageFixLink(
   await logActivity(db, {
     userId: opts.userId ?? null, action: 'lineage_order_link_sent',
     entityType: 'beneficiary', entityId: ben.id,
-    details: { email, rootNodeId: ben.lineage_node_id, ...(opts.auto ? { auto: true } : {}) },
+    details: { email, rootNodeId, ...(opts.auto ? { auto: true } : {}) },
   })
   return { ok: true, link, sentTo: email }
 }
