@@ -115,7 +115,7 @@
 .aidui .mgrline{display:flex;align-items:center;gap:var(--s3);font-size:var(--t-sm);color:var(--muted);margin-bottom:var(--s5);flex-wrap:wrap}
 .aidui .mgrline .ltr{color:var(--ink);font-weight:500}
 .aidui .mgrline a{color:var(--navy-3);font-weight:500}
-.aidui .counters{display:grid;grid-template-columns:repeat(6,1fr);gap:var(--s2);margin-bottom:var(--s5)}
+.aidui .counters{display:grid;grid-template-columns:repeat(8,1fr);gap:var(--s2);margin-bottom:var(--s5)}
 .aidui .ctr{border:1px solid var(--line);background:var(--card);border-radius:var(--r2);padding:var(--s3) var(--s4);text-align:start;display:flex;flex-direction:column;gap:2px;min-height:84px;transition:border-color .15s}
 .aidui .ctr:hover{border-color:#CFC4AC}
 .aidui .ctr .lbl{font-size:var(--t-xs);font-weight:700;display:flex;align-items:center;gap:6px}

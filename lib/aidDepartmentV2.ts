@@ -206,3 +206,9 @@ export function managerMailData(r: AidRowForMail, prev: PrevLike | null, docName
     secretaryNote: r.notes || null,
   }
 }
+
+// לשונית "כללי" היא ברירת המחדל ומכילה את כל הבקשות, בכל סטטוס. שאר הלשוניות מסננות לפי סטטוס תצוגה.
+export type AidTab = 'general' | DisplayStatus
+export const DEFAULT_AID_TAB: AidTab = 'general'
+export const inAidTab = (r: { status: string; decision_reply?: string | null }, tab: AidTab) =>
+  tab === 'general' || displayStatus(r) === tab

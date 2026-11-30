@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import AidIcon from '@/components/admin/AidIcon'
 import DataTable, { type Column } from '@/components/ui/DataTable'
 import {
-  ST, STH, ST_ORDER, REASONS, REASON_LABEL, NEED, isOptionalDoc, displayStatus, parseManagerReply,
+  ST, STH, ST_ORDER, DEFAULT_AID_TAB, inAidTab, type AidTab, REASONS, REASON_LABEL, NEED, isOptionalDoc, displayStatus, parseManagerReply,
   asFamily, asIncome, totalIncome, souls, perCapita, ageFrom, fmtMoney, fmtDate, fmtShort, fmtDateTime,
   sourceLabel, findPrevious, prevText, aidPersonName,
   type AidRowForMail, type AidReason, type DisplayStatus,
@@ -63,7 +63,7 @@ function subLine(r: AidRow, st: DisplayStatus) {
 
 export default function FinancialAidClient({ requests }: { requests: AidRow[] }) {
   const router = useRouter()
-  const [fil, setFil] = useState<DisplayStatus | 'all'>('all')
+  const [fil, setFil] = useState<AidTab>(DEFAULT_AID_TAB)
   const [q, setQ] = useState('')
   const [reason, setReason] = useState<AidReason | ''>('')
   const [src, setSrc] = useState<Src | null>(null)
@@ -95,7 +95,7 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
     const needle = q.trim()
     const digits = needle.replace(/\D/g, '')
     return requests.filter(r => {
-      if (fil !== 'all' && displayStatus(r) !== fil) return false
+      if (!inAidTab(r, fil)) return false
       if (reason && r.aid_type !== reason) return false
       if (src === 'registered' && !r.beneficiary_id) return false
       if (src === 'link' && r.beneficiary_id) return false
@@ -153,9 +153,13 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
       </div>
 
       <div className="counters">
+        <button className="ctr st-general" style={{ background: 'var(--card)' }}
+          aria-pressed={fil === 'general'} onClick={() => setFil('general')}>
+          <span className="lbl">כללי</span><span className="v">{requests.length}</span><span className="h">כל הבקשות</span>
+        </button>
         {ST_ORDER.map(k => (
           <button key={k} className={`ctr st-${k} ${k === 'back' ? 'hot' : ''}`} style={k === 'back' ? undefined : { background: 'var(--card)' }}
-            aria-pressed={fil === k} onClick={() => setFil(fil === k ? 'all' : k)}>
+            aria-pressed={fil === k} onClick={() => setFil(fil === k ? DEFAULT_AID_TAB : k)}>
             <span className="lbl">{ST[k]}</span><span className="v">{counts[k]}</span><span className="h">{STH[k]}</span>
           </button>
         ))}
