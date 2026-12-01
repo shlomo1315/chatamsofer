@@ -47,6 +47,12 @@ export async function POST(request: NextRequest) {
   const chosen = map.get(nodeId)
   if (!chosen) return NextResponse.json({ error: 'הצומת שנבחר אינו קיים בעץ' }, { status: 404 })
 
+  // 🔴 הצומת חייב להיות בדיוק בדור שהמשתמש ביקש לתקן. בלי הבדיקה, בקשה עם
+  // צומת מדור אחר הייתה נשמרת בשקט ומשבשת את הדורות (הדור שנבחר לא היה משתנה).
+  if (typeof atGeneration === 'number' && chosen.generation !== atGeneration) {
+    return NextResponse.json({ error: `הצומת שנבחר שייך לדור ${chosen.generation} ולא לדור ${atGeneration}` }, { status: 400 })
+  }
+
   // walk-up מהצומת שנבחר עד השורש — הדורות 1..(הדור של הצומת), עם הגנה מפני מעגל
   const upChain: ChainEntry[] = []
   const seen = new Set<string>()
