@@ -8,6 +8,7 @@ import { Clock, Check, X, ChevronDown, CheckCircle2, AlertTriangle, Mail, FileTe
 import { createClient } from '@/lib/supabase/client'
 import { goToNextPending } from '@/lib/nextPending'
 import { babiesOf } from '@/lib/babyNames'
+import { endOfBucketMessage, workingBucket } from '@/lib/maternityBuckets'
 import type { MaternityAid, MaternityStatus } from '@/types'
 import { format } from 'date-fns'
 import { useToast } from '@/components/ui/Toast'
@@ -348,6 +349,8 @@ export function StatusControl({ aid, advance, variant = 'pill' }: {
           pendingValues: nextValues,
           currentId: aid.id, detailBase: '/admin/maternity', listPath: '/admin/maternity',
           detailQuery: st ? `?st=${encodeURIComponent(st)}` : '',
+          // נגמרו התיקים בלשונית: הודעה ואז מעבר ל"הכל"
+          onEmpty: () => toast.info(endOfBucketMessage(workingBucket(st, fromStatus))),
         })
       }, 1200)
     }

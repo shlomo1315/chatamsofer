@@ -16,6 +16,7 @@ export async function goToNextPending(
     detailBase: string   // לדוגמה '/admin/loans'
     listPath: string     // לדוגמה '/admin/loans'
     detailQuery?: string // לדוגמה '?st=pending' — שומר את הלשונית שממנה נכנסו
+    onEmpty?: () => void // נקרא כשלא נשארו בקשות, לפני החזרה לרשימה (להודעה למשתמש)
   },
 ) {
   try {
@@ -28,5 +29,6 @@ export async function goToNextPending(
     const data = await res.json()
     if (data?.id) { router.push(`${opts.detailBase}/${data.id}${opts.detailQuery ?? ''}`); return }
   } catch { /* נופלים לרשימה */ }
+  opts.onEmpty?.()
   router.push(opts.listPath)
 }
