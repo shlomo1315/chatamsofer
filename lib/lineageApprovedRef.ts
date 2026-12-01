@@ -10,7 +10,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { normalizeName, husbandName } from './lineageChainDiff'
-import { sameName as samePerson } from './lineageRefAlign'
+import { sameName as samePerson, sameNameLoose } from './lineageRefAlign'
 
 /** בודק שם+דור מול הקובץ המאושר. */
 export type ApprovedRefLookup = (name: string, generation: number) => boolean
@@ -170,13 +170,20 @@ function sameRefName(a: string, b: string): boolean {
 export function buildApprovedRefTree(rows: RefTreeRow[]): ApprovedRefTreeLookup {
   const byKey = new Map(rows.map(r => [r.key, r]))
   return (name, generation, parentName) => {
-    const cands = rows.filter(r => r.generation === generation && sameRefName(r.name, name))
-    if (!cands.length) return false
-    if (generation <= 2 || parentName == null) return true
-    return cands.some(r => {
+    const underParent = (r: RefTreeRow) => {
       const p = r.parent_key ? byKey.get(r.parent_key) : undefined
-      return !!p && sameRefName(p.name, parentName)
-    })
+      return !!p && sameRefName(p.name, parentName as string)
+    }
+    const cands = rows.filter(r => r.generation === generation && sameRefName(r.name, name))
+    if (cands.length) {
+      if (generation <= 2 || parentName == null) return true
+      if (cands.some(underParent)) return true
+    }
+    if (generation <= 2 || parentName == null) return false
+    // 🔴 (1.12) התאמה מרחיבה — רק בין ילדי ההורה הזה, ורק כשהיא חד-משמעית:
+    // "אברהם שרייבר" מול "אברהם סופר שרייבר" (שם משפחה כפול בקובץ). שני אחים
+    // שמתאימים לשם ⇒ לא מנחשים.
+    return rows.filter(r => r.generation === generation && underParent(r) && sameNameLoose(r.name, name)).length === 1
   }
 }
 
