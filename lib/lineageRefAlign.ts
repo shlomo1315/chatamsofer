@@ -49,6 +49,9 @@ const exactKey = (s: string) => normalizeName(s)
 export interface NameParts { husband: string[]; wife: string[]; surname: string; womanOnly: boolean }
 export function nameParts(raw: string): NameParts {
   let s = String(raw ?? '').replace(/בעל\s*["״“”][^"״“”]*["״“”]/g, ' ')
+  // ⚠️ (1.12) כינוי בלי מירכאות שצמוד לשם המשפחה: בקובץ "רבי אברהם שמואל בנימין
+  // בעל הכתב סופר", והמשפחה כותבת "...ומרת חוה לאה סופר". בלי זה דור 2 נפסל.
+  s = s.replace(/\s+בעל\s+ה\S+(?=\s+\S+\s*$)/, ' ')
   s = normalizeName(s).replace(/\([^)]*\)/g, ' ').replace(/\([^)]*$/, ' ').replace(/\s[-–]\s.*$/, ' ')
   const womanOnly = /^(מרת|הרבנית|הצדקנית)\s/.test(s.trim())
   s = stripTitles(s).replace(/\s+/g, ' ').trim()
