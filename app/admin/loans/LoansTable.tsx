@@ -6,7 +6,7 @@ import { SearchBar } from '@/components/admin/system/SearchBar'
 import Link from 'next/link'
 import { Clock, Check, X, Eye, Layers, CheckCircle2, Minus, MessageSquare, MessageSquareWarning, CalendarClock } from 'lucide-react'
 import { usePortalNoteAlerts, PORTAL_NOTES_OPEN } from '@/components/admin/LoanPortalNoteAlert'
-import LoanCardModal from './LoanCardModal'
+import { useRouter } from 'next/navigation'
 import { LoanStatusControl, DeleteLoanButton, PILL } from './LoanControls'
 import type { Loan } from '@/types'
 import { format } from 'date-fns'
@@ -109,7 +109,7 @@ export default function LoansTable({ data, repliedIds = [] }: { data: Loan[]; re
   // הכל דורשת סינון ידני בכל כניסה כדי להגיע אליה.
   const [filter, setFilter] = useState<Filter>('todo')
   const [sub, setSub] = useState<TodoSub>('all')
-  const [openId, setOpenId] = useState<string | null>(null)
+  const router = useRouter()
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortMode>('newest')
 
@@ -331,7 +331,7 @@ export default function LoansTable({ data, repliedIds = [] }: { data: Loan[]; re
 
       {/* Table */}
       <ListTable tc={tc} rows={visibleRows} pg={pg} empty="לא נמצאו הלוואות בסינון זה"
-        onOpen={loan => setOpenId(loan.id)} stopCell={c => stopsNavigation(c.key)}
+        onOpen={loan => router.push(`/admin/loans/${loan.id}`)} stopCell={c => stopsNavigation(c.key)}
         renderCell={(c, loan) => cell(c, loan)}
         actions={loan => (
           <div className="flex items-center gap-2 flex-wrap">
@@ -376,11 +376,6 @@ export default function LoansTable({ data, repliedIds = [] }: { data: Loan[]; re
               </div>
             )}
         </>} />
-      {/* כרטסת קופצת (RecordModal): ניווט בין השורות המסוננות */}
-      {openId && tc.rows.some(x => x.id === openId) && (
-        <LoanCardModal rows={tc.rows} index={tc.rows.findIndex(x => x.id === openId)}
-          onIndex={i => setOpenId(tc.rows[i].id)} onClose={() => setOpenId(null)} />
-      )}
     </div>
   )
 }

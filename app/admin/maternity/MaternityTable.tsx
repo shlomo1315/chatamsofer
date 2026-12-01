@@ -16,7 +16,7 @@ import type { MaternityAid } from '@/types'
 import { useToast } from '@/components/ui/Toast'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
 import SortButtons, { SortMode, applySortMode } from '@/components/ui/SortButtons'
-import MaternityCardModal from './MaternityCardModal'
+
 import { StatusControl, deleteMaternityAid, STATUS_PILL, type MotherRef } from './maternityStatus'
 import { babyNameLabel, type AidNameFields } from '@/lib/babyNames'
 import { matchesBucket, returnedFromInquiry, awaitingInquiryReply, awaitingFixes, BUCKET_LABEL, type MaternityBucket, type BucketAid } from '@/lib/maternityBuckets'
@@ -247,7 +247,6 @@ export default function MaternityTable({ data, showCard, showArrived, hideFilter
   // ברירת המחדל של הסינון — בלשונית הראשית מתחילים ב"ממתין לאישור" (defaultFilter='pending'),
   // כדי שהמזכירות תראה מיד את מה שדורש טיפול ולא את כל הרשימה.
   const [filter, setFilter] = useState<Filter>(defaultFilter)
-  const [openId, setOpenId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortMode>('newest')
   // סינון לפי ההטבה שהיולדת ביקשה (כרטיס / הבראה / שתיהן)
@@ -397,18 +396,6 @@ export default function MaternityTable({ data, showCard, showArrived, hideFilter
     save()
     return save
   }, [restored, viewKey, filter, sort, benefit, query, apFrom, apTo, pg.page])
-
-  // 🔴 E: התיק שפתוח בחלונית אושר ויצא מהלשונית — עוברים לתיק שתפס את מקומו
-  // ברשימה, במקום לסגור את החלונית ולהשאיר את המזכירות לחפש מאיפה להמשיך.
-  const openIdx = openId ? tc.rows.findIndex(x => x.id === openId) : -1
-  const lastOpenIdx = useRef(-1)
-  useEffect(() => {
-    if (!openId) { lastOpenIdx.current = -1; return }
-    if (openIdx >= 0) { lastOpenIdx.current = openIdx; return }
-    const i = Math.min(lastOpenIdx.current, tc.rows.length - 1)
-    setOpenId(i >= 0 ? tc.rows[i].id : null)
-  }, [openId, openIdx, tc.rows])
-
   // תוכן התא לפי מפתח העמודה
   const cell = (key: ColKey, aid: MaternityAid, m?: MotherRef) => {
     switch (key) {
@@ -601,7 +588,7 @@ export default function MaternityTable({ data, showCard, showArrived, hideFilter
 
       {/* Table */}
       <ListTable tc={tc} rows={visibleRows} pg={pg} empty={emptyMessage ?? 'לא נמצאו לידות בסינון זה'}
-        onOpen={aid => setOpenId(aid.id)}
+        onOpen={aid => router.push(`/admin/maternity/${aid.id}`)}
         renderCell={(c, aid) => cell(c.key, aid, aid.beneficiary as MotherRef | undefined)}
         actionsHead="פעולות"
         actions={aid => (
@@ -633,11 +620,6 @@ export default function MaternityTable({ data, showCard, showArrived, hideFilter
               ))}
             </div>
         </>} />
-      {/* כרטסת קופצת (RecordModal): ניווט בין השורות המסוננות */}
-      {openId && tc.rows.some(x => x.id === openId) && (
-        <MaternityCardModal rows={tc.rows} index={tc.rows.findIndex(x => x.id === openId)}
-          onIndex={i => setOpenId(tc.rows[i].id)} onClose={() => setOpenId(null)} />
-      )}
     </div>
   )
 }

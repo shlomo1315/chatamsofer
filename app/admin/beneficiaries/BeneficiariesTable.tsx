@@ -11,7 +11,7 @@ import { approvalLabelOf } from '@/lib/approvalLabel'
 import SortButtons, { SortMode } from '@/components/ui/SortButtons'
 import Pagination from '@/components/ui/Pagination'
 import QuickEmailModal from '@/components/QuickEmailModal'
-import BeneficiaryCardModal from './BeneficiaryCardModal'
+import { useRouter } from 'next/navigation'
 import SendLineageLinkButton from './SendLineageLinkButton'
 import BulkLineageFaultButton from './BulkLineageFaultButton'
 import DeepReviewRecheckButton from './DeepReviewRecheckButton'
@@ -347,7 +347,7 @@ const MARITAL_OPTIONS: { value: string; label: string }[] = [
 
 export default function BeneficiariesTable({ data, counts, total, page, size, status, sort, marital, email = 'all', col = '', dir = 'asc', colFilters = {}, filterOptions = {}, adv = {}, communities = [], cardKeys, headerAction }: Props) {
   const [emailTarget, setEmailTarget] = useState<{ email: string; name: string } | null>(null)
-  const [openIdx, setOpenIdx] = useState<number | null>(null)
+  const router = useRouter()
   const { qInput, setSearch, setStatus, setSort, setMarital, setEmail, setSize, setPage, setColSort, setColFilters, setAdv, clearAdv } =
     useListParams({ sortCols: SORT_COLUMNS })
 
@@ -484,7 +484,7 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
         actionsWeight={1.7}
         arrangeable
         actionsWidth={180}
-        onRowClick={(row) => setOpenIdx(data.findIndex((r) => r.id === row.id))}
+        onRowClick={(row) => router.push(`/admin/beneficiaries/${row.id}`)}
         serverMode
         // 🔴 serverMode + sortFilter = המיון והסינון רצים במסד. סינון
         // בצד הלקוח היה מסנן 50 שורות מתוך 7,066 ומציג תוצאה שנראית
@@ -499,7 +499,7 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
         emptyMessage={qInput ? 'לא נמצאו תוצאות לחיפוש.' : "לא נמצאו צאצאים. לחץ על 'רישום צאצא חדש' להוספה."}
         actions={(row) => (
           <div className="flex items-center gap-1.5">
-            <button type="button" title="פתיחת כרטסת הצאצא" onClick={() => setOpenIdx(data.findIndex((r) => r.id === row.id))} className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-navy transition-colors px-2.5 py-1.5 rounded-lg border border-line hover:border-gold hover:bg-sand">
+            <button type="button" title="פתיחת כרטסת הצאצא" onClick={() => router.push(`/admin/beneficiaries/${row.id}`)} className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-navy transition-colors px-2.5 py-1.5 rounded-lg border border-line hover:border-gold hover:bg-sand">
               <Eye size={14} />
               כרטסת
             </button>
@@ -514,10 +514,6 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
       />
 
       <Pagination page={page} size={size} total={total} onPage={setPage} onSize={setSize} />
-
-      {openIdx !== null && openIdx >= 0 && data[openIdx] && (
-        <BeneficiaryCardModal rows={data} index={openIdx} onIndex={setOpenIdx} onClose={() => setOpenIdx(null)} />
-      )}
 
       {emailTarget && (
         <QuickEmailModal
