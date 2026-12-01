@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { stripYedaPhoneNoise, decodeEntities, detectKvitelEmail, guessRequestType, isAutoReplyMail, isKvitelMailbox, parseKvitelEmailText } from './kvitelEmail'
+import { stripYedaPhoneNoise, decodeEntities, classifyKvitelMail, detectKvitelEmail, guessRequestType, isAutoReplyMail, isKvitelMailbox, parseKvitelEmailText } from './kvitelEmail'
 
 describe('kvitelEmail', () => {
   it('isKvitelMailbox', () => {
@@ -87,6 +87,27 @@ describe('kvitelEmail', () => {
     expect(detectKvitelEmail({ ...base, subject: 'קויטל', fromEmail: 'office@chasamsofer.info' })).toBeNull()
     expect(detectKvitelEmail({ ...base, subject: 'שאלה' })).toBeNull()
     expect(detectKvitelEmail({ ...base, recipients: ['k@chasamsofer.info'], subject: 'שמות' })).toBe('mailbox')
+  })
+
+  it('זיהוי לפי תוכן רק כשהתיבה לא מזוהה (Google מוסר רק את copy@)', () => {
+    const isOrgAddr = (a: string) => /@chasamsofer\.info$/.test(a)
+    const base = { recipients: ['copy@in.chasamsofer.info'], fromEmail: 'ytigross@gmail.com', isOrgAddr, subject: 'שמות' }
+    const names = 'משה בן שרה - רפואה\nדוד בן חנה - פרנסה'
+    expect(detectKvitelEmail({ ...base, text: names, unresolvedMailbox: true })).toBe('content')
+    expect(detectKvitelEmail({ ...base, text: names, unresolvedMailbox: false })).toBeNull()
+    expect(detectKvitelEmail({ ...base, text: names })).toBeNull()
+    expect(detectKvitelEmail({ ...base, text: 'שלום, מתי פתוח המשרד?', unresolvedMailbox: true })).toBeNull()
+    expect(detectKvitelEmail({ ...base, subject: 'Fwd: שמות', text: names, unresolvedMailbox: true })).toBeNull()
+    expect(detectKvitelEmail({ ...base, fromEmail: 'office@chasamsofer.info', text: names, unresolvedMailbox: true })).toBeNull()
+  })
+
+  it('פילוח סוג המייל', () => {
+    const n = (names: number, o: object = {}) => classifyKvitelMail({ names, hasRecording: false, hasFiles: false, auto: false, ...o })
+    expect(n(3)).toBe('names')
+    expect(n(0, { auto: true })).toBe('auto')
+    expect(n(0, { hasRecording: true })).toBe('phone')
+    expect(n(0, { hasFiles: true })).toBe('attachment')
+    expect(n(0)).toBe('unclear')
   })
 
   it('מתעלם מציטוט של מייל קודם', () => {

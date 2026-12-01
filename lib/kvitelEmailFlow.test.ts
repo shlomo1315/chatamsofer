@@ -406,12 +406,23 @@ describe('מייל ל-k@ שלא נאבד בשקט (נתוני דמה)', () => {
     expect(db.tables.kvitel_requests ?? []).toHaveLength(0)
   })
 
-  it('תשובה אוטומטית ו"תודה" בלבד לא נקלטות', async () => {
-    expect(await handleKvitelEmail(db, box({ messageId: '<a>', fromEmail: 'mailer-daemon@x.com', text: 'Delivery failed' })))
-      .toEqual({ ok: true, skipped: 'no-names' })
-    expect(await handleKvitelEmail(db, box({ messageId: '<b>', subject: 'Re: שמות', text: 'תודה רבה!\n> משה בן שרה' })))
-      .toEqual({ ok: true, skipped: 'no-names' })
-    expect(db.tables.kvitel_requests ?? []).toHaveLength(0)
+  it('תשובה אוטומטית ו"תודה" בלבד: נקלטות כמבוטלות, כדי שכל מייל ל-k@ יופיע במערכת', async () => {
+    for (const m of [
+      box({ messageId: '<a>', fromEmail: 'mailer-daemon@x.com', text: 'Delivery failed' }),
+      box({ messageId: '<b>', subject: 'Re: שמות', text: 'תודה רבה!\n> משה בן שרה' }),
+    ]) {
+      expect(await handleKvitelEmail(db, m)).toMatchObject({ ok: true, status: 'cancelled' })
+    }
+    const rows = db.tables.kvitel_requests
+    expect(rows).toHaveLength(2)
+    expect(rows.every(r => r.status === 'cancelled')).toBe(true)
+    expect(String(rows[0].note)).toContain('סוג: תשובה אוטומטית')
+  })
+
+  it('זיהוי לפי תוכן (k@ אבדה בהעברה): רשימת שמות נקלטת לבדיקה, בלי שמות לא נקלטת', async () => {
+    const r = await handleKvitelEmail(db, mail({ subject: 'שמות', text: 'משה בן שרה', viaContent: true }))
+    expect(r.status).toBe('review')
+    expect(String(db.tables.kvitel_requests[0].note)).toContain('זוהה לפי התוכן')
   })
 
   it('תמונה גדולה בלבד: נקלט לבדיקה ידנית עם שם הקובץ והכתובת', async () => {
