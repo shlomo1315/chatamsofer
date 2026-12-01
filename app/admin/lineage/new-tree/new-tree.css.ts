@@ -105,6 +105,11 @@ export const NEW_TREE_CSS = `
 .nt .stb.st-wait{background:#8a5a00}
 .nt .stb.st-dup{background:#5b3a8c}
 .nt .cnt{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.nt .rejbox{margin-top:var(--s4);padding:var(--s3) var(--s4);border:2px solid #b3261e;border-radius:8px;background:#fdf1ef;display:grid;gap:var(--s2)}
+.nt .rejbox textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;background:#fff}
+.nt .btn.reject{margin-top:var(--s3);background:#b3261e;border-color:#b3261e;color:#fff}
+.nt .btn.reject[disabled]{background:#d9b3af;border-color:#d9b3af;cursor:default}
+.nt .rejbox .btn:not(.reject){margin-top:0}
 .nt .dups{margin:0 0 var(--s4);padding:var(--s3) var(--s4);border:2px solid #5b3a8c;border-radius:8px;background:#efe9f7;font-size:var(--t0)}
 .nt .dups>b{display:block;color:#5b3a8c;font-size:var(--t1);margin-bottom:var(--s2)}
 .nt .dg{padding:var(--s2) 0;border-top:1px solid #d6cbe8}

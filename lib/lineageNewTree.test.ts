@@ -148,3 +148,72 @@ describe('שם קצר', () => {
     expect(shortName('מרת רחל בעל רבי דוד')).toBe('מרת רחל')
   })
 })
+
+// ── דחייה מדורגת ──────────────────────────────────────────────────────────────
+import { cleanRejectReason, effectiveEligibility, planNewTreeRejection, registrantsToReject } from './lineageNewTree'
+import { findSiblingDuplicates } from './lineageDupGroups'
+
+describe('דחייה מדורגת: הצמתים', () => {
+  // שורש ← א ← ב ← ג ← ילד1, ילד2 ; ד (אח של א)
+  const tree = [
+    node('r', null, 0, 'verified'), node('a', 'r', 1, 'pending'), node('b', 'a', 2, 'verified'),
+    node('c', 'b', 3, 'pending'), node('k1', 'c', 4, 'pending'), node('k2', 'c', 4, 'rejected'),
+    node('d', 'r', 1, 'pending'),
+  ]
+  it('דחיית ב׳ דוחה את ב׳ ואת כל צאצאיו (גם מאושר), ולא את האבות והאחים', () => {
+    expect(planNewTreeRejection(tree, 'b').sort()).toEqual(['b', 'c', 'k1'])
+  })
+  it('מי שכבר נדחה לא נכלל שוב', () => {
+    expect(planNewTreeRejection(tree, 'b')).not.toContain('k2')
+  })
+  it('עלה: רק הוא עצמו. כבר נדחה: ריק', () => {
+    expect(planNewTreeRejection(tree, 'k1')).toEqual(['k1'])
+    expect(planNewTreeRejection(tree, 'k2')).toEqual([])
+  })
+  it('מעגל בנתונים לא תוקע', () => {
+    const cyc = [node('x', 'y', 1, 'pending'), node('y', 'x', 2, 'pending')]
+    expect(planNewTreeRejection(cyc, 'x').sort()).toEqual(['x', 'y'])
+  })
+})
+
+describe('דחייה מדורגת: סיבה חובה', () => {
+  it('מקבלת טקסט, מנקה רווחים', () => expect(cleanRejectReason('  אין  יחוס \n ברור ')).toBe('אין יחוס ברור'))
+  it('דוחה ריק, רווחים, לא טקסט וארוך מדי', () => {
+    for (const x of ['', '   ', null, undefined, 5, 'א'.repeat(501)]) expect(cleanRejectReason(x)).toBeNull()
+  })
+})
+
+describe('דחייה מדורגת: מספרי זהות נשארים נדחים', () => {
+  const regs = [
+    { id: 'u1', lineage_node_id: 'c', eligibility_status: 'approved' },
+    { id: 'u2', lineage_node_id: 'k1', eligibility_status: 'pending' },
+    { id: 'u3', lineage_node_id: 'k1', eligibility_status: 'rejected' },
+    { id: 'u4', lineage_node_id: 'd', eligibility_status: 'approved' },
+    { id: 'u5', lineage_node_id: null, eligibility_status: 'approved' },
+  ]
+  it('נדחים כל הנרשמים תחת הצמתים שנדחו, בלי מי שכבר נדחה ובלי אחרים', () => {
+    expect(registrantsToReject(regs, ['b', 'c', 'k1']).sort()).toEqual(['u1', 'u2'])
+  })
+  it('נרשם חדש או מאושר תחת צומת נדחה נשאר נדחה עם הסיבה', () => {
+    const e = effectiveEligibility('approved', { status: 'rejected', rejection_reason: 'אין יחוס' })
+    expect(e).toEqual({ status: 'rejected', reason: 'אין יחוס' })
+  })
+  it('תחת צומת לא נדחה, הסטטוס לא משתנה', () => {
+    expect(effectiveEligibility('approved', { status: 'verified' })).toEqual({ status: 'approved', reason: null })
+    expect(effectiveEligibility('pending', null)).toEqual({ status: 'pending', reason: null })
+  })
+})
+
+describe('מיזוג כפילויות', () => {
+  const sib = (id: string, name: string) => ({ id, name, parent_id: 'P', status: 'pending', relation: null, generation: 5 })
+  it('מזהה כפילות, ובהסרת הממוזגים לא נשארת כפילות', () => {
+    const nodes = [sib('1', 'רבי דוד והינדל שישא'), sib('2', 'רבי דוד ומרת הינדל שישא'), sib('3', 'רבי אברהם ושרה כהן')]
+    const groups = findSiblingDuplicates(nodes)
+    expect(groups).toHaveLength(1)
+    const g = groups[0]
+    expect(g.nodeIds.sort()).toEqual(['1', '2'])
+    expect(g.nodeIds).toContain(g.keepId)
+    const after = nodes.filter(x => !g.nodeIds.includes(x.id) || x.id === g.keepId)
+    expect(findSiblingDuplicates(after)).toHaveLength(0)
+  })
+})

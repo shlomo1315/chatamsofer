@@ -16,6 +16,7 @@ export interface NewTreeNode extends ApproveChainNode {
   approved_by: string | null
   approval_source: string | null
   approval_note: string | null
+  rejection_reason?: string | null
 }
 
 export interface GenerationStat { generation: number; total: number; approved: number }
@@ -25,6 +26,7 @@ export const UNDO_WINDOW_MS = 5 * 60 * 1000
 
 export const ACTION_APPROVED = 'lineage_chain_approved'
 export const ACTION_UNDONE = 'lineage_chain_undone'
+export const ACTION_REJECTED = 'lineage_chain_rejected'
 
 const NOTE_PREFIX = 'עץ הדורות החדש'
 
@@ -162,3 +164,54 @@ export function buildLog(rows: LogRow[], staff: Map<string, string>): LogEntry[]
 
 /** התיאור הקצר של מה שהתאשר: "רבי משה" או "רבי משה ועוד 2 אבות". */
 export const shortName = (s: string) => s.replace(/ ומרת.*$/, '').replace(/ בעל .*$/, '')
+
+// ─────────────────────────────────────────────────────────────────────────────
+// דחייה מדורגת (30.11, בהוראת שלמה): דחיית דור דוחה את כל צאצאיו, וכל מי שנרשם
+// תחתיו (מספרי זהות) נשאר "נדחה" לתמיד, גם אם נרשם שוב. הסיבה נשמרת בצומת
+// ומוצגת לנרשם בכניסה. ⚠️ זה מבטל את הכלל הקודם "העץ לא כותב סטטוס לכרטסת".
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const REJECT_REASON_MAX = 500
+
+/** סיבה תקינה (חובה, מנוקה מרווחים) או null. */
+export function cleanRejectReason(x: unknown): string | null {
+  if (typeof x !== 'string') return null
+  const s = x.trim().replace(/\s+/g, ' ')
+  return s && s.length <= REJECT_REASON_MAX ? s : null
+}
+
+/** הצומת וכל צאצאיו (כל הדורות) שעדיין לא נדחו. מוגן מפני מעגלים. */
+export function planNewTreeRejection(
+  nodes: Pick<ApproveChainNode, 'id' | 'parent_id' | 'status'>[], nodeId: string,
+): string[] {
+  const kids = new Map<string, string[]>()
+  for (const n of nodes) if (n.parent_id) kids.set(n.parent_id, [...(kids.get(n.parent_id) ?? []), n.id])
+  const seen = new Set<string>([nodeId])
+  const stack = [nodeId]
+  while (stack.length) {
+    for (const k of kids.get(stack.pop()!) ?? []) {
+      if (!seen.has(k)) { seen.add(k); stack.push(k) }
+    }
+  }
+  const status = new Map(nodes.map(n => [n.id, n.status]))
+  return [...seen].filter(id => status.get(id) !== 'rejected')
+}
+
+export interface RegistrantLite { id: string; lineage_node_id: string | null; eligibility_status: string | null }
+
+/** הנרשמים שמקושרים לאחד הצמתים שנדחו ועוד אינם "נדחה". */
+export function registrantsToReject(regs: RegistrantLite[], rejectedNodeIds: Iterable<string>): string[] {
+  const set = new Set(rejectedNodeIds)
+  return regs.filter(r => r.lineage_node_id && set.has(r.lineage_node_id) && r.eligibility_status !== 'rejected').map(r => r.id)
+}
+
+/**
+ * נרשם (חדש או קיים) שמקושר לצומת נדחה נשאר נדחה, בלי קשר לסטטוס שנכתב לו.
+ * אותו כלל נאכף במסד בטריגר (20261201_lineage_reject_cascade.sql).
+ */
+export function effectiveEligibility(
+  eligibility: string | null, linkedNode: { status: string | null; rejection_reason?: string | null } | null | undefined,
+): { status: string | null; reason: string | null } {
+  if (linkedNode?.status === 'rejected') return { status: 'rejected', reason: linkedNode.rejection_reason ?? null }
+  return { status: eligibility, reason: null }
+}

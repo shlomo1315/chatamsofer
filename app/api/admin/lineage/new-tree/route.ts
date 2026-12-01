@@ -5,8 +5,8 @@ import { fetchAllRows } from '@/lib/fetchAllRows'
 import { invalidateLineageCache } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
 import {
-  ACTION_APPROVED, ACTION_UNDONE, batchNote, buildLog, checkUndo, generationStats, isBlocked,
-  planNewTreeApproval, type NewTreeNode,
+  ACTION_APPROVED, ACTION_REJECTED, ACTION_UNDONE, batchNote, buildLog, checkUndo, generationStats, isBlocked,
+  planNewTreeApproval, planNewTreeRejection, cleanRejectReason, registrantsToReject, type NewTreeNode,
 } from '@/lib/lineageNewTree'
 
 export const dynamic = 'force-dynamic'
@@ -22,7 +22,7 @@ export const dynamic = 'force-dynamic'
 // ⚠️ החישוב והחסימה (כפילות/פסול) נעשים מחדש בשרת — לא סומכים על הלקוח.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const COLS = 'id, name, parent_id, generation, status, relation, approved_at, approved_by, approval_source, approval_note'
+const COLS = 'id, name, parent_id, generation, status, relation, approved_at, approved_by, approval_source, approval_note, rejection_reason'
 const CHUNK = 200
 
 type Admin = NonNullable<ReturnType<typeof getServiceClient>>
@@ -69,7 +69,7 @@ export async function GET() {
     .map(l => ({ ...l, canUndo: !l.undone && checkUndo(nodes.rows, l.batchId, now, isAdmin).ok }))
 
   return NextResponse.json({
-    nodes: nodes.rows.map(n => ({ id: n.id, name: n.name, parent_id: n.parent_id, generation: n.generation, status: n.status, relation: n.relation })),
+    nodes: nodes.rows.map(n => ({ id: n.id, name: n.name, parent_id: n.parent_id, generation: n.generation, status: n.status, relation: n.relation, rejection_reason: n.rejection_reason ?? null })),
     generations: generationStats(nodes.rows),
     notDup: [...notDup.set],
     log,
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
   const admin = getServiceClient()
   if (!admin) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
 
-  const body = await req.json().catch(() => null) as { action?: string; nodeId?: string; batchId?: string } | null
+  const body = await req.json().catch(() => null) as { action?: string; nodeId?: string; batchId?: string; reason?: unknown } | null
   if (!body) return NextResponse.json({ error: 'בקשה לא תקינה' }, { status: 400 })
 
   const loaded = await loadNodes(admin)
@@ -123,6 +123,54 @@ export async function POST(req: NextRequest) {
       details: { batchId, selfId: nodeId, selfName: self.name, ids, count: ids.length },
     })
     return NextResponse.json({ ok: true, batchId, changed, ids })
+  }
+
+  if (body.action === 'reject') {
+    const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+    const self = nodes.find(n => n.id === nodeId)
+    if (!self) return NextResponse.json({ error: 'האדם לא נמצא בעץ' }, { status: 404 })
+    const reason = cleanRejectReason(body.reason)
+    if (!reason) return NextResponse.json({ error: 'חובה לכתוב סיבת דחייה (עד 500 תווים)' }, { status: 400 })
+
+    // הצומת וכל צאצאיו. דחייה גוברת גם על מאושר, ולכן אין סינון לפי סטטוס.
+    const ids = planNewTreeRejection(nodes, nodeId)
+    if (!ids.length) return NextResponse.json({ error: 'האדם כבר נדחה' }, { status: 409 })
+    const at = new Date().toISOString()
+    const patch = {
+      status: 'rejected', rejection_reason: reason, rejected_at: at, rejected_by: staff.userId,
+      updated_at: at,
+    }
+    let changed = 0
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const { data, error } = await admin.from('lineage_nodes').update(patch)
+        .in('id', ids.slice(i, i + CHUNK)).select('id')
+      if (error) return NextResponse.json({ error: error.message, changed }, { status: 500 })
+      changed += data?.length ?? 0
+    }
+
+    // כל הנרשמים (מספרי זהות) שמקושרים לצמתים שנדחו: נדחים עם הסיבה. הטריגר במסד
+    // שומר שיישארו כך גם כשייכנסו או יירשמו שוב.
+    const regs: { id: string; lineage_node_id: string | null; eligibility_status: string | null }[] = []
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const { data, error } = await admin.from('beneficiaries').select('id, lineage_node_id, eligibility_status')
+        .in('lineage_node_id', ids.slice(i, i + CHUNK))
+      if (error) return NextResponse.json({ error: error.message, changed }, { status: 500 })
+      regs.push(...((data ?? []) as typeof regs))
+    }
+    const regIds = registrantsToReject(regs, ids)
+    for (let i = 0; i < regIds.length; i += CHUNK) {
+      const { error } = await admin.from('beneficiaries').update({
+        eligibility_status: 'rejected', rejection_reason: reason, rejected_at: at, rejected_by: staff.userId,
+      }).in('id', regIds.slice(i, i + CHUNK))
+      if (error) return NextResponse.json({ error: error.message, changed }, { status: 500 })
+    }
+
+    invalidateLineageCache()
+    await logActivity(admin, {
+      userId: staff.userId, action: ACTION_REJECTED, entityType: 'lineage_node', entityId: nodeId,
+      details: { selfId: nodeId, selfName: self.name, reason, ids, count: ids.length, registrants: regIds.length },
+    })
+    return NextResponse.json({ ok: true, changed, ids, registrants: regIds.length })
   }
 
   if (body.action === 'undo') {

@@ -10,7 +10,7 @@ import {
 } from '@/lib/lineageNewTree'
 import { NEW_TREE_CSS } from './new-tree.css'
 
-interface SlimNode { id: string; name: string; parent_id: string | null; generation: number; status: string; relation: string | null }
+interface SlimNode { id: string; name: string; parent_id: string | null; generation: number; status: string; relation: string | null; rejection_reason?: string | null }
 interface LogItem { batchId: string; selfId: string; selfName: string; count: number; at: string; by: string; undone: boolean; canUndo: boolean }
 interface Payload { nodes: SlimNode[]; generations: GenerationStat[]; notDup: string[]; log: LogItem[] }
 
@@ -50,6 +50,8 @@ export default function NewTreePage() {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [just, setJust] = useState<Set<string>>(new Set())
+  const [rejecting, setRejecting] = useState(false)
+  const [reason, setReason] = useState('')
 
   const load = useCallback(async () => {
     try {
@@ -126,6 +128,11 @@ export default function NewTreePage() {
     if (!cur) return
     const j = await post({ action: 'approve', nodeId: cur.id })
     if (j) { setJust(new Set(j.ids ?? [])); await load() }
+  }
+  async function reject() {
+    if (!cur || !reason.trim()) return
+    const j = await post({ action: 'reject', nodeId: cur.id, reason })
+    if (j) { setRejecting(false); setReason(''); setJust(new Set()); await load() }
   }
   async function mergeGroup(g: DupGroup) {
     const names = g.nodeIds.map(id => byId.get(id)?.name ?? '').join('\n')
@@ -247,7 +254,15 @@ export default function NewTreePage() {
                 </div>
               )}
 
-              {!approved && (
+              {cur.status === 'rejected' && (
+                <div className="block" role="status">
+                  <b>נדחה</b>
+                  {cur.rejection_reason ? <p>סיבת הדחייה: {cur.rejection_reason}</p> : <p>לא נרשמה סיבה.</p>}
+                  <p>כל הצאצאים שמתחתיו נדחים, והנרשמים תחתיו נשארים נדחים ורואים את הסיבה בכניסה.</p>
+                </div>
+              )}
+
+              {!approved && cur.status !== 'rejected' && (
                 <>
                   <div className="lbl">מה יקרה כשתאשר</div>
                   {blocked && (
@@ -291,6 +306,25 @@ export default function NewTreePage() {
                   </ul>
                   <button className="btn main" disabled>מאושר</button>
                 </>
+              )}
+
+              {cur.status !== 'rejected' && (
+                rejecting ? (
+                  <div className="rejbox">
+                    <label htmlFor="rej-reason"><b>סיבת הדחייה (חובה)</b></label>
+                    <textarea id="rej-reason" rows={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} />
+                    <p className="note">
+                      הדחייה תחול על {short} ועל {fmt(descendants)} מצאצאיו, וכל מי שנרשם תחתיהם יישאר נדחה לתמיד,
+                      גם אם יירשם שוב. הסיבה תוצג להם בכניסה.
+                    </p>
+                    <button className="btn reject" disabled={busy || !reason.trim()} onClick={reject}>
+                      {busy ? 'דוחה…' : `דחה את ${short} ואת כל צאצאיו`}
+                    </button>
+                    <button className="btn" disabled={busy} onClick={() => { setRejecting(false); setReason('') }}>ביטול</button>
+                  </div>
+                ) : (
+                  <button className="btn reject" disabled={busy} onClick={() => setRejecting(true)}>דחה דור זה…</button>
+                )
               )}
 
               {actionError && <p className="err" role="alert">{actionError}</p>}
