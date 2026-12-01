@@ -146,7 +146,9 @@ describe('POST /api/admin/lineage-fix-status', () => {
 
   it('מייל: נשלח רק לתיק הזה, עם הסיבה וקישור תיקון חדש', async () => {
     const d = await (await post({ id: 'b1', action: 'email' })).json()
-    expect(d).toEqual({ ok: true, sentTo: 'family@example.com' })
+    expect(d).toMatchObject({ ok: true, sentTo: 'family@example.com' })
+    expect(d.html).toBe(mails[0].html)
+    expect(d.subject).toBe(mails[0].subject)
     expect(mails).toHaveLength(1)
     expect(mails[0].html).toContain('משה')
     expect(mails[0].html).toMatch(/\/lineage-review\/[\w-]{10,}/)
