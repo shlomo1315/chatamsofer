@@ -11,6 +11,7 @@ export default function WelcomeModal() {
   useEffect(() => {
     if (sessionStorage.getItem('welcomeUser')) {
       sessionStorage.removeItem('welcomeUser')
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- הדגל נקרא מ-sessionStorage, שאינו קיים ברינדור בשרת
       setVisible(true)
       return
     }
