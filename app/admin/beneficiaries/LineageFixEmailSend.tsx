@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { Mail } from 'lucide-react'
 import { requestErrorMessage } from '@/lib/lineageFaultNotice'
-import { FIX_SENDERS } from '@/lib/lineageFixSenders'
+import { FIX_SENDERS, splitBold, plainReply } from '@/lib/lineageFixSenders'
 
 // שליחת מייל התיקון למשפחה — משותף ל"בדוק מצב תיקון" ול"מה התקלה":
 // בחירת כתובת שולחת, אישור, ו-POST ל-/api/admin/lineage-fix-status (action: 'email').
@@ -61,4 +61,35 @@ export default function LineageFixEmailSend({ beneficiaryId, email, sender, onSe
       {notice && <p className="rounded-lg bg-sand/60 p-3 text-sm font-medium text-navy-dark" role="status">{notice}</p>}
     </section>
   )
+}
+
+/** נוסח המענה כשורות, עם המשפט המודגש (סימון **) מוצג בהדגשה. */
+export function FixReplyBody({ text }: { text: string }) {
+  return (
+    <>
+      {text.split('\n').map((line, i) => (
+        <span key={i} className="block">
+          {splitBold(line).map((p, j) => (p.bold ? <strong key={j} className="font-extrabold text-ink">{p.text}</strong> : p.text))}
+          {!line && ' '}
+        </span>
+      ))}
+    </>
+  )
+}
+
+/** העתקה: HTML עם הדגשה + טקסט רגיל בלי סימונים. נופל לטקסט רגיל אם הדפדפן לא תומך. */
+export async function copyFixReply(text: string): Promise<void> {
+  const plain = plainReply(text)
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const html = `<div dir="rtl">${text.split('\n').map(l => `<p>${splitBold(l).map(p => (p.bold ? `<strong>${esc(p.text)}</strong>` : esc(p.text))).join('')}</p>`).join('')}</div>`
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([plain], { type: 'text/plain' }),
+      })])
+      return
+    } catch { /* ממשיכים לטקסט רגיל */ }
+  }
+  await navigator.clipboard.writeText(plain)
 }

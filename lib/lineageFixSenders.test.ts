@@ -23,3 +23,26 @@ describe('שולחי "בדוק מצב תיקון"', () => {
     expect(m.html).toContain('לכתובת t@chasamsofer.info עם פירוט')
   })
 })
+
+describe('משפט האזהרה המודגש', () => {
+  const sub = { at: '2026-11-28T10:00:00Z', token: null, root_node_id: null, reviewer_name: null, chain: [{ generation: 1, name: 'א', relation: 'son' }] }
+  const check = { ok: false, failedGeneration: 3, reason: 'בדור 3 נבחר שם שגוי', rows: [{ generation: 3, name: 'ב', ok: false, expected: [] }] }
+  it('הנוסח מכיל את המשפט החדש מודגש, ולא את הישן', async () => {
+    const { linkReplyText } = await import('./lineageFixRecheck')
+    const { FIX_BOLD_WARNING } = await import('./lineageFixSenders')
+    const t = linkReplyText(sub as never, check as never)
+    expect(t).toContain(`**${FIX_BOLD_WARNING}**`)
+    expect(t).not.toContain('ולא להקליד אותם')
+    expect(t).not.toContain('יש לבחור מתוך הרשימה שבקישור')
+  })
+  it('במייל המשפט בתוך strong, ובטקסט הרגיל בלי כוכביות', async () => {
+    const { linkReplyText } = await import('./lineageFixRecheck')
+    const { FIX_BOLD_WARNING, plainReply } = await import('./lineageFixSenders')
+    const text = withRecheckNote(linkReplyText(sub as never, check as never), 't@chasamsofer.info')
+    const m = fixStatusEmail({ recipientName: 'כהן', text, link: 'https://x/y' })
+    expect(m.html).toContain(`<strong>${FIX_BOLD_WARNING}</strong>`)
+    expect(m.html).not.toContain('**')
+    expect(plainReply(text)).toContain(FIX_BOLD_WARNING)
+    expect(plainReply(text)).not.toContain('**')
+  })
+})

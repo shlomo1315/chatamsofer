@@ -6,7 +6,7 @@ import type { LinkCheck, RecheckPlan } from '@/lib/lineageFixRecheck'
 import type { ChainStep } from '@/lib/lineageChainEdit'
 import { LineageFaultView, type FaultData } from './LineageFaultButton'
 import { FIX_DEFAULT_SENDER, withRecheckNote } from '@/lib/lineageFixSenders'
-import { FixSenderSelect, fixEmailConfirm, sendFixEmail } from './LineageFixEmailSend'
+import { FixSenderSelect, FixReplyBody, copyFixReply, fixEmailConfirm, sendFixEmail } from './LineageFixEmailSend'
 
 // "בדוק מצב תיקון" — מקלידים ת.ז., דרכון או מייל של משפחה שפנתה, ורואים מה היא שמרה
 // בקישור התיקון ומתי, באיזה דור זה לא תואם לקובץ המאושר ומה מצופה שם, ונוסח
@@ -56,7 +56,7 @@ export function LineageFixStatusView({ d, onAction, busy, notice, sender, onSend
   }
   const c = d.linkCheck
   const copy = async () => {
-    try { await navigator.clipboard.writeText(withRecheckNote(d.replyText, sender)); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* דפדפן בלי הרשאה */ }
+    try { await copyFixReply(withRecheckNote(d.replyText, sender)); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* דפדפן בלי הרשאה */ }
   }
   return (
     <div className="space-y-5 p-5 text-sm">
@@ -115,7 +115,7 @@ export function LineageFixStatusView({ d, onAction, busy, notice, sender, onSend
             {copied ? <><Check size={14} /> הועתק</> : <><Copy size={14} /> העתקה</>}
           </button>
         </div>
-        <pre dir="rtl" className="whitespace-pre-wrap rounded-lg border border-line bg-sand/40 p-3 font-sans text-sm">{withRecheckNote(d.replyText, sender)}</pre>
+        <pre dir="rtl" className="whitespace-pre-wrap rounded-lg border border-line bg-sand/40 p-3 font-sans text-sm"><FixReplyBody text={withRecheckNote(d.replyText, sender)} /></pre>
       </section>
 
       <Actions d={d} onAction={onAction} busy={busy} notice={notice} sender={sender} onSender={onSender} inline />

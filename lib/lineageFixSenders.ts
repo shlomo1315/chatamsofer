@@ -30,3 +30,16 @@ export function withRecheckNote(text: string, senderEmail: string): string {
   if (lines[lines.length - 1] === SIGN) return [...lines.slice(0, -1), note, SIGN].join('\n')
   return `${text}\n${note}`
 }
+
+/** משפט האזהרה המודגש בנוסח המענה. בטקסט הוא עטוף ב-** (סימון הדגשה), ובמסך ובמייל מוצג מודגש. */
+export const FIX_BOLD_WARNING = 'שימו לב! במידה ואתם מזינים דור ידני כשיש כבר את השם בתוך המערכת באותו דור המערכת תדחה אוטומטית את הבקשה שלכם!!!'
+
+/** מפרק שורה לקטעים רגילים ומודגשים לפי סימון **. */
+export function splitBold(line: string): { text: string; bold: boolean }[] {
+  return line.split('**').map((text, i) => ({ text, bold: i % 2 === 1 })).filter(p => p.text)
+}
+
+/** הנוסח בלי סימוני ההדגשה (טקסט רגיל להעתקה). */
+export function plainReply(text: string): string {
+  return text.replace(/\*\*/g, '')
+}

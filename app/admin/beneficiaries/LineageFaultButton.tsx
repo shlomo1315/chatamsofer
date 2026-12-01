@@ -4,7 +4,7 @@ import { SearchCheck, X, Copy, Check } from 'lucide-react'
 import { requestErrorMessage } from '@/lib/lineageFaultNotice'
 import type { FaultExplanation } from '@/lib/lineageFaultExplain'
 import { FIX_DEFAULT_SENDER, withRecheckNote } from '@/lib/lineageFixSenders'
-import LineageFixEmailSend from './LineageFixEmailSend'
+import LineageFixEmailSend, { FixReplyBody, copyFixReply } from './LineageFixEmailSend'
 import { ROW_ACTION_BTN } from './rowActionStyle'
 
 // "מה התקלה" — למשפחה שעונה "מילאנו, הכול תקין": באיזה דור השרשרת נשברת, מה
@@ -23,7 +23,7 @@ export function LineageFaultView({ d, sender }: { d: FaultData; sender?: string 
   const [copied, setCopied] = useState(false)
   const reply = sender ? withRecheckNote(d.replyText, sender) : d.replyText
   const copy = async () => {
-    try { await navigator.clipboard.writeText(reply); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* דפדפן בלי הרשאה */ }
+    try { await copyFixReply(reply); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* דפדפן בלי הרשאה */ }
   }
   const bad = d.rows.find(r => r.ok === false)
   const last = d.answers[0]
@@ -92,7 +92,7 @@ export function LineageFaultView({ d, sender }: { d: FaultData; sender?: string 
             {copied ? <><Check size={14} /> הועתק</> : <><Copy size={14} /> העתקה</>}
           </button>
         </div>
-        <pre dir="rtl" className="whitespace-pre-wrap break-words rounded-lg border border-line bg-sand/40 p-3 font-sans text-sm">{reply}</pre>
+        <pre dir="rtl" className="whitespace-pre-wrap break-words rounded-lg border border-line bg-sand/40 p-3 font-sans text-sm"><FixReplyBody text={reply} /></pre>
       </section>
     </div>
   )
