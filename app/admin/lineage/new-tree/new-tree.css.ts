@@ -92,7 +92,23 @@ export const NEW_TREE_CSS = `
 .nt .node.ok .dot{background:var(--ok)}
 .nt .node.up{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok-bg);border-style:dashed}
 .nt .node.sel{box-shadow:0 0 0 2px var(--ink);border-style:solid;border-color:var(--ink)}
-.nt .node.fade{opacity:.45}
+.nt .node.st-ok{background:var(--ok-bg);border-color:var(--ok);border-width:2px}
+.nt .node.st-ok .dot{background:var(--ok)}
+.nt .node.st-no{background:#f6dcd7;border-color:#b3261e;border-width:2px}
+.nt .node.st-no .dot{background:#b3261e}
+.nt .node.st-wait{background:#fff4d6;border-color:#d99a00;border-width:2px}
+.nt .node.st-wait .dot{background:#d99a00}
+.nt .badges{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px;font-weight:600}
+.nt .stb{display:inline-block;padding:1px 10px;border-radius:999px;font-size:12px;font-weight:800;line-height:1.6;color:#fff}
+.nt .stb.st-ok{background:#1f6b3d}
+.nt .stb.st-no{background:#b3261e}
+.nt .stb.st-wait{background:#8a5a00}
+.nt .stb.st-dup{background:#5b3a8c}
+.nt .cnt{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.nt .dups{margin:0 0 var(--s4);padding:var(--s3) var(--s4);border:2px solid #5b3a8c;border-radius:8px;background:#efe9f7;font-size:var(--t0)}
+.nt .dups>b{display:block;color:#5b3a8c;font-size:var(--t1);margin-bottom:var(--s2)}
+.nt .dg{padding:var(--s2) 0;border-top:1px solid #d6cbe8}
+.nt .dg .btn.merge{margin-top:var(--s2);min-height:40px;padding:6px 12px;background:#5b3a8c;border-color:#5b3a8c;color:#fff}
 .nt .node small{display:block;font-weight:600;font-size:11px;color:var(--ok)}
 .nt .node.kid{font-weight:600;font-size:var(--t0);padding:6px 10px}
 .nt .kidnote{text-align:center;font-size:var(--t0);color:var(--mut);margin-top:var(--s1)}

@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Users } from 'lucide-react'
+import { findSiblingDuplicates, type DupGroup } from '@/lib/lineageDupGroups'
 import {
   descendantCount, isBlocked, planNewTreeApproval, shortName,
   type GenerationStat, type NewTreeNode,
@@ -15,10 +17,29 @@ interface Payload { nodes: SlimNode[]; generations: GenerationStat[]; notDup: st
 const KIDS_SHOWN = 12
 const fmt = (n: number) => n.toLocaleString('en-US')
 
+const STATUS: Record<string, { cls: string; label: string }> = {
+  verified: { cls: 'st-ok', label: 'מאושר' },
+  rejected: { cls: 'st-no', label: 'נדחה' },
+}
+const statusOf = (s: string | null) => STATUS[s ?? ''] ?? { cls: 'st-wait', label: 'ממתין לאישור' }
+
 function when(iso: string) {
   const diff = Date.now() - Date.parse(iso)
   if (diff < 60_000) return 'עכשיו'
   return new Date(iso).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+function Badges({ status, children, grand, dup }: { status: string | null; children: number; grand: number; dup: boolean }) {
+  const st = statusOf(status)
+  return (
+    <span className="badges">
+      <span className={`stb ${st.cls}`}>{st.label}</span>
+      <span className="cnt" title={`${children} ילדים בדור הבא, ${grand} נכדים`}>
+        <Users size={14} aria-hidden /><b className="num">{fmt(children)}</b> ילדים · <b className="num">{fmt(grand)}</b> נכדים
+      </span>
+      {dup && <span className="stb st-dup">כפילות</span>}
+    </span>
+  )
 }
 
 export default function NewTreePage() {
@@ -67,16 +88,32 @@ export default function NewTreePage() {
   const genStat = useMemo(() => new Map((data?.generations ?? []).map(g => [g.generation, g])), [data])
   const descendants = useMemo(() => (cur ? descendantCount(nodes, cur.id) : 0), [nodes, cur])
 
+  const counts = useCallback((id: string) => {
+    const ch = kidsOf.get(id) ?? []
+    return { children: ch.length, grand: ch.reduce((s, k) => s + (kidsOf.get(k.id)?.length ?? 0), 0) }
+  }, [kidsOf])
+
+  const dupGroups = useMemo(() => findSiblingDuplicates(nodes, notDup), [nodes, notDup])
+  const dupOf = useMemo(() => {
+    const m = new Map<string, DupGroup>()
+    for (const g of dupGroups) for (const id of g.nodeIds) m.set(id, g)
+    return m
+  }, [dupGroups])
+  const shownDups = useMemo(() => {
+    const ids = new Set([...path.map(n => n.id), ...(cur ? (kidsOf.get(cur.id) ?? []).map(k => k.id) : [])])
+    return dupGroups.filter(g => g.nodeIds.some(id => ids.has(id)))
+  }, [dupGroups, path, cur, kidsOf])
+
   const hits = useMemo(() => {
     const s = q.trim()
     if (s.length < 2) return []
     return nodes.filter(n => n.name.includes(s)).slice(0, 8)
   }, [q, nodes])
 
-  async function post(body: object) {
+  async function post(body: object, url = '/api/admin/lineage/new-tree') {
     setBusy(true); setActionError('')
     try {
-      const r = await fetch('/api/admin/lineage/new-tree', {
+      const r = await fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       })
       const j = await r.json().catch(() => null)
@@ -89,6 +126,14 @@ export default function NewTreePage() {
     if (!cur) return
     const j = await post({ action: 'approve', nodeId: cur.id })
     if (j) { setJust(new Set(j.ids ?? [])); await load() }
+  }
+  async function mergeGroup(g: DupGroup) {
+    const names = g.nodeIds.map(id => byId.get(id)?.name ?? '').join('\n')
+    if (!window.confirm(`למזג ${g.nodeIds.length} כפילויות לצומת אחד בשם:\n${g.suggestedName}\n\nהילדים והנרשמים יעברו לצומת שנשאר.\n\n${names}`)) return
+    const j = await post({
+      keepId: g.keepId, mergeIds: g.nodeIds.filter(id => id !== g.keepId), finalName: g.suggestedName,
+    }, '/api/admin/lineage/merge')
+    if (j) await load()
   }
   async function undo(batchId: string) {
     const j = await post({ action: 'undo', batchId })
@@ -145,12 +190,13 @@ export default function NewTreePage() {
                     <div className="g">דור {n.generation}<small>{g ? `${fmt(g.approved)}/${fmt(g.total)} בדור` : ''}</small></div>
                     <div className="tnodes">
                       <button
-                        className={`node${n.status === 'verified' ? ' ok' : ''}${stepIds.has(n.id) && !isSel ? ' up' : ''}${isSel ? ' sel' : ''}${just.has(n.id) ? ' just' : ''}`}
+                        className={`node ${statusOf(n.status).cls}${stepIds.has(n.id) && !isSel ? ' up' : ''}${isSel ? ' sel' : ''}${just.has(n.id) ? ' just' : ''}`}
                         onClick={() => { setSelId(n.id); setJust(new Set()); setActionError('') }}
                       >
                         <span className="dot" />
                         <span><bdi>{n.name}</bdi>
                           {just.has(n.id) ? <small>✓ אושר עכשיו</small> : stepIds.has(n.id) && !isSel ? <small>↑ יאושר איתו</small> : null}
+                          <Badges status={n.status} {...counts(n.id)} dup={dupOf.has(n.id)} />
                         </span>
                       </button>
                     </div>
@@ -167,9 +213,10 @@ export default function NewTreePage() {
                   <div>
                     <div className="tnodes">
                       {kids.slice(0, KIDS_SHOWN).map(k => (
-                        <button key={k.id} className={`node kid${k.status === 'verified' ? ' ok' : ''}${just.has(k.id) ? '' : ' fade'}`}
+                        <button key={k.id} className={`node kid ${statusOf(k.status).cls}`}
                           onClick={() => { setSelId(k.id); setJust(new Set()); setActionError('') }}>
-                          <span className="dot" /><bdi>{k.name}</bdi>
+                          <span className="dot" />
+                          <span><bdi>{k.name}</bdi><Badges status={k.status} {...counts(k.id)} dup={dupOf.has(k.id)} /></span>
                         </button>
                       ))}
                       {kids.length > KIDS_SHOWN && <span className="more">ועוד {fmt(kids.length - KIDS_SHOWN)}</span>}
@@ -184,7 +231,21 @@ export default function NewTreePage() {
           <div>
             <aside className="card act" aria-live="polite">
               <h2><bdi>{cur.name}</bdi></h2>
-              <div className="gtag">דור {cur.generation}</div>
+              <div className="gtag">דור {cur.generation} · <span className={`stb ${statusOf(cur.status).cls}`}>{statusOf(cur.status).label}</span></div>
+
+              {shownDups.length > 0 && (
+                <div className="dups" role="region" aria-label="כפילויות">
+                  <b>כפילויות ({shownDups.length}) בשרשרת ובילדים</b>
+                  {shownDups.map(g => (
+                    <div key={g.key} className="dg">
+                      <div>דור {g.generation}: {g.nodeIds.map((id, j) => (
+                        <span key={id}>{j > 0 && ' · '}<bdi>{byId.get(id)?.name}</bdi></span>
+                      ))}</div>
+                      <button className="btn merge" disabled={busy} onClick={() => mergeGroup(g)}>מזג לצומת אחד</button>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {!approved && (
                 <>
