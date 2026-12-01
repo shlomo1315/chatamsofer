@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { GitBranch, X, Check, Copy } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
+import { ROW_ACTION_BTN } from './rowActionStyle'
 
 // כפתור שליחת קישור אישי לתיקון סדר הדורות.
 //
@@ -51,7 +52,7 @@ export default function SendLineageLinkButton({
         <button type="button"
           onClick={e => { e.stopPropagation(); e.preventDefault(); setOpen(true) }}
           title="שליחת קישור לתיקון סדר הדורות"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-navy transition-colors">
+          className={ROW_ACTION_BTN}>
           <GitBranch size={14} /> דורות
         </button>
       ) : (

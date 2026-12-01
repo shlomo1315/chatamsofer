@@ -11,6 +11,7 @@ import { earlyOk, mismatchReason, FIX_MISMATCH_PREFIX } from './lineageChainSave
 import { rel, type ChainStep } from './lineageChainEdit'
 import { EARLY_DEPTH } from './lineageDeviation'
 import { escapeHtml, shell } from './emailTemplates'
+import { FIX_BOLD_WARNING, splitBold } from './lineageFixSenders'
 import type { ApprovedRefTreeLookup } from './lineageApprovedRef'
 
 /**
@@ -151,23 +152,24 @@ export function linkReplyText(sub: LinkSubmission | null, check: LinkCheck | nul
   if (bad?.expected.length) {
     body += `\nברשימה המאושרת מופיעים בדור ${g}${parent?.name ? ` אחרי ${parent.name}` : ''}: ${bad.expected.join(', ')}.`
   }
-  return `שלום רב,\nבדקנו את התיקון ששלחתם בקישור. ${body}\nאת חמשת הדורות הראשונים מהחתם סופר יש לבחור מתוך הרשימה שבקישור, ולא להקליד אותם. נא להיכנס לקישור המצורף, לתקן ולשמור.\n${SIGN}`
+  return `שלום רב,\nבדקנו את התיקון ששלחתם בקישור. ${body}\n**${FIX_BOLD_WARNING}**\nנא להיכנס לקישור המצורף, לתקן ולשמור.\n${SIGN}`
 }
 
 /** מייל אישי לתיק אחד: הסיבה במילים + כפתור לקישור תיקון חדש. */
-export function fixStatusEmail(opts: { recipientName: string; text: string; link: string }): { subject: string; html: string } {
+export function fixStatusEmail(opts: { recipientName: string; text: string; link: string; contact?: string }): { subject: string; html: string } {
+  const contact = opts.contact ?? 'igud@chasamsofer.info'
   // השורה הראשונה ("שלום רב,") והחתימה מוחלפות בפתיח ובחתימה של התבנית
   const lines = opts.text.split('\n').filter(l => l.trim() && l !== 'שלום רב,' && l !== SIGN)
   const body = `
     <p style="margin:0 0 14px;font-size:16px;">שלום רב למשפחת ${escapeHtml(opts.recipientName)},</p>
-    ${lines.map(l => `<p style="margin:0 0 12px;font-size:15px;line-height:1.7;">${escapeHtml(l)}</p>`).join('')}
+    ${lines.map(l => `<p style="margin:0 0 12px;font-size:15px;line-height:1.7;">${splitBold(l).map(p => (p.bold ? `<strong>${escapeHtml(p.text)}</strong>` : escapeHtml(p.text))).join('')}</p>`).join('')}
     <div style="text-align:center;margin:8px 0 18px;">
       <a href="${escapeHtml(opts.link)}" style="display:inline-block;background:#4f46e5;color:#fff;font-size:16px;font-weight:800;text-decoration:none;border-radius:12px;padding:14px 32px;">
         לתיקון סדר הדורות
       </a>
     </div>
     <p style="margin:0;color:#94a3b8;font-size:12px;">הקישור אישי ותקף ל-30 יום.</p>
-    <p style="margin:10px 0 0;color:#cbd5e1;font-size:11px;">לפניות: <a href="mailto:igud@chasamsofer.info" style="color:#a5b4fc;text-decoration:none;">igud@chasamsofer.info</a></p>
+    <p style="margin:10px 0 0;color:#cbd5e1;font-size:11px;">לפניות: <a href="mailto:${escapeHtml(contact)}" style="color:#a5b4fc;text-decoration:none;">${escapeHtml(contact)}</a></p>
   `
   return {
     subject: `סדר הדורות שלכם — מה צריך לתקן (${opts.recipientName})`,
