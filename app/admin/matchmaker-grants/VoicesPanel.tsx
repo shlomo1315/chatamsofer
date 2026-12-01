@@ -1,0 +1,78 @@
+'use client'
+import { useRef, useState } from 'react'
+import { Upload, Trash2 } from 'lucide-react'
+import { VOICE_MESSAGES, voiceFileUrl, type VoiceId, type VoiceMap } from '@/lib/matchmaker/conferenceVoices'
+import { VOICE_TEXTS } from '@/lib/telephony/matchmakers/conferenceTurn'
+import { fileToWav8k } from '@/lib/matchmaker/wav'
+
+const API = '/api/admin/matchmaker-grants/conference/voices'
+const btnCls = 'h-9 px-3 inline-flex items-center gap-2 rounded-lg font-bold text-sm'
+
+// הקלטות המערכת: כרטיס לכל הודעה בשיחה, עם הטקסט, נגן, העלאה והחלפה. הודעה בלי קובץ מושמעת בטקסט הזמני.
+export default function VoicesPanel({ voices, canEdit, onChanged }: { voices: VoiceMap; canEdit: boolean; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState<VoiceId | null>(null)
+  const [error, setError] = useState('')
+  const inputs = useRef<Partial<Record<VoiceId, HTMLInputElement | null>>>({})
+  const missing = VOICE_MESSAGES.filter(m => !voices[m.id]).length
+
+  async function upload(id: VoiceId, file: File) {
+    setBusy(id); setError('')
+    try {
+      const wav = await fileToWav8k(file).catch(() => null)
+      if (!wav) { setError('לא הצלחנו לפענח את הקובץ. נסו קובץ שמע אחר (mp3, wav, m4a)'); return }
+      const res = await fetch(`${API}/${id}`, { method: 'PUT', headers: { 'Content-Type': 'audio/wav' }, body: wav as BodyInit })
+      if (!res.ok) { setError((await res.json().catch(() => null))?.error ?? 'ההעלאה נכשלה'); return }
+      await onChanged()
+    } finally { setBusy(null) }
+  }
+
+  async function remove(id: VoiceId) {
+    if (!window.confirm('למחוק את ההקלטה? ההודעה תחזור לטקסט הזמני.')) return
+    setBusy(id); setError('')
+    try {
+      const res = await fetch(`${API}/${id}`, { method: 'DELETE' })
+      if (!res.ok) { setError((await res.json().catch(() => null))?.error ?? 'המחיקה נכשלה'); return }
+      await onChanged()
+    } finally { setBusy(null) }
+  }
+
+  return (
+    <div className="rounded-xl border border-line bg-paper p-4 space-y-3">
+      <div>
+        <h3 className="font-bold text-navy">הקלטות המערכת</h3>
+        <p className="text-sm text-ink-soft">
+          לכל הודעה בשיחה מעלים הקלטה משלכם, בכל פורמט שמע (המרה אוטומטית). בשיחה תושמע ההקלטה, ובהיעדרה הטקסט הזמני.
+          {missing > 0 ? ` חסרות ${missing} מתוך ${VOICE_MESSAGES.length} הקלטות.` : ' כל ההודעות מוקלטות.'}
+        </p>
+      </div>
+      {error && <div role="alert" className="rounded-lg bg-red-50 text-red-700 px-3 py-2 text-sm">{error}</div>}
+      <ol className="space-y-3">
+        {VOICE_MESSAGES.map((m, i) => {
+          const file = voices[m.id]
+          return (
+            <li key={m.id} className={`rounded-lg border bg-white p-3 space-y-2 ${file ? 'border-line' : 'border-red-300'}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-navy">{i + 1}. {m.label}</span>
+                <span className={`text-xs font-bold rounded-full px-2 py-0.5 ${file ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>{file ? 'הוקלט' : 'חסר'}</span>
+              </div>
+              <p className="text-sm text-ink-soft">{VOICE_TEXTS[m.id]}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                {file && <audio controls preload="none" src={voiceFileUrl(file)} className="h-8 w-full max-w-[240px]" aria-label={`הקלטה: ${m.label}`} />}
+                {canEdit && <>
+                  <input ref={el => { inputs.current[m.id] = el }} type="file" accept="audio/*" className="hidden" aria-label={`קובץ שמע: ${m.label}`}
+                    onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(m.id, f) }} />
+                  <button type="button" disabled={busy !== null} onClick={() => inputs.current[m.id]?.click()} className={`${btnCls} bg-navy text-white disabled:opacity-50`}>
+                    <Upload className="w-4 h-4" />{busy === m.id ? 'מעלה...' : file ? 'החלפה' : 'העלאה'}
+                  </button>
+                  {file && <button type="button" disabled={busy !== null} onClick={() => remove(m.id)} className={`${btnCls} border border-line bg-white text-red-700 disabled:opacity-50`}>
+                    <Trash2 className="w-4 h-4" />מחיקה
+                  </button>}
+                </>}
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
+}

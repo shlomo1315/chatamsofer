@@ -1,8 +1,10 @@
 // רישום לכנס השדכנים בטלפון — לוגיקה טהורה (בלי מסד). הזרימה קבועה, וכל פנייה היא צעד אחד:
 // נייד (הקשה, # = הנייד שממנו התקשרו) ← שם (הקלטה) ← עיר (הקלטה) ← תקנון (1 לאישור) ← שמירה.
 // השלב הבא הוא הראשון שעוד אין לו תשובה ב-REQUEST המצטבר. שורה נשמרת רק אחרי אישור התקנון.
-import { askDigits, goodbye, menu, say } from '../modules'
-import type { TlFile, TlParams, TlResult } from '../types'
+// כל הודעה מושמעת מההקלטה ששלמה העלה (VoiceMap), ואם אין, מהטקסט הזמני.
+import { hangup } from '../modules'
+import { voiceFiles, type VoiceId, type VoiceMap } from '@/lib/matchmaker/conferenceVoices'
+import type { TlFile, TlParams, TlResponse, TlResult } from '../types'
 
 export const INTRO = 'שלום וברכה, הינכם מועברים לרישום.'
 export const ASK_MOBILE = 'הזן מספר נייד וסולמית לסיום, או הקש סולמית לשמירת הנייד שממנו התקשרתם כעת.'
@@ -16,6 +18,24 @@ export const TERMS_CONFIRM = 'לאישור התקנון הקישו 1.'
 export const NOT_APPROVED = 'התקנון לא אושר, ולכן ההרשמה לא נקלטה. שלום'
 export const THANKS = 'ההרשמה נקלטה בהצלחה. שלום'
 export const ALREADY = 'נרשמת כבר במערכת בהצלחה. שלום'
+export const FAIL = 'שגיאת שרת. נא להתקשר שוב מאוחר יותר'
+
+/** הטקסט הזמני של כל הודעה: מושמע כשלא הועלתה הקלטה. */
+export const VOICE_TEXTS: Record<VoiceId, string> = {
+  intro: INTRO, ask_mobile: ASK_MOBILE, bad_mobile: BAD_MOBILE, no_caller: NO_CALLER, give_up: GIVE_UP,
+  ask_name: ASK_NAME, ask_city: ASK_CITY, terms: TERMS_DEFAULT, terms_confirm: TERMS_CONFIRM,
+  not_approved: NOT_APPROVED, thanks: THANKS, already: ALREADY, fail: FAIL,
+}
+
+const SITE = (process.env.NEXT_PUBLIC_SITE_URL || 'https://chasamsofer.co.il').replace(/\/$/, '')
+
+/** הודעה לשיחה: ההקלטה שהועלתה, ואם אין, הטקסט הזמני. כמה מזהים = הודעה אחת ברצף. */
+export const msg = (voices: VoiceMap, ...ids: VoiceId[]): TlFile[] =>
+  ids.flatMap((id) => voiceFiles(voices, id, VOICE_TEXTS[id], SITE))
+
+/** הודעה ואז ניתוק. */
+export const bye = (voices: VoiceMap, ...ids: VoiceId[]): TlResponse[] =>
+  [{ type: 'simpleMessage', files: msg(voices, ...ids) }, hangup()]
 
 export const MAX_MOBILE_ATTEMPTS = 3
 const MOBILE_RE = /^05\d{8}$/
@@ -29,62 +49,54 @@ const recordingOf = (params: TlParams, name: string): string | undefined => {
   return t ? t.slice(0, MAX_PATH) : undefined
 }
 
-/**
- * ההקלטה שמוקראת כתקנון, מההגדרה בלשונית (app_settings): ריק = טקסט זמני,
- * כתובת https = קובץ מהכתובת, אחרת = שם קובץ שהועלה לטכנוליין.
- */
-export function termsFilesFromSetting(value: string | null | undefined): TlFile[] {
-  const v = (value ?? '').trim()
-  if (!v) return say(TERMS_DEFAULT)
-  if (/^https:\/\//i.test(v)) {
-    const last = v.split('?')[0].split('/').pop() ?? ''
-    return [{ fileLink: v, fileName: /^[\w.-]{1,80}$/.test(last) ? last : 'terms.mp3' }]
-  }
-  return [{ fileName: v.slice(0, 120) }]
-}
-
 export type ConferenceTurn = {
   /** הנייד המאומת, כשכבר נקלט (לבדיקת "נרשם כבר") */
   mobile?: string
   /** מה לשמור, רק אחרי אישור התקנון */
   save?: { mobile: string; nameAudio: string; cityAudio: string }
-  /** true כשהצעד הבא הוא התקנון (כדי לטעון את ההקלטה מההגדרות) */
-  needsTerms: boolean
   result: TlResult
 }
 
-export function conferenceTurn(params: TlParams, callerPhone: string, termsFiles: TlFile[] = say(TERMS_DEFAULT)): ConferenceTurn {
+const askMobile = (voices: VoiceMap, n: number, lead: VoiceId[]): TlResponse => ({
+  type: 'getDTMF', name: `mobile${n}`, max: 10, min: 1, timeout: 6, skipKey: '#', skipValue: 'SKIP', confirmType: 'no',
+  files: msg(voices, ...lead, 'ask_mobile'),
+})
+
+export function conferenceTurn(params: TlParams, callerPhone: string, voices: VoiceMap = {}): ConferenceTurn {
   // 1. נייד: משתנה חדש לכל ניסיון, כדי שערך ישן לא ידלג על השלב
   let mobile: string | undefined
-  let lastBad: string | undefined
+  let lastBad: VoiceId[] = ['bad_mobile']
   for (let n = 1; n <= MAX_MOBILE_ATTEMPTS && !mobile; n++) {
     const raw = params[`mobile${n}`]
-    if (raw === undefined) {
-      const files = n === 1 ? say(INTRO, ASK_MOBILE) : say(lastBad ?? BAD_MOBILE, ASK_MOBILE)
-      return { needsTerms: false, result: askDigits(`mobile${n}`, 10, files, { min: 1 }) }
-    }
+    if (raw === undefined) return { result: askMobile(voices, n, n === 1 ? ['intro'] : lastBad) }
     const v = String(raw).trim()
     if (v === 'SKIP') {
       if (isMobile(callerPhone)) mobile = callerPhone
-      else lastBad = `${NO_CALLER} ${BAD_MOBILE}`
+      else lastBad = ['no_caller', 'bad_mobile']
     } else if (isMobile(v)) mobile = v
-    else lastBad = BAD_MOBILE
+    else lastBad = ['bad_mobile']
   }
-  if (!mobile) return { needsTerms: false, result: goodbye(GIVE_UP) }
+  if (!mobile) return { result: bye(voices, 'give_up') }
 
   // 2-3. שם ועיר (הקלטה, סיום בסולמית)
   const nameAudio = recordingOf(params, 'name')
-  if (!nameAudio) return { mobile, needsTerms: false, result: { type: 'record', name: 'name', max: 20, min: 1, confirm: 'no', maskLog: true, files: say(ASK_NAME) } }
+  if (!nameAudio) return { mobile, result: { type: 'record', name: 'name', max: 20, min: 1, confirm: 'no', maskLog: true, files: msg(voices, 'ask_name') } }
   const cityAudio = recordingOf(params, 'city')
-  if (!cityAudio) return { mobile, needsTerms: false, result: { type: 'record', name: 'city', max: 20, min: 1, confirm: 'no', maskLog: true, files: say(ASK_CITY) } }
+  if (!cityAudio) return { mobile, result: { type: 'record', name: 'city', max: 20, min: 1, confirm: 'no', maskLog: true, files: msg(voices, 'ask_city') } }
 
   // 4. תקנון: הקראה והקשה על 1
   const terms = params.terms
   if (terms === undefined) {
-    return { mobile, needsTerms: true, result: menu('terms', ['1'], [...termsFiles, ...say(TERMS_CONFIRM)], { times: 2, timeout: 8 }) }
+    return {
+      mobile,
+      result: {
+        type: 'simpleMenu', name: 'terms', enabledKeys: '1', times: 2, timeout: 8, errorReturn: 'ERROR',
+        files: msg(voices, 'terms', 'terms_confirm'),
+      },
+    }
   }
-  if (String(terms).trim() !== '1') return { mobile, needsTerms: false, result: goodbye(NOT_APPROVED) }
+  if (String(terms).trim() !== '1') return { mobile, result: bye(voices, 'not_approved') }
 
   // 5. אושר: שמירה וסיום
-  return { mobile, needsTerms: false, save: { mobile, nameAudio, cityAudio }, result: goodbye(THANKS) }
+  return { mobile, save: { mobile, nameAudio, cityAudio }, result: bye(voices, 'thanks') }
 }
