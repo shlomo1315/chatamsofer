@@ -513,7 +513,8 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
         }}
         emptyMessage={qInput ? 'לא נמצאו תוצאות לחיפוש.' : "לא נמצאו צאצאים. לחץ על 'רישום צאצא חדש' להוספה."}
         actions={(row) => (
-          <div className="flex flex-nowrap items-center gap-1.5">
+          // שני כפתורים בשורה; כפתור שלישי יורד לשורה מתחת ונשאר בתוך העמודה
+          <div className="flex max-w-[11rem] flex-wrap items-center gap-1.5">
             <button type="button" title="פתיחת כרטסת הצאצא" onClick={() => router.push(`/admin/beneficiaries/${row.id}`)} className={ROW_ACTION_BTN}>
               <Eye size={14} />
               כרטסת
