@@ -506,6 +506,8 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
   // אדם חריג (אינו צאצא) — אין לו ייחוס. מסתירים טאב עץ הדורות ואת באנר
   // הבדיקה המעמיקה. (undefined לפני שהעמודה קיימת → falsy → התנהגות רגילה.)
   const isSpecial = (beneficiary as { is_special?: boolean }).is_special === true
+  const rejectionText = (beneficiary.rejection_reason ?? '').trim()
+    || ((beneficiary as { deep_review_reason?: string | null }).deep_review_reason ?? '').trim()
   const approvalLabel = approvalLabelOf(beneficiary)
 
   // ── Tab: פרטים אישיים ──
@@ -945,10 +947,11 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
               )}
             </p>
           </div>
-          {(beneficiary.rejection_reason ?? '').trim() ? (
+          {/* דחייה אוטומטית (פחות מ-7 דורות) שמורה ב-deep_review_reason, לא ב-rejection_reason */}
+          {rejectionText ? (
             <div className="rounded-xl bg-white border border-red-100 px-4 py-2.5">
               <p className="text-xs font-semibold text-red-400 uppercase mb-0.5">סיבת הדחייה</p>
-              <p className="text-sm font-medium text-red-900 whitespace-pre-wrap">{beneficiary.rejection_reason}</p>
+              <p className="text-sm font-medium text-red-900 whitespace-pre-wrap">{rejectionText}</p>
             </div>
           ) : (
             <p className="text-sm text-red-700">לא צוינה סיבת דחייה.</p>

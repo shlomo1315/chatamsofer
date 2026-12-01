@@ -518,6 +518,8 @@ export async function handlePublicRegister(request: NextRequest, channel?: Regis
     // 'pending' (בדיקה רגילה) או 'deep_review' (סטייה ביחוס בתוך 5 הדורות)
     eligibility_status: eligibilityStatus,
     ...(statusReason ? { deep_review_reason: statusReason } : {}),
+    // דחייה אוטומטית: גם הסיבה והמועד, כדי שהבאנר באדמין לא יציג "לא צוינה סיבת דחייה"
+    ...(tooFew ? { rejection_reason: statusReason, rejected_at: new Date().toISOString() } : {}),
     is_active: true,
     // באיזה אופן נרשם — נשמר בעת הרישום, כי בדיעבד אין דרך להבדיל בין ערוץ לערוץ
     registration_source: registrationSource,
