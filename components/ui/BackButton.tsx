@@ -11,8 +11,8 @@ export default function BackButton({ fallback, className }: { fallback: string; 
   }
   return (
     <button onClick={onClick} aria-label="חזרה"
-      className={className ?? 'inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-800'}>
-      <ArrowRight size={18} />חזרה
+      className={className ?? 'inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-navy-dark bg-navy px-3.5 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-navy-dark active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold'}>
+      <ArrowRight size={16} />חזרה
     </button>
   )
 }
