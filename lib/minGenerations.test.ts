@@ -72,3 +72,22 @@ describe('קישור לתיקון למי שנדחה בגלל הדורות', () =
     expect(autoSendSkipReason({ ...ben, deep_review_reason: 'החלטת מזכירות' })).not.toBeNull()
   })
 })
+
+describe('registrationGeneration (דור הנרשם ברישום)', () => {
+  it('שרשרת עד העוגן (6) + צמתים שהוקלדו מתחתיו (2) = דור 8, לא נדחה', async () => {
+    const { registrationGeneration } = await import('./minGenerations')
+    const g = registrationGeneration(chainTo(6), 6, 2)
+    expect(g).toBe(8)
+    expect(tooFewGenerations(g)).toBe(false)
+  })
+  it('שרשרת שכוללת כבר את הנרשם לא מנופחת, ובלי שרשרת הדור נגזר מהעוגן', async () => {
+    const { registrationGeneration } = await import('./minGenerations')
+    expect(registrationGeneration(chainTo(7), 6, 1)).toBe(7)
+    expect(registrationGeneration(null, 5, 1)).toBe(6)
+    expect(registrationGeneration(null, null, 0)).toBeNull()
+  })
+  it('דור 6 אמיתי עדיין נדחה', async () => {
+    const { registrationGeneration } = await import('./minGenerations')
+    expect(tooFewGenerations(registrationGeneration(chainTo(6), 5, 1))).toBe(true)
+  })
+})
