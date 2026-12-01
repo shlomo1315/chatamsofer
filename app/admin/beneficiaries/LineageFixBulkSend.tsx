@@ -5,6 +5,7 @@ import { Send } from 'lucide-react'
 import { requestErrorMessage } from '@/lib/lineageFaultNotice'
 import { FIX_DEFAULT_SENDER, FIX_SENDERS } from '@/lib/lineageFixSenders'
 import { FIX_BULK_BATCH, type BulkPerson } from '@/lib/lineageFixBulk'
+import { FixConfirmBar } from './LineageFixEmailSend'
 import { MailFrame } from './LineageFixMailSent'
 import s from './LineageFixMail.module.css'
 
@@ -46,6 +47,7 @@ function BulkModal({ onClose, onSent }: { onClose: () => void; onSent: (ids: str
   const [mail, setMail] = useState<{ name: string; to: string | null; html: string } | null>(null)
   const [results, setResults] = useState<Result[]>([])
   const [skipped, setSkipped] = useState(0)
+  const [asking, setAsking] = useState(false)
   const mailSeq = useRef(0)
 
   useEffect(() => { const raf = requestAnimationFrame(() => setOn(true)); return () => cancelAnimationFrame(raf) }, [])
@@ -78,7 +80,7 @@ function BulkModal({ onClose, onSent }: { onClose: () => void; onSent: (ids: str
 
   const send = async () => {
     if (!prev || !total) return
-    if (!window.confirm(`לשלוח עכשיו מייל תיקון אישי ל-${total} משפחות מהכתובת ${sender}? לכל משפחה ייווצר קישור תיקון חדש, ואי אפשר לבטל אחרי השליחה.`)) return
+    setAsking(false)
     setPhase('sending'); setError(''); setResults([])
     const ids = prev.toSend.map(p => p.id)
     for (let i = 0; i < ids.length; i += FIX_BULK_BATCH) {
@@ -177,6 +179,12 @@ function BulkModal({ onClose, onSent }: { onClose: () => void; onSent: (ids: str
             </div>
           </div>
         </div>
+        {asking && (
+          <div style={{ padding: '0 20px 12px' }}>
+            <FixConfirmBar question={`לשלוח עכשיו מייל תיקון אישי ל-${total} משפחות מהכתובת ${sender}? לכל משפחה ייווצר קישור תיקון חדש, ואי אפשר לבטל אחרי השליחה.`}
+              yes={`אישור ושליחה ל-${total}`} onYes={send} onNo={() => setAsking(false)} />
+          </div>
+        )}
         <div className={s.bf}>
           <p className={`${s.note} ${error ? s.noteErr : ''}`} role="status">
             {error || (busy ? 'שולח. אפשר להישאר בחלון עד הסיום.' : phase === 'ready' ? 'המייל של כל משפחה שונה. דפדף בחצים כדי לראות כמה דוגמאות לפני השליחה.' : '')}
@@ -184,7 +192,7 @@ function BulkModal({ onClose, onSent }: { onClose: () => void; onSent: (ids: str
           {phase !== 'done' && <button type="button" className={`${s.btn} ${s.btnGhost}`} onClick={close} style={{ visibility: busy ? 'hidden' : undefined }}>ביטול</button>}
           {phase === 'done'
             ? <button type="button" className={`${s.btn} ${s.btnPrimary}`} onClick={onClose}>חזרה לטבלה</button>
-            : <button type="button" className={`${s.btn} ${s.btnPrimary}`} disabled={busy || phase === 'loading' || !total} onClick={send}>
+            : <button type="button" className={`${s.btn} ${s.btnPrimary}`} disabled={busy || phase === 'loading' || !total || asking} onClick={() => setAsking(true)}>
                 {busy ? 'שולח…' : `שלח ל-${total} משפחות`}
               </button>}
         </div>
