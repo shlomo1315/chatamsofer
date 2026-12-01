@@ -155,7 +155,8 @@ export function linkReplyText(sub: LinkSubmission | null, check: LinkCheck | nul
 }
 
 /** מייל אישי לתיק אחד: הסיבה במילים + כפתור לקישור תיקון חדש. */
-export function fixStatusEmail(opts: { recipientName: string; text: string; link: string }): { subject: string; html: string } {
+export function fixStatusEmail(opts: { recipientName: string; text: string; link: string; contact?: string }): { subject: string; html: string } {
+  const contact = opts.contact ?? 'igud@chasamsofer.info'
   // השורה הראשונה ("שלום רב,") והחתימה מוחלפות בפתיח ובחתימה של התבנית
   const lines = opts.text.split('\n').filter(l => l.trim() && l !== 'שלום רב,' && l !== SIGN)
   const body = `
@@ -167,7 +168,7 @@ export function fixStatusEmail(opts: { recipientName: string; text: string; link
       </a>
     </div>
     <p style="margin:0;color:#94a3b8;font-size:12px;">הקישור אישי ותקף ל-30 יום.</p>
-    <p style="margin:10px 0 0;color:#cbd5e1;font-size:11px;">לפניות: <a href="mailto:igud@chasamsofer.info" style="color:#a5b4fc;text-decoration:none;">igud@chasamsofer.info</a></p>
+    <p style="margin:10px 0 0;color:#cbd5e1;font-size:11px;">לפניות: <a href="mailto:${escapeHtml(contact)}" style="color:#a5b4fc;text-decoration:none;">${escapeHtml(contact)}</a></p>
   `
   return {
     subject: `סדר הדורות שלכם — מה צריך לתקן (${opts.recipientName})`,
