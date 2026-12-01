@@ -350,7 +350,9 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
   const dl = recipientDeadlineState(dist.centers_deadline ?? null, dist.centers_deadline_extended ?? null, rec)
   // skipApproval: בשלב בחירת המוקדים הקריטריון הוא סטטוס "ממתין" של הכרטסת (נבדק לפני), לא אישור הרישום.
   const approved = rec.approval_status === 'approved' || !!known?.skipApproval
-  const gateOpen = !!dist.centers_open && approved && !dl.closed
+  // 🧪 מספר ניסיון של החלוקה עובר גם כששער בחירת המוקדים סגור או שמועד הסגירה חלף (לבדיקות הקו).
+  const testCaller = isTestCaller(rules, k.ctx.phone)
+  const gateOpen = (!!dist.centers_open && !dl.closed || testCaller) && approved
   const countdown = dl.msLeft !== null && !dl.closed ? k.files('centers_countdown', { left: formatCountdown(dl.msLeft) }) : []
 
   const step = nextCenterStep({
@@ -423,7 +425,7 @@ async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Pro
   const choice = tapped(k.ctx.params[MENU_VAR])
   // 🔴 מועד הסגירה (הגדרות → שיתוף חלוקות חגים) סוגר את הרישום גם בשלב "רישום פתוח"
   const deadline = phase === 'registration' && await isRegistrationDeadlinePassed()
-  const regOpen = (phase === 'registration' && !deadline) || (phase === 'setup' && test)
+  const regOpen = (phase === 'registration' && (!deadline || test)) || (phase === 'setup' && test)
   if (!choice) {
     const distName = `${live.name}${live.year ? ` ${live.year}` : ''}`
     // 🔴 "הרישום נסגר" = שלב בחירת המוקדים: מקש 1 בחירת מוקד, מקש 2 זכאות (המקשים האחרים נשארים פעילים, לא מוכרזים).
