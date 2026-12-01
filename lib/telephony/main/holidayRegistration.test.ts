@@ -423,6 +423,15 @@ describe('הקו לפי שלב החלוקה — תפריט 4 מקשים', () => 
     expect(text(await call({ menu_pick: '1' }))).toContain('r_id')
   })
 
+  it('מספר ניסיון ברשימה: הרישום פתוח גם אחרי מועד הסגירה; מספר אחר נשאר סגור', async () => {
+    phase('registration', { testPhones: ['0501234567'] })
+    dist.isRegistrationDeadlinePassed.mockResolvedValue(true)
+    expect(text(await call({ menu_pick: '1' }))).toContain('r_id')
+    phase('registration', { testPhones: ['0529999999'] })
+    expect(text(await call({ menu_pick: '1' }))).not.toContain('r_id')
+    dist.isRegistrationDeadlinePassed.mockReset()
+  })
+
   it('1 בחלוקה: שיוך כרטיס (לא רישום); בהכנה: "הרישום טרם נפתח"', async () => {
     for (const p of ['distribution']) {
       phase(p)
@@ -554,6 +563,39 @@ describe('בחירת מוקד בשלב "הרישום נסגר" (מקש 1)', () =
     data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null })
     data.latestDistribution.mockResolvedValue({ ...CDIST, centers_open: false })
     expect(text(await pick({ p_id: ID }))).toContain('בחירת המוקדים סגורה')
+  })
+
+  describe('מספר ניסיון מורשה (שער סגור)', () => {
+    beforeEach(() => {
+      data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: 'pending' })
+      data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null, approval_status: 'pending' })
+      data.latestDistribution.mockResolvedValue({ ...CDIST, centers_open: false })
+    })
+
+    it('מספר ברשימה (גם בפורמט +972) עובר את השער הסגור, בוחר ונשמר', async () => {
+      rules.getDistRules.mockResolvedValue({ ...RULES, phase: 'closed', testPhones: ['+972-50-123-4567'] })
+      const ask = text(await pick({ p_id: ID }))
+      expect(ask).toContain('c_'); expect(ask).not.toContain('בחירת המוקדים סגורה')
+      await pick({ p_id: ID, c_region: '1', c_city: '1', c_ok: '1' })
+      expect(data.saveCenterChoice).toHaveBeenCalledWith('d1', 'r1', 'c1')
+    })
+
+    it('מספר שלא ברשימה נחסם כרגיל', async () => {
+      rules.getDistRules.mockResolvedValue({ ...RULES, phase: 'closed', testPhones: ['0529999999'] })
+      expect(text(await pick({ p_id: ID }))).toContain('בחירת המוקדים סגורה')
+      expect(data.saveCenterChoice).not.toHaveBeenCalled()
+    })
+
+    it('מספר ניסיון עובר גם את מועד הסגירה שחלף', async () => {
+      rules.getDistRules.mockResolvedValue({ ...RULES, phase: 'closed', testPhones: ['0501234567'] })
+      data.latestDistribution.mockResolvedValue({ ...CDIST, centers_open: true, centers_deadline: '2020-01-01T00:00:00Z' })
+      expect(text(await pick({ p_id: ID }))).toContain('c_')
+    })
+
+    it('מתקשר חסוי לא עובר', async () => {
+      rules.getDistRules.mockResolvedValue({ ...RULES, phase: 'closed', testPhones: ['0501234567'] })
+      expect(text(await pick({ p_id: ID, PBXphone: '' }))).toContain('בחירת המוקדים סגורה')
+    })
   })
 })
 

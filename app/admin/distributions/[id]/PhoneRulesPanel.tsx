@@ -168,10 +168,12 @@ export default function PhoneRulesPanel({ distributionId, canEdit }: { distribut
       </div>
       <div className="mt-4 rounded-xl border-2 border-dashed border-violet-300 bg-violet-50/50 p-3.5">
         <label className="mb-1 flex items-center gap-2 text-sm font-extrabold text-violet-900">
-          <FlaskConical size={15} /> מספרי ניסיון — לבדיקת הקו לפני פתיחת הרישום
+          <FlaskConical size={15} /> מספרי בדיקה מורשים — תמיד פתוח לבדיקות
         </label>
         <p className="mb-2 text-xs leading-relaxed text-violet-800">
-          מי שמתקשר מאחד המספרים האלה יעבור את כל מסלול הרישום בטלפון (מקש 5) <strong>גם כשהרישום סגור</strong>.
+          מי שמתקשר מאחד המספרים האלה עובר <strong>גם כשהכול סגור</strong>: הרישום (לפני הפתיחה ואחרי מועד הסגירה)
+          ובחירת המוקד (גם כששער בחירת המוקדים סגור או שמועד הבחירה חלף). מספר שלא ברשימה מתנהג כרגיל, והשערים עצמם לא נפתחים.
+          הכתיבה גמישה: 050-1234567 ו-+972501234567 זהים. מתקשר עם מספר חסוי לא מזוהה.
           ⚠️ רישום בניסיון נשמר כרישום אמיתי ושולח מייל זכאות, לכן מומלץ לנסות עם ת״ז שלכם. אפשר למחוק את השורה מרשימת הנרשמים אחר כך.
         </p>
         <div className="flex flex-wrap items-start gap-2">
