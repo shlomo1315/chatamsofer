@@ -3,98 +3,111 @@ import { useState } from 'react'
 import { SearchCheck, X, Copy, Check } from 'lucide-react'
 import { requestErrorMessage } from '@/lib/lineageFaultNotice'
 import type { FaultExplanation } from '@/lib/lineageFaultExplain'
+import { FIX_DEFAULT_SENDER, withRecheckNote } from '@/lib/lineageFixSenders'
+import LineageFixEmailSend from './LineageFixEmailSend'
+import { ROW_ACTION_BTN } from './rowActionStyle'
 
-// "מה התקלה" — למשפחה שעונה "מילאנו, הכול תקין": מה המערכת מחשבת עכשיו מול
-// הקובץ המאושר, באיזה דור השרשרת נשברת, מה בעץ ומה מצופה, ומה המשפחה כבר
-// שלחה בקישור. קריאה בלבד — ראו lib/lineageFaultExplain.ts.
+// "מה התקלה" — למשפחה שעונה "מילאנו, הכול תקין": באיזה דור השרשרת נשברת, מה
+// כתוב בעץ מול הקובץ המאושר, מה המשפחה כבר ענתה בקישור, ונוסח מענה שאפשר
+// לשלוח ישירות במייל (אותו נוסח ואותה שליחה כמו ב"בדוק מצב תיקון").
+// ראו lib/lineageFaultExplain.ts ו-app/api/admin/lineage-fix-status.
 export type FaultData = FaultExplanation & {
   family: { id_number: string | null; name: string | null; status: string | null; deep_review_reason: string | null }
 }
+type FaultStatus = FaultData & { beneficiaryId: string; email: string | null }
 
 const fmt = (iso: string | null) => iso ? new Date(iso).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : ''
 
-export function LineageFaultView({ d }: { d: FaultData }) {
+/** sender: כשיש — הנוסח מוצג עם ההערה הקבועה, בדיוק כמו במייל. */
+export function LineageFaultView({ d, sender }: { d: FaultData; sender?: string }) {
   const [copied, setCopied] = useState(false)
+  const reply = sender ? withRecheckNote(d.replyText, sender) : d.replyText
   const copy = async () => {
-    try { await navigator.clipboard.writeText(d.replyText); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* דפדפן בלי הרשאה */ }
+    try { await navigator.clipboard.writeText(reply); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* דפדפן בלי הרשאה */ }
   }
+  const bad = d.rows.find(r => r.ok === false)
+  const last = d.answers[0]
   return (
     <div className="space-y-5 p-5 text-sm">
+      {/* העיקר: איזה דור, מה בעץ ומה בקובץ המאושר */}
       <section className={`rounded-xl border p-4 ${d.ok ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'}`}>
-        <p className={`font-bold text-base ${d.ok ? 'text-emerald-800' : 'text-rose-800'}`}>
-          {d.ok ? 'תקין כעת מול הקובץ המאושר' : d.label}
+        <p className={`text-base font-bold ${d.ok ? 'text-emerald-800' : 'text-rose-800'}`}>
+          {d.ok ? 'תקין כעת מול הקובץ המאושר' : d.failedGeneration != null ? `התקלה בדור ${d.failedGeneration}` : d.label}
         </p>
-        {!d.ok && d.failedGeneration != null && <p className="mt-1 text-rose-700">השרשרת נשברת בדור {d.failedGeneration}</p>}
-        {d.family.deep_review_reason && <p className="mt-2 text-xs text-slate-600">הסיבה שנרשמה בתיק: {d.family.deep_review_reason}</p>}
+        {bad && (
+          <dl className="mt-2 space-y-1 leading-relaxed">
+            <div><dt className="inline font-medium text-slate-600">בעץ: </dt><dd className="inline">{bad.name || (bad.isFamily ? 'המשפחה עצמה' : 'חסר')}</dd></div>
+            <div>
+              <dt className="inline font-medium text-slate-600">בקובץ המאושר: </dt>
+              <dd className="inline text-rose-800">
+                {bad.isFamily ? 'המשפחה לא יכולה לשבת בתוך חמשת הדורות' : bad.expected.length ? bad.expected.join(' · ') : 'אין שם מתאים במקום הזה'}
+              </dd>
+            </div>
+          </dl>
+        )}
+        {d.family.deep_review_reason && (
+          <details className="mt-2 text-xs text-slate-600">
+            <summary className="cursor-pointer select-none">הסיבה שנרשמה בתיק</summary>
+            <p className="mt-1 leading-relaxed">{d.family.deep_review_reason}</p>
+          </details>
+        )}
+      </section>
+
+      <ol className="divide-y divide-line/60 rounded-xl border border-line">
+        {d.rows.map(r => (
+          <li key={r.generation} className={`flex items-start gap-3 px-3 py-2 ${r.ok === false ? 'bg-rose-50' : ''}`}>
+            <span className="w-4 shrink-0 tabular-nums text-slate-500">{r.generation}</span>
+            <span className="min-w-0 flex-1">
+              {r.name || <span className="text-slate-400">{r.isFamily ? 'המשפחה עצמה' : 'חסר'}</span>}
+            </span>
+            <span className={`shrink-0 text-xs ${r.ok === true ? 'text-emerald-700' : r.ok === false ? 'font-bold text-rose-700' : 'text-slate-400'}`}>
+              {r.ok === true ? 'תואם' : r.ok === false ? 'לא תואם' : r.generation === 1 ? 'השורש' : 'לא נבדק'}
+            </span>
+          </li>
+        ))}
+      </ol>
+
+      <section>
+        <h3 className="mb-1 font-bold text-navy-dark">מה נענה בקישור</h3>
+        <p className="text-xs text-slate-600">
+          {d.link ? `קישור נשלח · ${d.link.opened ? 'נפתח' : 'לא נפתח'}${d.link.expired ? ' · פג תוקף' : ''}` : 'לא נשלח קישור תיקון'}
+          {last ? ` · תשובה אחרונה ${fmt(last.at)}` : ' · אין תשובות'}
+          {d.answers.length > 1 ? ` (מתוך ${d.answers.length})` : ''}
+        </p>
+        {last && (last.text || last.chain.length > 0) && (
+          <div className="mt-2 rounded-lg border border-line p-3">
+            {last.text && <p className="whitespace-pre-wrap">{last.text}</p>}
+            {last.chain.length > 0 && (
+              <p className="mt-1 text-xs text-slate-600">{last.chain.map(e => `${e.generation}. ${e.name}`).join(' ← ')}</p>
+            )}
+          </div>
+        )}
       </section>
 
       <section>
-        <h3 className="mb-2 font-bold text-navy-dark">דור אחר דור</h3>
-        <table className="w-full border-collapse text-right">
-          <thead>
-            <tr className="border-b border-line text-xs text-slate-500">
-              <th className="py-1.5 pl-2 font-medium">דור</th>
-              <th className="py-1.5 pl-2 font-medium">מה כתוב בעץ</th>
-              <th className="py-1.5 font-medium">בקובץ המאושר</th>
-            </tr>
-          </thead>
-          <tbody>
-            {d.rows.map(r => (
-              <tr key={r.generation} className={`border-b border-line/60 align-top ${r.ok === false ? 'bg-rose-50' : ''}`}>
-                <td className="py-2 pl-2 tabular-nums text-slate-500">{r.generation}</td>
-                <td className="py-2 pl-2">
-                  {r.name || (r.isFamily ? <span className="text-slate-500">המשפחה עצמה</span> : <span className="text-slate-400">חסר</span>)}
-                </td>
-                <td className="py-2">
-                  {r.ok === true && <span className="text-emerald-700">תואם</span>}
-                  {r.ok === false && (
-                    <span className="text-rose-700">
-                      {r.isFamily ? 'המשפחה לא יכולה לשבת בתוך חמשת הדורות' : r.expected.length ? `מצופה: ${r.expected.join(' / ')}` : 'אין שם מתאים בקובץ במקום הזה'}
-                    </span>
-                  )}
-                  {r.ok === null && <span className="text-slate-400">{r.generation === 1 ? 'השורש' : 'לא נבדק'}</span>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <section>
-        <h3 className="mb-2 font-bold text-navy-dark">מה המשפחה כבר ענתה בקישור</h3>
-        {d.link
-          ? <p className="mb-2 text-xs text-slate-600">קישור נשלח · {d.link.opened ? 'נפתח' : 'לא נפתח'}{d.link.expired ? ' · פג תוקף' : ''}</p>
-          : <p className="mb-2 text-xs text-slate-600">לא נשלח קישור תיקון</p>}
-        {d.answers.length === 0
-          ? <p className="text-slate-500">אין תשובות מהקישור</p>
-          : (
-            <ul className="space-y-2">
-              {d.answers.map((a, i) => (
-                <li key={i} className="rounded-lg border border-line p-3">
-                  <p className="text-xs text-slate-500">{fmt(a.at)}</p>
-                  {a.text && <p className="mt-1 whitespace-pre-wrap">{a.text}</p>}
-                  {a.chain.length > 0 && (
-                    <p className="mt-1 text-xs text-slate-600">
-                      {a.chain.map(e => `${e.generation}. ${e.name}`).join(' ← ')}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-      </section>
-
-      <section>
-        <div className="mb-2 flex items-center justify-between">
+        <div className="mb-2 flex items-center justify-between gap-2">
           <h3 className="font-bold text-navy-dark">נוסח למענה</h3>
           <button type="button" onClick={copy}
             className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-bold text-navy-dark hover:bg-sand">
             {copied ? <><Check size={14} /> הועתק</> : <><Copy size={14} /> העתקה</>}
           </button>
         </div>
-        <pre dir="rtl" className="whitespace-pre-wrap rounded-lg border border-line bg-sand/40 p-3 font-sans text-sm">{d.replyText}</pre>
+        <pre dir="rtl" className="whitespace-pre-wrap break-words rounded-lg border border-line bg-sand/40 p-3 font-sans text-sm">{reply}</pre>
       </section>
     </div>
+  )
+}
+
+/** גוף החלונית — מופרד כדי שאפשר יהיה להציג אותו עם נתונים מוכנים. */
+export function LineageFaultPanel({ d }: { d: FaultStatus }) {
+  const [sender, setSender] = useState(FIX_DEFAULT_SENDER)
+  return (
+    <>
+      <LineageFaultView d={d} sender={sender} />
+      <div className="px-5 pb-5">
+        <LineageFixEmailSend beneficiaryId={d.beneficiaryId} email={d.email} sender={sender} onSender={setSender} />
+      </div>
+    </>
   )
 }
 
@@ -102,13 +115,14 @@ export default function LineageFaultButton({ beneficiaryId, variant = 'button' }
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const [data, setData] = useState<FaultData | null>(null)
+  const [data, setData] = useState<FaultStatus | null>(null)
 
   const load = async (e: React.MouseEvent) => {
     e.stopPropagation()
     setOpen(true); setErr(''); setData(null); setBusy(true)
     try {
-      const r = await fetch(`/api/admin/beneficiaries/${beneficiaryId}/lineage-fault`, { cache: 'no-store' })
+      // אותו מקור כמו "בדוק מצב תיקון" — כדי שהנוסח המוצג יהיה בדיוק מה שנשלח במייל
+      const r = await fetch(`/api/admin/lineage-fix-status?id=${encodeURIComponent(beneficiaryId)}`, { cache: 'no-store' })
         .catch(() => { throw new Error(requestErrorMessage(0, null)) })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(requestErrorMessage(r.status, d))
@@ -120,8 +134,7 @@ export default function LineageFaultButton({ beneficiaryId, variant = 'button' }
     <>
       {variant === 'icon'
         ? (
-          <button type="button" onClick={load} title="מה התקלה בסדר הדורות"
-            className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-ink-soft hover:border-gold hover:bg-sand hover:text-navy transition-colors">
+          <button type="button" onClick={load} title="מה התקלה בסדר הדורות" className={ROW_ACTION_BTN}>
             <SearchCheck size={14} /> מה התקלה
           </button>
         )
@@ -134,19 +147,17 @@ export default function LineageFaultButton({ beneficiaryId, variant = 'button' }
 
       {open && (
         <div className="dlg-backdrop" onClick={e => { e.stopPropagation(); if (!busy) setOpen(false) }}>
+          {/* ⚠️ החלונית נפתחת מתוך תא טבלה עם whitespace-nowrap — מבטלים אותו כאן כדי שהטקסט ישבר */}
           <div dir="rtl" onClick={e => e.stopPropagation()}
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] overflow-y-auto">
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] overflow-y-auto whitespace-normal break-words text-right">
             <div className="bg-navy px-5 py-4 text-white flex items-start gap-3">
               <SearchCheck size={20} className="flex-shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <p className="font-bold text-base">מה התקלה בסדר הדורות{data?.family.name ? ` — ${data.family.name}` : ''}</p>
-                <p className="text-gold-soft text-xs mt-1">חישוב עכשיו מול הקובץ המאושר. שום דבר לא משתנה.</p>
-              </div>
+              <p className="flex-1 font-bold text-base">מה התקלה בסדר הדורות{data?.family.name ? ` — ${data.family.name}` : ''}</p>
               <button type="button" onClick={() => setOpen(false)} aria-label="סגירה" className="text-white/80 hover:text-white"><X size={18} /></button>
             </div>
             {busy && <p className="p-5 text-slate-500">בודק…</p>}
             {err && <p className="p-5 text-rose-700">{err}</p>}
-            {data && <LineageFaultView d={data} />}
+            {data && <LineageFaultPanel d={data} />}
           </div>
         </div>
       )}

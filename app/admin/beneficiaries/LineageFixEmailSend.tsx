@@ -1,0 +1,64 @@
+'use client'
+import { useState } from 'react'
+import { Mail } from 'lucide-react'
+import { requestErrorMessage } from '@/lib/lineageFaultNotice'
+import { FIX_SENDERS } from '@/lib/lineageFixSenders'
+
+// שליחת מייל התיקון למשפחה — משותף ל"בדוק מצב תיקון" ול"מה התקלה":
+// בחירת כתובת שולחת, אישור, ו-POST ל-/api/admin/lineage-fix-status (action: 'email').
+// הנוסח, ההערה הקבועה והקישור החדש נבנים בשרת.
+
+export const fixEmailConfirm = (email: string | null, sender: string) =>
+  `לשלוח מייל ל-${email} מהכתובת ${sender} עם הסיבה וקישור תיקון חדש?`
+
+/** שולח ומחזיר את הכתובת שאליה נשלח. זורק שגיאה בעברית. */
+export async function sendFixEmail(id: string, sender: string): Promise<string> {
+  const r = await fetch('/api/admin/lineage-fix-status', {
+    method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, action: 'email', sender }),
+  }).catch(() => { throw new Error(requestErrorMessage(0, null)) })
+  const d = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(requestErrorMessage(r.status, d))
+  return d.sentTo
+}
+
+export function FixSenderSelect({ id, sender, onSender, disabled }: {
+  id: string; sender: string; onSender: (v: string) => void; disabled?: boolean
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <label htmlFor={id} className="font-medium text-navy-dark">שליחה מהכתובת:</label>
+      <select id={id} value={sender} onChange={e => onSender(e.target.value)} disabled={disabled} dir="ltr"
+        className="max-w-full rounded-lg border border-line bg-white px-2 py-1.5 text-sm focus:border-navy focus:outline-none">
+        {FIX_SENDERS.map(s => <option key={s.email} value={s.email}>{s.email} ({s.label})</option>)}
+      </select>
+    </div>
+  )
+}
+
+/** בלוק שליחה מלא (בחירת שולח + כפתור + הודעה), לחלונית "מה התקלה". */
+export default function LineageFixEmailSend({ beneficiaryId, email, sender, onSender }: {
+  beneficiaryId: string; email: string | null; sender: string; onSender: (v: string) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const send = async () => {
+    if (!window.confirm(fixEmailConfirm(email, sender))) return
+    setBusy(true); setNotice('')
+    try { setNotice(`המייל נשלח ל-${await sendFixEmail(beneficiaryId, sender)}.`) }
+    catch (e) { setNotice((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <section className="space-y-3 border-t border-line pt-4">
+      <FixSenderSelect id={`fault-sender-${beneficiaryId}`} sender={sender} onSender={onSender} disabled={busy} />
+      <button type="button" disabled={busy || !email} onClick={send}
+        className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-4 py-2 text-sm font-bold text-white hover:bg-navy-dark disabled:opacity-50">
+        <Mail size={15} /> {busy ? 'שולח…' : 'שלח למשפחה במייל'}
+      </button>
+      <p className="text-xs text-slate-600">
+        {email ? `יישלח ל-${email} עם הנוסח שלמעלה וקישור תיקון חדש ל-30 יום.` : 'אין כתובת מייל בתיק, אפשר להעתיק את הנוסח.'}
+      </p>
+      {notice && <p className="rounded-lg bg-sand/60 p-3 text-sm font-medium text-navy-dark" role="status">{notice}</p>}
+    </section>
+  )
+}
