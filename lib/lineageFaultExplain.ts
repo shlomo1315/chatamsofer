@@ -46,6 +46,8 @@ export interface FaultExplanation {
   label: string
   failedGeneration: number | null
   rows: FaultGenRow[]
+  /** המסלול המלא שנבדק, מהחתם סופר ועד האב העמוק ביותר (rows נעצר בדור 6). */
+  path: { generation: number; name: string }[]
   answers: LinkAnswer[]
   link: { sent: boolean; opened: boolean; expired: boolean } | null
   replyText: string
@@ -139,6 +141,7 @@ export function explainLineageFault(input: {
     label,
     failedGeneration: failed,
     rows,
+    path,
     answers: answersOf(input.suggestions ?? []),
     link,
     replyText: replyTextOf(finding, rows, failed),

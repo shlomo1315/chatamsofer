@@ -25,6 +25,9 @@ export interface MailOptions {
   unsubscribeUrl?: string // קישור הסרה — מפעיל One-Click unsubscribe (חובה בדיוור המוני)
   inReplyTo?: string   // שרשור: Message-ID של ההודעה שאליה זו תשובה
   references?: string  // שרשור: שרשרת ה-Message-IDs הקודמים בשיחה (מופרדים ברווח)
+  // המייל מבקש מהנמען להשיב (ל-replyTo): בלי תיבת "אין להשיב" של Workspace,
+  // שסתרה את גוף ההודעה עצמו.
+  expectsReply?: boolean
   // ⚠️ עדיפות בניתוב דרך Workspace (ראו GMAIL ROUTING למטה):
   //   'high'   — קוד אימות. רשאי לנצל את מלוא המכסה של החשבון.
   //   'normal' — ברירת המחדל לכל מייל תפעולי אחר. נעצר מוקדם יותר, כדי
@@ -174,7 +177,7 @@ async function trySendViaGmail(
   replyTo?: string,
   // 🔴 כותרות שרשור — ראו ההערה ב-sendGmailMessage. הושמטו כאן, ולכן כל
   // תשובה לנמען Gmail (הרוב המכריע) נפתחה אצלו כשרשור חדש.
-  thread?: { inReplyTo?: string; references?: string },
+  thread?: { inReplyTo?: string; references?: string; expectsReply?: boolean },
 ): Promise<string | null> {
   try {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -221,7 +224,7 @@ async function trySendViaGmail(
           references: thread?.references,
           // ⚠️ מייל בשרשור אינו מקבל את הודעת "אין להשיב": הוא נשלח דווקא
           // כדי שהנמען ישיב עליו, והתוספת סתרה את גוף ההודעה עצמו.
-          html: thread?.inReplyTo || thread?.references
+          html: thread?.inReplyTo || thread?.references || thread?.expectsReply
             ? html
             : withAutomatedNotice(html),
         })
@@ -374,7 +377,7 @@ export async function deliverMail(
       options?.replyTo || REPLY_TO_FALLBACK,
       // 🔴 כותרות השרשור נמסרות גם כאן. השמטתן הייתה השורש לכך שתשובות
       // בירור נפתחו כשרשור חדש אצל נמעני Gmail — כלומר אצל הרוב.
-      { inReplyTo: options?.inReplyTo, references: options?.references },
+      { inReplyTo: options?.inReplyTo, references: options?.references, expectsReply: options?.expectsReply },
     )
     if (sentBy) {
       console.log(`[mail] נשלח דרך Workspace · ${sentBy} → ${to}`)

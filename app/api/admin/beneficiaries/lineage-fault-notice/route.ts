@@ -12,6 +12,8 @@ import {
   normalizeLineageFaultTemplate, recipientNameOf, type FaultRow, type LineageFaultTemplate,
 } from '@/lib/lineageFaultNotice'
 import { loadPlan } from '@/lib/lineageFaultPlan'
+import { normalizeFaultDetail, SAMPLE_FAULT_DETAIL } from '@/lib/lineageFaultDetail'
+import { FIX_DEFAULT_SENDER } from '@/lib/lineageFixSenders'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,7 +28,7 @@ export const dynamic = 'force-dynamic'
 // LINEAGE_FAULT_ACTION, ומשפחה שרשומה שם לא נשלחת שוב, גם בהרצה חוזרת.
 //
 // הנוסח נערך במסך ונשמר ב-app_settings (LINEAGE_FAULT_TEMPLATE_KEY):
-//   { action: 'render', template, sampleName } → המייל לתצוגה חיה, בלי מסד
+//   { action: 'render', template, sampleName, sampleDetail } → המייל לתצוגה חיה, בלי מסד
 //   { action: 'save', template }               → שמירת הנוסח
 // ⚠️ השליחה קוראת תמיד את הנוסח השמור במסד, לא נוסח שהגיע בבקשה.
 
@@ -50,14 +52,15 @@ export async function POST(request: NextRequest) {
   const staff = await requirePermission('lineage', 'edit')
   if (!staff) return forbidden()
 
-  let body: { send?: boolean; resend?: boolean; action?: string; template?: unknown; sampleName?: unknown } = {}
+  let body: { send?: boolean; resend?: boolean; action?: string; template?: unknown; sampleName?: unknown; sampleDetail?: unknown } = {}
   try { body = await request.json() } catch { /* בלי גוף = תצוגה מקדימה */ }
   const resend = body.resend === true
 
   // תצוגה חיה בזמן העריכה: אותה בנייה בדיוק כמו בשליחה, בלי מסד.
   if (body.action === 'render') {
     const name = typeof body.sampleName === 'string' && body.sampleName.trim() ? body.sampleName.trim().slice(0, 120) : 'כהן משה'
-    const mail = lineageFaultEmail({ recipientName: name, link: sampleLink(), template: normalizeLineageFaultTemplate(body.template) })
+    const detail = normalizeFaultDetail(body.sampleDetail) ?? SAMPLE_FAULT_DETAIL
+    const mail = lineageFaultEmail({ recipientName: name, link: sampleLink(), template: normalizeLineageFaultTemplate(body.template), detail })
     return NextResponse.json(mail)
   }
 
@@ -82,10 +85,12 @@ export async function POST(request: NextRequest) {
 
   if (body.send !== true) {
     const first = plan.toSend[0]
+    const detail = first ? plan.detailOf(first) : SAMPLE_FAULT_DETAIL
     const sample = lineageFaultEmail({
       recipientName: first ? recipientNameOf(first) : 'כהן משה',
       link: sampleLink(),
       template,
+      detail,
     })
     return NextResponse.json({
       dryRun: true,
@@ -98,7 +103,7 @@ export async function POST(request: NextRequest) {
       chainOk: names(plan.chainOk),
       alreadySent: plan.alreadySent.length,
       from: `${sender.fromName} <${sender.fromEmail}>`,
-      sample: { to: first?.email ?? null, name: first ? recipientNameOf(first) : 'כהן משה', subject: sample.subject, html: sample.html },
+      sample: { to: first?.email ?? null, name: first ? recipientNameOf(first) : 'כהן משה', subject: sample.subject, html: sample.html, detail },
       template,
       defaultTemplate: DEFAULT_LINEAGE_FAULT_TEMPLATE,
     })
@@ -127,10 +132,11 @@ export async function POST(request: NextRequest) {
     })
     if (invErr) { failed.push({ name: recipientName, email: ben.email, error: invErr.message }); continue }
 
-    const mail = lineageFaultEmail({ recipientName, link: `${siteBase()}/lineage-review/${token}`, template })
+    const mail = lineageFaultEmail({ recipientName, link: `${siteBase()}/lineage-review/${token}`, template, detail: plan.detailOf(ben) })
     let res: { ok: boolean; error?: string }
     try {
-      res = await deliverMail(ben.email, mail.subject, mail.html, [], { ...sender, transactional: true })
+      // המייל מבקש להשיב ל-t עם סדר הדורות המלא: התשובות מגיעות לשם, ובלי תיבת "אין להשיב"
+      res = await deliverMail(ben.email, mail.subject, mail.html, [], { ...sender, transactional: true, replyTo: FIX_DEFAULT_SENDER, expectsReply: true })
     } catch (e) {
       res = { ok: false, error: e instanceof Error ? e.message : String(e) }
     }
