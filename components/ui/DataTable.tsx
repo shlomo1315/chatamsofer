@@ -47,6 +47,8 @@ interface DataTableProps<T> {
   rowHref?: (row: T) => string
   /** לחיצה על שורה — מחליף את הניווט של rowHref (למשל פתיחת פופאפ). */
   onRowClick?: (row: T) => void
+  /** מחלקה נוספת לשורה (למשל הבהוב אחרי פעולה). */
+  rowClassName?: (row: T) => string
   // serverMode: הנתונים כבר מסוננים/ממוינים/מפויינים בצד השרת. DataTable רק מרנדר
   // אותם כמו שהם — בלי חיפוש/מיון/pagination פנימיים (אלה מנוהלים ע"י ההורה דרך ה-URL).
   serverMode?: boolean
@@ -94,6 +96,7 @@ export default function DataTable<T extends { id: string }>({
   actionsWeight,
   rowHref,
   onRowClick,
+  rowClassName,
   serverMode,
   tableId,
   sortFilter,
@@ -310,7 +313,7 @@ export default function DataTable<T extends { id: string }>({
               paged.map((row) => (
                 <tr key={row.id}
                   onClick={onRowClick ? () => onRowClick(row) : rowHref ? () => router.push(rowHref(row)) : undefined}
-                  className={`group hover:bg-sand transition-colors duration-100 ${rowHref || onRowClick ? 'cursor-pointer' : ''} ${sepRow}`}>
+                  className={`group hover:bg-sand transition-colors duration-100 ${rowHref || onRowClick ? 'cursor-pointer' : ''} ${sepRow} ${rowClassName?.(row) ?? ''}`}>
                   {view.map((col, ci) => {
                     return (
                     <td key={String(col.key)} data-label={ci === 0 || typeof col.header !== 'string' ? undefined : col.header} className={`${ci === 0 ? 'lt-first ' : ''}px-3 py-4 text-ink align-middle ${tableId ? tc.rt.cellClass : "whitespace-nowrap"} ${col.className ?? ''}`}>
