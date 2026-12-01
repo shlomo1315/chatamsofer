@@ -16,6 +16,7 @@ import InviteLinkPanel from './InviteLinkPanel'
 import PhoneRulesPanel from './PhoneRulesPanel'
 import DistributionShell from './DistributionShell'
 import CenterBreakdown from './CenterBreakdown'
+import CentersPhoneFlow from './CentersPhoneFlow'
 import ToolPanelBoundary from './ToolPanelBoundary'
 import { getDistRules, saveDistRules } from '@/lib/holidayDistRules'
 import { toRegistrationRow } from '@/lib/distributionRow'
@@ -193,7 +194,7 @@ export default async function DistributionDetailPage({ params }: { params: Promi
                 testEmail={(d as { test_email?: string | null }).test_email ?? null} />
             </Suspense>
           }
-          centers={<ToolPanelBoundary name="מוקדים"><CenterBreakdown distributionId={d.id} /></ToolPanelBoundary>}
+          centers={<div className="flex flex-col gap-5"><ToolPanelBoundary name="מוקדים"><CenterBreakdown distributionId={d.id} /></ToolPanelBoundary><ToolPanelBoundary name="נוסחי הטלפון"><CentersPhoneFlow canEdit={canEditDistribution} /></ToolPanelBoundary></div>}
           settings={
             <div className="flex flex-col gap-5">
               <section className="bg-[#fffdf8] border border-[#e3dbcc] rounded-[14px] p-5 flex items-center gap-4 flex-wrap">
