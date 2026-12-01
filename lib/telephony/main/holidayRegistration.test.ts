@@ -53,6 +53,8 @@ vi.mock('@/lib/holidayPhoneMessages', () => ({
     center_success_lock: 'נרשמתם למוקד {center} אין אפשרות לשנות', center_voucher_notice: 'יישלח שובר במייל',
     center_none_redirect: 'עדיין לא בחרתם מוקד מועברים לבחירה', centers_intro: 'בחירת מוקד', ask_region: 'בחרו אזור', ask_city_intro: 'בחרו עיר',
     centers_closed: 'בחירת המוקדים סגורה',
+    phase_menu_centers: 'לבחירת המוקד הקישו 1 לשמיעת הזכאות הקישו 2', centers_ask_id: 'בחירת מוקד הקישו ת"ז',
+    centers_not_pending: 'לא ניתן לבחור מוקד בשלב זה', centers_deep_review: 'הרישום שלכם לא הוסדר במערכת לתיקון נא לפנות למשרד',
     fax_ask_phone: 'הקישו את הטלפון', fax_phone_mismatch: 'הטלפון אינו תואם', fax_ask_number: 'הקישו מספר פקס',
     fax_invalid_number: 'מספר פקס שגוי', fax_sent: 'השובר נשלח לפקס', fax_failed: 'שליחת הפקס נכשלה', fax_no_center: 'לא בחרתם מוקד לשובר',
   }).map(([k, text]) => [k, { text }])),
@@ -362,12 +364,16 @@ describe('הקו לפי שלב החלוקה — תפריט 4 מקשים', () => 
   }
   const elig = { e_id: ID, e_bd: '15031990' }
 
-  it('תפריט קבוע 1-5 בכל שלב, והפתיח לפי השלב', async () => {
+  it('תפריט 1-5 בהכנה, ברישום ובחלוקה, והפתיח לפי השלב; בשלב "סגור" תפריט בחירת מוקד (1-2)', async () => {
     const intro: Record<string, string> = {
       setup: 'תפריט הכנה בלי רישום', registration: 'פתיח הודעה משמחת',
-      closed: 'תפריט ארבעה מקשים', distribution: 'תפריט ארבעה מקשים',
+      distribution: 'תפריט ארבעה מקשים',
     }
-    for (const p of ['setup', 'registration', 'closed', 'distribution']) {
+    phase('closed')
+    const closed = await call({ menu_pick: '' })
+    expect(first(closed)).toMatchObject({ type: 'simpleMenu', enabledKeys: '1,2' })
+    expect(text(closed)).toContain('לבחירת המוקד הקישו 1')
+    for (const p of ['setup', 'registration', 'distribution']) {
       phase(p)
       const r = await call({ menu_pick: '' })
       expect(first(r)).toMatchObject({ type: 'simpleMenu', enabledKeys: '1,2,3,4,5' })
@@ -417,8 +423,8 @@ describe('הקו לפי שלב החלוקה — תפריט 4 מקשים', () => 
     expect(text(await call({ menu_pick: '1' }))).toContain('r_id')
   })
 
-  it('1 אחרי הסגירה ובחלוקה: שיוך כרטיס (לא רישום); בהכנה: "הרישום טרם נפתח"', async () => {
-    for (const p of ['closed', 'distribution']) {
+  it('1 בחלוקה: שיוך כרטיס (לא רישום); בהכנה: "הרישום טרם נפתח"', async () => {
+    for (const p of ['distribution']) {
       phase(p)
       data.latestDistribution.mockReset().mockResolvedValue(null)
       const r = text(await call({ menu_pick: '1' }))
@@ -478,6 +484,76 @@ describe('הקו לפי שלב החלוקה — תפריט 4 מקשים', () => 
     // הבחירה סגורה אצל המנהל → "בחירת המוקדים סגורה", בלי הפתיח
     data.latestDistribution.mockResolvedValue({ id: 'd1', centers_open: false, centers_deadline: null, centers_deadline_extended: null })
     expect(text(await call({ menu_pick: '3', h_id: ID }))).toContain('בחירת המוקדים סגורה')
+  })
+})
+
+describe('בחירת מוקד בשלב "הרישום נסגר" (מקש 1)', () => {
+  const LIVE = { id: 'd1', name: 'חנוכה', year: 'תשפ״ז', amount_per_family: 300, registration_open: false, centers_open: true, status: 'active' }
+  const CDIST = { id: 'd1', centers_open: true, centers_deadline: null, centers_deadline_extended: null }
+  const pick = (p: Record<string, string> = {}) => call({ menu_pick: '1', ...p })
+  beforeEach(() => {
+    dist.getLiveDistribution.mockResolvedValue(LIVE)
+    rules.getDistRules.mockResolvedValue({ ...RULES, phase: 'closed', testPhones: [] })
+    data.latestDistribution.mockResolvedValue(CDIST)
+  })
+
+  it('בלי ת"ז: מבקש ת"ז או דרכון', async () => {
+    const r = text(await pick())
+    expect(r).toContain('בחירת מוקד הקישו'); expect(r).toContain('p_id')
+  })
+
+  it('ת"ז שלא קיימת / לא רשום לחלוקה: הודעה וניתוק', async () => {
+    data.findRegistrantById.mockResolvedValue(null)
+    expect(text(await pick({ p_id: ID }))).toContain('לא נמצאתם')
+    data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: 'pending' })
+    data.getRecipient.mockResolvedValue(null)
+    expect(text(await pick({ p_id: ID }))).toContain('לא נמצא רישום')
+  })
+
+  it('בדיקה מעמיקה: נחסם עם "הרישום לא הוסדר", גם בלי סימון חסימה בחלוקה וגם למי שכבר בחר', async () => {
+    data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: 'deep_review' })
+    rules.getDistRules.mockResolvedValue({ ...RULES, blockDeepReview: false, phase: 'closed', testPhones: [] })
+    data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null })
+    const r = text(await pick({ p_id: ID }))
+    expect(r).toContain('לא הוסדר במערכת'); expect(r).toContain('לפנות למשרד'); expect(r).not.toContain('c_')
+    data.getRecipient.mockResolvedValue({ id: 'r1', center_id: 'c1' })
+    expect(text(await pick({ p_id: ID }))).toContain('לא הוסדר במערכת')
+    expect(data.saveCenterChoice).not.toHaveBeenCalled()
+  })
+
+  it('סטטוס אחר (מאושר, נדחה): "לא ניתן לבחור מוקד"', async () => {
+    data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null })
+    for (const s of ['approved', 'rejected']) {
+      data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: s })
+      expect(text(await pick({ p_id: ID }))).toContain('לא ניתן לבחור מוקד בשלב זה')
+    }
+  })
+
+  it('ממתין שכבר בחר: שומע איזה מוקד בחר, בלי בחירה חוזרת', async () => {
+    data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: 'pending' })
+    data.getRecipient.mockResolvedValue({ id: 'r1', center_id: 'c1' })
+    const r = text(await pick({ p_id: ID }))
+    expect(r).toContain('המוקד שבחרתם'); expect(data.saveCenterChoice).not.toHaveBeenCalled()
+  })
+
+  it('ממתין בלי מוקד: מתקדם לבחירה, מאשר ונשמר, ושומע את הודעת השובר', async () => {
+    data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: 'pending' })
+    data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null, approval_status: 'pending' })
+    const ask = text(await pick({ p_id: ID }))
+    expect(ask).toContain('c_'); expect(ask).not.toContain('לא ניתן לבחור')
+    expect(data.saveCenterChoice).not.toHaveBeenCalled()
+    const confirm = text(await pick({ p_id: ID, c_region: '1', c_city: '1' }))
+    expect(confirm).toContain('לאישור')
+    const done = text(await pick({ p_id: ID, c_region: '1', c_city: '1', c_ok: '1' }))
+    expect(data.saveCenterChoice).toHaveBeenCalledWith('d1', 'r1', 'c1')
+    expect(done).toContain('אין אפשרות לשנות'); expect(done).toContain('יישלח שובר במייל')
+  })
+
+  it('השער סגור: גם ממתין לא יכול לבחור', async () => {
+    data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: 'pending' })
+    data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null })
+    data.latestDistribution.mockResolvedValue({ ...CDIST, centers_open: false })
+    expect(text(await pick({ p_id: ID }))).toContain('בחירת המוקדים סגורה')
   })
 })
 
