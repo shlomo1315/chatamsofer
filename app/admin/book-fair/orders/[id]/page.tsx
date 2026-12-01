@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { ilDateTime, ilDate } from '@/lib/israelTime'
 import { notFound } from 'next/navigation'
-import { ArrowRight, PackageX, BookX } from 'lucide-react'
+import { PackageX, BookX } from 'lucide-react'
+import BackButton from '@/components/ui/BackButton'
 import { guardPage } from '@/lib/pageGuard'
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
 import PageHeader from '@/components/ui/PageHeader'
@@ -112,12 +113,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     <div className="flex flex-col gap-6">
       <div>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <Link
-            href="/admin/book-fair/orders"
-            className="inline-flex items-center gap-1 text-sm text-slate-500 transition hover:text-slate-800"
-          >
-            <ArrowRight size={15} /> חזרה להזמנות
-          </Link>
+          <BackButton fallback="/admin/book-fair/orders" />
           <OrderNav id={o.id} fallbackPrev={newer?.[0]?.id ?? null} fallbackNext={older?.[0]?.id ?? null} />
         </div>
         <PageHeader

@@ -17,7 +17,6 @@ import BulkStatusDialog from './BulkStatusDialog'
 import OfficeOrderDialog from './OfficeOrderDialog'
 import { useTablePagination } from '@/lib/useTablePagination'
 import { ListTable } from '@/components/admin/system/ListTable'
-import OrderCardModal from './OrderCardModal'
 import { useTableColumns, type ColDef } from '@/components/ui/TableColumns'
 import { saveNavList, stashPrintIds } from '@/lib/bookFairOrderHandoff'
 
@@ -280,7 +279,6 @@ export default function OrdersClient({ orders, itemCounts, orderVolumes, tiers, 
   renderedAt: number
 }) {
   const router = useRouter()
-  const [openIdx, setOpenIdx] = useState<number | null>(null)
   const [query, setQuery] = useState('')
   const [card, setCard] = useState<typeof CARDS[number]['key']>('all')
   const [purging, setPurging] = useState(false)
@@ -721,12 +719,9 @@ export default function OrdersClient({ orders, itemCounts, orderVolumes, tiers, 
 
       <ListTable tc={tc} rows={pg.rows} pg={pg}
         empty={orders.length ? 'אין הזמנות בסינון זה' : 'טרם התקבלו הזמנות'}
-        onOpen={o => setOpenIdx(tc.rows.findIndex(x => x.id === o.id))}
+        onOpen={o => router.push(`/admin/book-fair/orders/${o.id}`)}
         toolbar={<h2 className="font-bold text-navy">הזמנות</h2>}
         renderCell={(c, o) => renderCell(c.key, o, itemCounts, (problemByOrder[o.id] ?? []).map(id => titleOf[id]), recGaps, audits[o.id], openIssueSet.has(o.id))} />
-      {openIdx !== null && tc.rows[openIdx] && (
-        <OrderCardModal rows={tc.rows} index={openIdx} onIndex={setOpenIdx} onClose={() => setOpenIdx(null)} />
-      )}
     </div>
   )
 }
