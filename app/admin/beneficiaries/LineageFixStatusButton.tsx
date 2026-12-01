@@ -5,6 +5,8 @@ import { requestErrorMessage } from '@/lib/lineageFaultNotice'
 import type { LinkCheck, RecheckPlan } from '@/lib/lineageFixRecheck'
 import type { ChainStep } from '@/lib/lineageChainEdit'
 import { LineageFaultView, type FaultData } from './LineageFaultButton'
+import { FIX_DEFAULT_SENDER, withRecheckNote } from '@/lib/lineageFixSenders'
+import { FixSenderSelect, FixReplyBody, copyFixReply, fixEmailConfirm, sendFixEmail } from './LineageFixEmailSend'
 
 // "בדוק מצב תיקון" — מקלידים ת.ז., דרכון או מייל של משפחה שפנתה, ורואים מה היא שמרה
 // בקישור התיקון ומתי, באיזה דור זה לא תואם לקובץ המאושר ומה מצופה שם, ונוסח
@@ -32,11 +34,13 @@ async function call(url: string, init?: RequestInit) {
   return d
 }
 
-export function LineageFixStatusView({ d, onAction, busy, notice }: {
+export function LineageFixStatusView({ d, onAction, busy, notice, sender, onSender }: {
   d: StatusData
   onAction: (action: 'recheck' | 'email') => void
   busy: boolean
   notice: string
+  sender: string
+  onSender: (v: string) => void
 }) {
   const [copied, setCopied] = useState(false)
   if (!d.submission || !d.linkCheck) {
@@ -45,14 +49,14 @@ export function LineageFixStatusView({ d, onAction, busy, notice }: {
         <p className="mx-5 mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           המשפחה עוד לא שמרה תיקון בקישור. למטה: מה רשום כרגע בעץ מול הקובץ המאושר.
         </p>
-        <LineageFaultView d={d} />
-        <Actions d={d} onAction={onAction} busy={busy} notice={notice} />
+        <LineageFaultView d={d} sender={sender} />
+        <Actions d={d} onAction={onAction} busy={busy} notice={notice} sender={sender} onSender={onSender} />
       </>
     )
   }
   const c = d.linkCheck
   const copy = async () => {
-    try { await navigator.clipboard.writeText(d.replyText); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* דפדפן בלי הרשאה */ }
+    try { await copyFixReply(withRecheckNote(d.replyText, sender)); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* דפדפן בלי הרשאה */ }
   }
   return (
     <div className="space-y-5 p-5 text-sm">
@@ -111,16 +115,17 @@ export function LineageFixStatusView({ d, onAction, busy, notice }: {
             {copied ? <><Check size={14} /> הועתק</> : <><Copy size={14} /> העתקה</>}
           </button>
         </div>
-        <pre dir="rtl" className="whitespace-pre-wrap rounded-lg border border-line bg-sand/40 p-3 font-sans text-sm">{d.replyText}</pre>
+        <pre dir="rtl" className="whitespace-pre-wrap rounded-lg border border-line bg-sand/40 p-3 font-sans text-sm"><FixReplyBody text={withRecheckNote(d.replyText, sender)} /></pre>
       </section>
 
-      <Actions d={d} onAction={onAction} busy={busy} notice={notice} inline />
+      <Actions d={d} onAction={onAction} busy={busy} notice={notice} sender={sender} onSender={onSender} inline />
     </div>
   )
 }
 
-function Actions({ d, onAction, busy, notice, inline }: {
-  d: StatusData; onAction: (a: 'recheck' | 'email') => void; busy: boolean; notice: string; inline?: boolean
+function Actions({ d, onAction, busy, notice, sender, onSender, inline }: {
+  d: StatusData; onAction: (a: 'recheck' | 'email') => void; busy: boolean; notice: string
+  sender: string; onSender: (v: string) => void; inline?: boolean
 }) {
   const recheckHint = d.plan.kind === 'apply'
     ? 'יחיל את התיקון ויעביר לממתין לאישור ראשוני'
@@ -137,9 +142,10 @@ function Actions({ d, onAction, busy, notice, inline }: {
           <Mail size={15} /> שלח למשפחה במייל
         </button>
       </div>
+      <FixSenderSelect id="fix-sender" sender={sender} onSender={onSender} disabled={busy} />
       <p className="text-xs text-slate-600">
         בדיקה מחדש: {recheckHint}.{' '}
-        {d.email ? `המייל יישלח ל-${d.email} עם הנוסח שלמעלה וקישור תיקון חדש ל-30 יום.` : 'אין כתובת מייל בתיק, אפשר להעתיק את הנוסח.'}
+        {d.email ? `המייל יישלח ל-${d.email} מהכתובת ${sender} עם הנוסח שלמעלה וקישור תיקון חדש ל-30 יום.` : 'אין כתובת מייל בתיק, אפשר להעתיק את הנוסח.'}
       </p>
       {notice && <p className="rounded-lg bg-sand/60 p-3 text-sm font-medium text-navy-dark" role="status">{notice}</p>}
     </section>
@@ -154,6 +160,7 @@ export default function LineageFixStatusButton() {
   const [notice, setNotice] = useState('')
   const [matches, setMatches] = useState<Match[] | null>(null)
   const [data, setData] = useState<StatusData | null>(null)
+  const [sender, setSender] = useState(FIX_DEFAULT_SENDER)
 
   const load = async (qs: string) => {
     setErr(''); setNotice(''); setData(null); setMatches(null); setBusy(true)
@@ -166,16 +173,17 @@ export default function LineageFixStatusButton() {
   const act = async (action: 'recheck' | 'email') => {
     if (!data) return
     const q = action === 'email'
-      ? `לשלוח מייל ל-${data.email} עם הסיבה וקישור תיקון חדש?`
+      ? fixEmailConfirm(data.email, sender)
       : 'לבדוק שוב את התיקון ולעדכן את התיק לפי התוצאה?'
     if (!window.confirm(q)) return
     setBusy(true); setNotice('')
     try {
-      const d = await call('/api/admin/lineage-fix-status', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: data.beneficiaryId, action }),
-      })
-      const msg = action === 'email' ? `המייל נשלח ל-${d.sentTo}.` : d.message
+      const msg = action === 'email'
+        ? `המייל נשלח ל-${await sendFixEmail(data.beneficiaryId, sender)}.`
+        : (await call('/api/admin/lineage-fix-status', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: data.beneficiaryId, action, sender }),
+        })).message
       const fresh = await call(`/api/admin/lineage-fix-status?id=${encodeURIComponent(data.beneficiaryId)}`)
       setData(fresh); setNotice(msg)
     } catch (e) { setNotice((e as Error).message) } finally { setBusy(false) }
@@ -231,7 +239,7 @@ export default function LineageFixStatusButton() {
                 </ul>
               </div>
             )}
-            {data && <LineageFixStatusView d={data} onAction={act} busy={busy} notice={notice} />}
+            {data && <LineageFixStatusView d={data} onAction={act} busy={busy} notice={notice} sender={sender} onSender={setSender} />}
           </div>
         </div>
       )}
