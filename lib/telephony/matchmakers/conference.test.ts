@@ -2,11 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // מסד בזיכרון: נרשמים והגדרות. מדמה את הקריאות של המטפל, כולל אילוץ הייחודיות על הנייד (23505).
 type Row = Record<string, unknown>
-const store = { regs: [] as Row[], terms: '' as string | null, beforeInsert: null as null | (() => void) }
+const store = { regs: [] as Row[], voices: null as string | null, beforeInsert: null as null | (() => void) }
 vi.mock('@/lib/apiAuth', () => ({
   getServiceClient: () => ({
     from: (t: string) => t === 'app_settings'
-      ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: store.terms === null ? null : { value: store.terms }, error: null }) }) }) }
+      ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: store.voices === null ? null : { value: store.voices }, error: null }) }) }) }
       : {
         select: () => ({ eq: (_c: string, v: string) => ({ maybeSingle: async () => ({ data: store.regs.find((r) => r.phone === v) ?? null, error: null }) }) }),
         insert: async (row: Row) => {
@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   __resetRateLimits()
-  store.regs = []; store.terms = null; store.beforeInsert = null
+  store.regs = []; store.voices = null; store.beforeInsert = null
 })
 afterEach(() => { delete process.env.TECHNOLINE_MATCHMAKERS_SECRET; vi.restoreAllMocks() })
 
@@ -151,17 +151,44 @@ describe('רישום לכנס שדכנים בטלפון', () => {
     expect(store.regs).toHaveLength(0)
   })
 
-  it('הקלטת התקנון מוחלפת מההגדרות: ריק = טקסט זמני, קובץ, וכתובת https', async () => {
-    const all = { mobile1: '0521112223', ...NAME, ...CITY }
-    expect(json(await call(all))).toContain('כאן יוקרא תקנון')
-    store.terms = 'takanon.wav'
-    expect(json(await call(all))).toContain('"fileName":"takanon.wav"')
-    store.terms = 'https://cdn.example.com/a/takanon.mp3?x=1'
-    const r = await call(all)
-    expect(json(r)).toContain('"fileLink":"https://cdn.example.com/a/takanon.mp3?x=1"')
-    expect(json(r)).toContain('"fileName":"takanon.mp3"')
+  it('בלי הקלטות: כל הודעה מושמעת בטקסט הזמני', async () => {
+    const r = await call({ mobile1: '0521112223', ...NAME, ...CITY })
     expect(r.body).toMatchObject({ type: 'simpleMenu', name: 'terms' })
+    expect(json(r)).toContain('כאן יוקרא תקנון')
+    expect(json(r)).not.toContain('fileLink')
   })
+
+  it('שיחה מלאה עם הקלטות שהועלו: כל הודעה מושמעת מהקובץ ולא מהטקסט', async () => {
+    const ids = ['intro', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'thanks', 'already', 'fail']
+    store.voices = JSON.stringify(Object.fromEntries(ids.map((id) => [id, `${id}-aaaaaaaaaaaa.wav`])))
+    const link = (id: string) => `https://chasamsofer.co.il/api/telephony/matchmaker-voice/${id}-aaaaaaaaaaaa.wav`
+    const files = (r: { body: unknown }) => ([r.body].flat() as { files?: unknown[] }[]).flatMap((x) => x.files ?? [])
+    const asLinks = (...xs: string[]) => xs.map((id) => ({ fileLink: link(id), fileName: `${id}-aaaaaaaaaaaa.wav` }))
+
+    expect(files(await call({}))).toEqual(asLinks('intro', 'ask_mobile'))
+    expect(files(await call({ mobile1: '123' }))).toEqual(asLinks('bad_mobile', 'ask_mobile'))
+    expect(files(await call({ mobile1: 'SKIP' }, { PBXphone: '' }))).toEqual(asLinks('no_caller', 'bad_mobile', 'ask_mobile'))
+    expect(files(await call({ mobile1: '1', mobile2: '2', mobile3: '3' }))).toEqual(asLinks('give_up'))
+    const m = { mobile1: '0521112223' }
+    expect(files(await call(m))).toEqual(asLinks('ask_name'))
+    expect(files(await call({ ...m, ...NAME }))).toEqual(asLinks('ask_city'))
+    expect(files(await call({ ...m, ...NAME, ...CITY }))).toEqual(asLinks('terms', 'terms_confirm'))
+    expect(files(await call({ ...m, ...NAME, ...CITY, terms: 'ERROR' }))).toEqual(asLinks('not_approved'))
+    expect(files(await call({ ...m, ...NAME, ...CITY, terms: '1' }))).toEqual(asLinks('thanks'))
+    expect(files(await call(m, { PBXcallId: 'c2' }))).toEqual(asLinks('already'))
+  })
+
+  it('הקלטה חלקית: רק ההודעות שהועלו מושמעות מקובץ, והשאר בטקסט. הגדרה פגומה או זרה מתעלמים ממנה', async () => {
+    store.voices = JSON.stringify({ intro: 'intro-aaaaaaaaaaaa.wav', ask_mobile: 'https://evil.example/x.wav', ask_name: 'intro-aaaaaaaaaaaa.wav', bogus: 'bogus-aaaaaaaaaaaa.wav' })
+    const r = await call({})
+    expect(json(r)).toContain('matchmaker-voice/intro-aaaaaaaaaaaa.wav')
+    expect(json(r)).toContain('הזן מספר נייד וסולמית')
+    expect(json(r)).not.toContain('evil.example')
+    expect(json(await call({ mobile1: '0521112223' }))).toContain('הקלט בקול ברור שם משפחה')
+    store.voices = '{לא json'
+    expect(json(await call({}))).toContain('הינכם מועברים לרישום')
+  })
+
 
   it('סוד שגוי נדחה בלי לגעת במסד, והגבלת קצב חוסמת הצפה', async () => {
     const bad = await dispatch('matchmakers', 'wrong', 'menu', { PBXphone: CALLER })

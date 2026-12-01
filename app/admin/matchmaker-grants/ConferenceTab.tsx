@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Download } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
+import VoicesPanel from './VoicesPanel'
+import type { VoiceMap } from '@/lib/matchmaker/conferenceVoices'
 import { matchesSearch, playableUrl, type ConfRegistration } from '@/lib/matchmaker/conference'
 
 const API = '/api/admin/matchmaker-grants/conference'
@@ -23,9 +25,8 @@ function Recording({ audio, text }: { audio: string; text: string }) {
 
 export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
   const [rows, setRows] = useState<ConfRegistration[]>([])
-  const [terms, setTerms] = useState('')
-  const [termsDraft, setTermsDraft] = useState('')
-  const [showTerms, setShowTerms] = useState(false)
+  const [voices, setVoices] = useState<VoiceMap>({})
+  const [showVoices, setShowVoices] = useState(true)
   const [q, setQ] = useState('')
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
@@ -36,7 +37,7 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
     const res = await fetch(API, { cache: 'no-store' })
     if (!res.ok) { setError('שגיאה בטעינת הנרשמים'); return }
     const d = await res.json()
-    setError(''); setRows(d.registrations); setTerms(d.terms); setTermsDraft(d.terms); setLoaded(true)
+    setError(''); setRows(d.registrations); setVoices(d.voices ?? {}); setLoaded(true)
   }, [])
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t) }, [load])
 
@@ -56,9 +57,6 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
     if (!window.confirm(`למחוק את הנרשם ${r.phone}?`)) return
     await send(`${API}/registrations/${r.id}`, 'DELETE')
   }
-  async function saveTerms() {
-    if (await send(API, 'PUT', { value: termsDraft })) setShowTerms(false)
-  }
 
   return (
     <div className="space-y-4">
@@ -66,26 +64,14 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
         <input type="search" className={`${inputCls} flex-1 min-w-0 basis-56`} placeholder="חיפוש: נייד, שם או עיר" value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש חופשי" />
         <span className="text-sm text-ink-soft tabular-nums">{shown.length} מתוך {rows.length} נרשמים</span>
         {canEdit && <>
-          <button type="button" onClick={() => setShowTerms(v => !v)} className={`${btnCls} border border-line bg-white text-navy`}>{showTerms ? 'הסתר הקלטת תקנון' : 'הקלטת התקנון'}</button>
+          <button type="button" onClick={() => setShowVoices(v => !v)} className={`${btnCls} border border-line bg-white text-navy`}>{showVoices ? 'הסתר הקלטות המערכת' : 'הקלטות המערכת'}</button>
           <a href={`${API}/export`} className={`${btnCls} bg-gold text-navy-dark hover:brightness-105`}><Download className="w-4 h-4" />ייצוא לאקסל</a>
         </>}
       </div>
 
       {error && <div role="alert" className="rounded-lg bg-red-50 text-red-700 px-4 py-2 text-sm">{error}</div>}
 
-      {canEdit && showTerms && (
-        <div className="rounded-xl border border-line bg-paper p-4 space-y-3">
-          <h3 className="font-bold text-navy">הקלטת התקנון שמושמעת בטלפון</h3>
-          <p className="text-sm text-ink-soft">
-            שם הקובץ כפי שהועלה לטכנוליין, או כתובת https של קובץ שמע. ההחלפה חלה על השיחה הבאה, בלי שינוי קוד. ריק = טקסט זמני.
-            {!terms && ' כרגע מושמע הטקסט הזמני.'}
-          </p>
-          <div className="flex flex-wrap items-end gap-2">
-            <input className={`${inputCls} flex-1 min-w-0 basis-56`} dir="ltr" maxLength={500} value={termsDraft} onChange={e => setTermsDraft(e.target.value)} placeholder="terms.mp3 או https://..." aria-label="הקלטת התקנון" />
-            <button type="button" onClick={saveTerms} className={`${btnCls} bg-navy text-white`}>שמירה</button>
-          </div>
-        </div>
-      )}
+      {showVoices && <VoicesPanel voices={voices} canEdit={canEdit} onChanged={load} />}
 
       <div className="md:hidden space-y-3">
         {shown.map(r => (
