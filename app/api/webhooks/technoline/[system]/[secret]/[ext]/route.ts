@@ -1,5 +1,5 @@
 // נקודת הכניסה היחידה של טכנוליין (Module API), לכל שלוש המערכות.
-// /api/webhooks/technoline/<main|yerid|distributors>/<סוד-המערכת>/<שלוחה>
+// /api/webhooks/technoline/<main|yerid|distributors|matchmakers>/<סוד-המערכת>/<שלוחה>
 // המרכזיה אינה שולחת כותרת אימות, ולכן הסוד נמצא בנתיב (נבדק מול משתני הסביבה של אותה מערכת בלבד).
 import { NextRequest, NextResponse } from 'next/server'
 import { dispatch } from '@/lib/telephony'

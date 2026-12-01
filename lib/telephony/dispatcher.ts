@@ -10,7 +10,7 @@ import type { TelephonySystemId, TlHandler, TlParams, TlResult } from './types'
 
 type Registry = Record<TelephonySystemId, Record<string, TlHandler>>
 
-const registry: Registry = { main: {}, yerid: {}, distributors: {} }
+const registry: Registry = { main: {}, yerid: {}, distributors: {}, matchmakers: {} }
 
 export function register(system: TelephonySystemId, ext: string, handler: TlHandler) {
   registry[system][ext] = handler

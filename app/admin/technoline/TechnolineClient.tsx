@@ -6,7 +6,7 @@ import { AccountPanel, HealthPanel, LogPanel, TestPanel, type Status } from './P
 import CampaignPanel from './CampaignPanel'
 import './technoline.css'
 
-type SysId = 'main' | 'yerid' | 'distributors'
+type SysId = 'main' | 'yerid' | 'distributors' | 'matchmakers'
 type Tab = 'map' | 'msgs' | 'test' | 'campaign' | 'log' | 'account' | 'health'
 type DrTab = 'msgs' | 'keys' | 'rec' | 'test'
 const TABS: [Tab, string][] = [['map', 'שלוחות'], ['msgs', 'נוסחים והקלטות'], ['test', 'בדיקת שיחה'], ['campaign', 'רשימת תפוצה'], ['log', 'יומן שיחות'], ['account', 'מספרים וחשבון'], ['health', 'חיבור ובנייה']]
