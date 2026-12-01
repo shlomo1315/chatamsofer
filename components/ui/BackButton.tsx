@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
 
-// חץ חזרה — חוזר אחורה בהיסטוריה (למקום שממנו הגעת), עם נפילה לכתובת ברירת מחדל
+// כפתור חזרה — חוזר אחורה בהיסטוריה (למקום שממנו הגעת, כולל הלשונית והסינון), עם נפילה לכתובת ברירת מחדל
 export default function BackButton({ fallback, className }: { fallback: string; className?: string }) {
   const router = useRouter()
   const onClick = () => {
@@ -11,8 +11,8 @@ export default function BackButton({ fallback, className }: { fallback: string; 
   }
   return (
     <button onClick={onClick} aria-label="חזרה"
-      className={className ?? 'text-slate-400 hover:text-slate-600'}>
-      <ArrowRight size={20} />
+      className={className ?? 'inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-800'}>
+      <ArrowRight size={18} />חזרה
     </button>
   )
 }

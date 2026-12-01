@@ -6,7 +6,7 @@ import { ListTable } from '@/components/admin/system/ListTable'
 import SortButtons, { SortMode, applySortMode } from '@/components/ui/SortButtons'
 import { useTablePagination } from '@/lib/useTablePagination'
 import { useTableColumns, type ColDef } from '@/components/ui/TableColumns'
-import FamilyCardModal from './FamilyCardModal'
+import { useRouter } from 'next/navigation'
 
 type FamilyWithCount = Family & { member_count: number }
 type ColKey = 'name' | 'notes' | 'members'
@@ -20,7 +20,7 @@ const COLUMNS: ColDef<ColKey, FamilyWithCount>[] = [
 export default function FamiliesClient({ families }: { families: FamilyWithCount[] }) {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortMode>('alpha')
-  const [openIdx, setOpenIdx] = useState<number | null>(null)
+  const router = useRouter()
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -44,14 +44,11 @@ export default function FamiliesClient({ families }: { families: FamilyWithCount
     <>
       <ListTable tc={tc} rows={pg.rows} pg={pg} renderCell={cell}
         empty={query ? 'לא נמצאו משפחות לחיפוש זה' : 'לא נמצאו משפחות. הוסף משפחה חדשה להתחלה'}
-        onOpen={f => setOpenIdx(tc.rows.findIndex(x => x.id === f.id))}
+        onOpen={f => router.push(`/admin/families/${f.id}`)}
         toolbar={<>
           <SortButtons value={sort} onChange={setSort} />
           <SearchBar value={query} onChange={setQuery} placeholder="חיפוש לפי שם משפחה…" />
         </>} />
-      {openIdx !== null && tc.rows[openIdx] && (
-        <FamilyCardModal rows={tc.rows} index={openIdx} onIndex={setOpenIdx} onClose={() => setOpenIdx(null)} />
-      )}
     </>
   )
 }

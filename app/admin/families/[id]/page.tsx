@@ -1,6 +1,7 @@
 import { guardPage } from '@/lib/pageGuard'
 import Link from 'next/link'
-import { ArrowRight, Users, Plus } from 'lucide-react'
+import { Users, Plus } from 'lucide-react'
+import BackButton from '@/components/ui/BackButton'
 import { notFound } from 'next/navigation'
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
 import { Family, Beneficiary } from '@/types'
@@ -32,7 +33,7 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
     return (
       <div className="max-w-3xl">
         <div className="flex items-center gap-3 mb-5">
-          <Link href="/admin/families" className="text-slate-400 hover:text-slate-600"><ArrowRight size={20} /></Link>
+          <BackButton fallback="/admin/families" />
           <h1 className="text-xl font-bold text-slate-900">פרטי משפחה</h1>
         </div>
         <div className="bg-white rounded-xl border p-8 text-center text-slate-400">
@@ -46,7 +47,7 @@ export default async function FamilyDetailPage({ params }: { params: Promise<{ i
     <div className="flex flex-col gap-5 max-w-3xl">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <Link href="/admin/families" className="text-slate-400 hover:text-slate-600"><ArrowRight size={20} /></Link>
+          <BackButton fallback="/admin/families" />
           <div>
             <h1 className="text-xl font-bold text-slate-900">{family.family_name}</h1>
             <p className="text-sm text-slate-500">{family.beneficiaries.length} חברי משפחה</p>

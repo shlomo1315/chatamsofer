@@ -7,7 +7,7 @@ import { useTablePagination } from '@/lib/useTablePagination'
 import StatStrip from '@/components/admin/system/StatStrip'
 import { ListTable } from '@/components/admin/system/ListTable'
 import { SearchBar } from '@/components/admin/system/SearchBar'
-import WidowCardModal from './WidowCardModal'
+import { useRouter } from 'next/navigation'
 import { useTableColumns, type ColDef } from '@/components/ui/TableColumns'
 import ApprovalLabelTag from '@/components/ui/ApprovalLabelTag'
 import { approvalLabelOf } from '@/lib/approvalLabel'
@@ -46,7 +46,7 @@ const COLUMNS: ColDef<ColKey, Beneficiary>[] = [
 export default function WidowsDashboard({
   widows, requests, payments,
 }: { widows: Beneficiary[]; requests: WidowRequest[]; payments: WidowSupportPayment[] }) {
-  const [openIdx, setOpenIdx] = useState<number | null>(null)
+  const router = useRouter()
   const [onlyPending, setOnlyPending] = useState(false)
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortMode>('newest')
@@ -152,17 +152,13 @@ export default function WidowsDashboard({
         סך תמיכות חודשי <b className="text-navy tabular-nums">{fmtCur(monthlySupport)}</b>
       </p>
       <ListTable tc={tc} rows={visibleRows} pg={pg} empty="אין תיקים"
-        onOpen={w => setOpenIdx(tc.rows.findIndex(x => x.id === w.id))}
+        onOpen={w => router.push(`/admin/widows/${w.id}`)}
         renderCell={cell}
         toolbar={<>
           <h2 className="ml-auto font-bold text-navy">תיקי משפחות</h2>
           <SortButtons value={sort} onChange={setSort} />
           <SearchBar value={query} onChange={setQuery} placeholder="חיפוש לפי שם / ת.ז / עיר…" />
         </>} />
-      {openIdx !== null && tc.rows[openIdx] && (
-        <WidowCardModal rows={tc.rows} index={openIdx} onIndex={setOpenIdx} onClose={() => setOpenIdx(null)}
-          payments={payments} requests={requests} />
-      )}
     </div>
   )
 }
