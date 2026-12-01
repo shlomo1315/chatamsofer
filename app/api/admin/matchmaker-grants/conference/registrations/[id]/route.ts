@@ -1,11 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { requirePermission, getServiceClient, forbidden } from '@/lib/apiAuth'
-import { registrationPatchSchema } from '@/lib/matchmaker/conference'
+import { REG_COLS as COLS, registrationPatchSchema } from '@/lib/matchmaker/conference'
 
 export const dynamic = 'force-dynamic'
 type Ctx = { params: Promise<{ id: string }> }
-const COLS = 'id, phone, answers, completed, created_at, updated_at'
 
 export async function PATCH(request: NextRequest, { params }: Ctx) {
   if (!(await requirePermission('matchmaker_grants', 'edit'))) return forbidden()
@@ -17,6 +16,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   if (!db) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
   const { data, error } = await db.from('matchmaker_conference_registrations')
     .update({ ...parsed.data, updated_at: new Date().toISOString() }).eq('id', id).select(COLS).maybeSingle()
+  if (error?.code === '23505') return NextResponse.json({ error: 'המספר הזה כבר רשום' }, { status: 409 })
   if (error) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
   if (!data) return NextResponse.json({ error: 'הנרשם לא נמצא' }, { status: 404 })
   return NextResponse.json({ registration: data })
