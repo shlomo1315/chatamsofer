@@ -1,41 +1,45 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Download, Trash2 } from 'lucide-react'
+import { Download } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
-import { matchesSearch, playableUrl, type ConfQuestion, type ConfRegistration } from '@/lib/matchmaker/conference'
+import { matchesSearch, playableUrl, type ConfRegistration } from '@/lib/matchmaker/conference'
 
 const API = '/api/admin/matchmaker-grants/conference'
 const inputCls = 'h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-gold/40'
 const btnCls = 'h-10 px-4 inline-flex items-center gap-2 rounded-lg font-bold text-sm'
 const fmtAt = (s: string) => new Date(s).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'short' })
 
-function Answer({ q, value }: { q: ConfQuestion; value?: string }) {
-  if (!value) return <span className="text-ink-soft">—</span>
-  const url = q.kind === 'record' ? playableUrl(value) : null
-  if (url) return <audio controls preload="none" src={url} className="h-8 max-w-[180px]" aria-label="הקלטה" />
-  return <span dir={q.kind === 'digits' ? 'ltr' : undefined} className={q.kind === 'record' ? 'text-xs text-ink-soft break-all' : 'tabular-nums'}>{q.kind === 'record' ? 'הקלטה נשמרה' : value}</span>
+// הקלטה: נגן אם יש כתובת להשמעה, אחרת נתיב הקובץ כפי שטכנוליין החזירה. בשורה מתחת, השם בכתב שהוזן ידנית.
+function Recording({ audio, text }: { audio: string; text: string }) {
+  const url = playableUrl(audio)
+  return (
+    <div className="space-y-1">
+      {url ? <audio controls preload="none" src={url} className="h-8 w-full max-w-[200px]" aria-label="הקלטה" />
+        : audio ? <span className="text-xs text-ink-soft break-all">הקלטה נשמרה: {audio}</span> : <span className="text-ink-soft">—</span>}
+      {text && <div>{text}</div>}
+    </div>
+  )
 }
 
 export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
-  const [questions, setQuestions] = useState<ConfQuestion[]>([])
   const [rows, setRows] = useState<ConfRegistration[]>([])
+  const [terms, setTerms] = useState('')
+  const [termsDraft, setTermsDraft] = useState('')
+  const [showTerms, setShowTerms] = useState(false)
   const [q, setQ] = useState('')
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [editing, setEditing] = useState<ConfRegistration | null>(null)
-  const [draft, setDraft] = useState<{ phone: string; answers: Record<string, string> }>({ phone: '', answers: {} })
-  const [showQs, setShowQs] = useState(false)
-  const [nq, setNq] = useState({ text: '', kind: 'digits' as 'record' | 'digits', max_digits: 10 })
+  const [draft, setDraft] = useState({ phone: '', name_text: '', city_text: '' })
 
   const load = useCallback(async () => {
     const res = await fetch(API, { cache: 'no-store' })
     if (!res.ok) { setError('שגיאה בטעינת הנרשמים'); return }
     const d = await res.json()
-    setError(''); setQuestions(d.questions); setRows(d.registrations); setLoaded(true)
+    setError(''); setRows(d.registrations); setTerms(d.terms); setTermsDraft(d.terms); setLoaded(true)
   }, [])
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t) }, [load])
 
-  const active = useMemo(() => questions.filter(x => x.active), [questions])
   const shown = useMemo(() => rows.filter(r => matchesSearch(r, q)), [rows, q])
 
   async function send(url: string, method: string, body?: unknown) {
@@ -44,62 +48,41 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
     setError(''); await load(); return true
   }
 
-  function openEdit(r: ConfRegistration) { setEditing(r); setDraft({ phone: r.phone, answers: { ...r.answers } }) }
+  function openEdit(r: ConfRegistration) { setEditing(r); setDraft({ phone: r.phone, name_text: r.name_text, city_text: r.city_text }) }
   async function save() {
     if (editing && await send(`${API}/registrations/${editing.id}`, 'PATCH', draft)) setEditing(null)
   }
   async function remove(r: ConfRegistration) {
-    if (!window.confirm(`למחוק את הנרשם ${r.phone || ''}?`)) return
+    if (!window.confirm(`למחוק את הנרשם ${r.phone}?`)) return
     await send(`${API}/registrations/${r.id}`, 'DELETE')
   }
-  async function addQuestion() {
-    if (await send(`${API}/questions`, 'POST', nq)) setNq({ text: '', kind: 'digits', max_digits: 10 })
-  }
-  async function move(i: number, dir: -1 | 1) {
-    const a = questions[i], b = questions[i + dir]
-    if (!a || !b) return
-    const pa = a.position === b.position ? a.position + dir : a.position
-    await send(`${API}/questions/${a.id}`, 'PATCH', { position: b.position })
-    await send(`${API}/questions/${b.id}`, 'PATCH', { position: pa })
+  async function saveTerms() {
+    if (await send(API, 'PUT', { value: termsDraft })) setShowTerms(false)
   }
 
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-line bg-paper p-3 flex flex-wrap items-end gap-2">
-        <input type="search" className={`${inputCls} flex-1 min-w-[220px]`} placeholder="חיפוש: טלפון או תשובה" value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש חופשי" />
+        <input type="search" className={`${inputCls} flex-1 min-w-0 basis-56`} placeholder="חיפוש: נייד, שם או עיר" value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש חופשי" />
         <span className="text-sm text-ink-soft tabular-nums">{shown.length} מתוך {rows.length} נרשמים</span>
         {canEdit && <>
-          <button type="button" onClick={() => setShowQs(v => !v)} className={`${btnCls} border border-line bg-white text-navy`}>{showQs ? 'הסתר שאלות' : 'ניהול שאלות'}</button>
+          <button type="button" onClick={() => setShowTerms(v => !v)} className={`${btnCls} border border-line bg-white text-navy`}>{showTerms ? 'הסתר הקלטת תקנון' : 'הקלטת התקנון'}</button>
           <a href={`${API}/export`} className={`${btnCls} bg-gold text-navy-dark hover:brightness-105`}><Download className="w-4 h-4" />ייצוא לאקסל</a>
         </>}
       </div>
 
       {error && <div role="alert" className="rounded-lg bg-red-50 text-red-700 px-4 py-2 text-sm">{error}</div>}
 
-      {canEdit && showQs && (
+      {canEdit && showTerms && (
         <div className="rounded-xl border border-line bg-paper p-4 space-y-3">
-          <h3 className="font-bold text-navy">שאלות הרישום (לפי סדר השמעה)</h3>
-          <ul className="space-y-2">
-            {questions.map((x, i) => (
-              <li key={x.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-white p-2 text-sm">
-                <span className="tabular-nums text-ink-soft w-6">{i + 1}</span>
-                <span className="flex-1 min-w-[200px]">{x.text}</span>
-                <span className="text-xs text-ink-soft">{x.kind === 'record' ? 'הקלטה' : `הקשה (עד ${x.max_digits})`}</span>
-                <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={x.active} onChange={e => send(`${API}/questions/${x.id}`, 'PATCH', { active: e.target.checked })} />פעילה</label>
-                <button type="button" aria-label="הזז למעלה" disabled={i === 0} onClick={() => move(i, -1)} className="px-2 disabled:opacity-30">▲</button>
-                <button type="button" aria-label="הזז למטה" disabled={i === questions.length - 1} onClick={() => move(i, 1)} className="px-2 disabled:opacity-30">▼</button>
-                <button type="button" aria-label="מחק שאלה" onClick={() => window.confirm('למחוק את השאלה? עדיף לבטל אותה (פעילה).') && send(`${API}/questions/${x.id}`, 'DELETE')} className="text-red-700"><Trash2 className="w-4 h-4" /></button>
-              </li>
-            ))}
-            {loaded && questions.length === 0 && <li className="text-sm text-ink-soft">עוד לא הוגדרו שאלות. עד שיוגדרו, המתקשר ישמע שהרישום סגור.</li>}
-          </ul>
+          <h3 className="font-bold text-navy">הקלטת התקנון שמושמעת בטלפון</h3>
+          <p className="text-sm text-ink-soft">
+            שם הקובץ כפי שהועלה לטכנוליין, או כתובת https של קובץ שמע. ההחלפה חלה על השיחה הבאה, בלי שינוי קוד. ריק = טקסט זמני.
+            {!terms && ' כרגע מושמע הטקסט הזמני.'}
+          </p>
           <div className="flex flex-wrap items-end gap-2">
-            <input className={`${inputCls} flex-1 min-w-[220px]`} placeholder="נוסח השאלה כפי שיוקרא למתקשר" maxLength={400} value={nq.text} onChange={e => setNq({ ...nq, text: e.target.value })} aria-label="נוסח השאלה" />
-            <select className={inputCls} value={nq.kind} onChange={e => setNq({ ...nq, kind: e.target.value as 'record' | 'digits' })} aria-label="סוג תשובה">
-              <option value="digits">הקשה</option><option value="record">הקלטה</option>
-            </select>
-            {nq.kind === 'digits' && <input type="number" min={1} max={30} className={`${inputCls} w-24`} value={nq.max_digits} onChange={e => setNq({ ...nq, max_digits: Number(e.target.value) || 1 })} aria-label="מקסימום ספרות" />}
-            <button type="button" disabled={!nq.text.trim()} onClick={addQuestion} className={`${btnCls} bg-navy text-white disabled:opacity-40`}>הוסף שאלה</button>
+            <input className={`${inputCls} flex-1 min-w-0 basis-56`} dir="ltr" maxLength={500} value={termsDraft} onChange={e => setTermsDraft(e.target.value)} placeholder="terms.mp3 או https://..." aria-label="הקלטת התקנון" />
+            <button type="button" onClick={saveTerms} className={`${btnCls} bg-navy text-white`}>שמירה</button>
           </div>
         </div>
       )}
@@ -108,16 +91,11 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
         {shown.map(r => (
           <div key={r.id} className="rounded-xl border border-line bg-paper p-3 space-y-2 text-sm">
             <div className="flex items-center justify-between gap-2">
-              <span className="tabular-nums" dir="ltr">{r.phone || '—'}</span>
-              <span className="text-xs text-ink-soft">{r.completed ? 'הושלם' : 'נותק באמצע'}</span>
+              <span className="tabular-nums" dir="ltr">{r.phone}</span>
+              <span className="text-xs text-ink-soft tabular-nums">{fmtAt(r.created_at)}</span>
             </div>
-            <div className="text-xs text-ink-soft tabular-nums">{fmtAt(r.created_at)}</div>
-            {active.map(x => (
-              <div key={x.id} className="border-t border-line pt-2">
-                <div className="text-xs text-ink-soft break-words">{x.text}</div>
-                <Answer q={x} value={r.answers[x.id]} />
-              </div>
-            ))}
+            <div className="border-t border-line pt-2"><div className="text-xs text-ink-soft">שם</div><Recording audio={r.name_audio} text={r.name_text} /></div>
+            <div className="border-t border-line pt-2"><div className="text-xs text-ink-soft">עיר</div><Recording audio={r.city_audio} text={r.city_text} /></div>
             {canEdit && <div className="border-t border-line pt-2">
               <button type="button" onClick={() => openEdit(r)} className="text-navy underline text-[13px] me-3">עריכה</button>
               <button type="button" onClick={() => remove(r)} className="text-red-700 underline text-[13px]">מחיקה</button>
@@ -131,27 +109,29 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
         <table className="w-full table-fixed text-sm break-words">
           <thead>
             <tr className="bg-navy text-white text-right">
-              <th scope="col" className="px-3 py-3 font-medium whitespace-nowrap">תאריך ושעה</th>
-              <th scope="col" className="px-3 py-3 font-medium">טלפון</th>
-              {active.map(x => <th key={x.id} scope="col" className="px-3 py-3 font-medium">{x.text}</th>)}
-              <th scope="col" className="px-3 py-3 font-medium">סטטוס</th>
+              <th scope="col" className="px-3 py-3 font-medium">תאריך ושעה</th>
+              <th scope="col" className="px-3 py-3 font-medium">נייד</th>
+              <th scope="col" className="px-3 py-3 font-medium">שם</th>
+              <th scope="col" className="px-3 py-3 font-medium">עיר</th>
+              <th scope="col" className="px-3 py-3 font-medium">תקנון</th>
               {canEdit && <th scope="col" className="px-3 py-3 font-medium"><span className="sr-only">פעולות</span></th>}
             </tr>
           </thead>
           <tbody>
             {shown.map(r => (
               <tr key={r.id} className="border-t border-line align-top">
-                <td className="px-3 py-3 whitespace-nowrap tabular-nums">{fmtAt(r.created_at)}</td>
-                <td className="px-3 py-3 tabular-nums" dir="ltr" style={{ textAlign: 'right' }}>{r.phone || '—'}</td>
-                {active.map(x => <td key={x.id} className="px-3 py-3"><Answer q={x} value={r.answers[x.id]} /></td>)}
-                <td className="px-3 py-3 whitespace-nowrap">{r.completed ? 'הושלם' : 'נותק באמצע'}</td>
-                {canEdit && <td className="px-3 py-3 whitespace-nowrap">
+                <td className="px-3 py-3 tabular-nums">{fmtAt(r.created_at)}</td>
+                <td className="px-3 py-3 tabular-nums" dir="ltr" style={{ textAlign: 'right' }}>{r.phone}</td>
+                <td className="px-3 py-3"><Recording audio={r.name_audio} text={r.name_text} /></td>
+                <td className="px-3 py-3"><Recording audio={r.city_audio} text={r.city_text} /></td>
+                <td className="px-3 py-3">אושר</td>
+                {canEdit && <td className="px-3 py-3">
                   <button type="button" onClick={() => openEdit(r)} className="text-navy underline text-[13px] me-3">עריכה</button>
                   <button type="button" onClick={() => remove(r)} className="text-red-700 underline text-[13px]">מחיקה</button>
                 </td>}
               </tr>
             ))}
-            {loaded && shown.length === 0 && <tr><td colSpan={active.length + 4} className="px-4 py-10 text-center text-ink-soft">{rows.length ? 'אין נרשמים שמתאימים לחיפוש.' : 'עוד אין נרשמים לכנס.'}</td></tr>}
+            {loaded && shown.length === 0 && <tr><td colSpan={canEdit ? 6 : 5} className="px-4 py-10 text-center text-ink-soft">{rows.length ? 'אין נרשמים שמתאימים לחיפוש.' : 'עוד אין נרשמים לכנס.'}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -159,12 +139,12 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
       {editing && (
         <Modal open onClose={() => setEditing(null)} title="עריכת נרשם">
           <div className="space-y-3">
-            <label className="block text-sm">טלפון
-              <input className={`${inputCls} w-full mt-1`} dir="ltr" value={draft.phone} maxLength={30} onChange={e => setDraft({ ...draft, phone: e.target.value })} /></label>
-            {active.map(x => (
-              <label key={x.id} className="block text-sm">{x.text}
-                <input className={`${inputCls} w-full mt-1`} maxLength={500} value={draft.answers[x.id] ?? ''} onChange={e => setDraft({ ...draft, answers: { ...draft.answers, [x.id]: e.target.value } })} /></label>
-            ))}
+            <label className="block text-sm">נייד
+              <input className={`${inputCls} w-full mt-1`} dir="ltr" value={draft.phone} maxLength={10} inputMode="numeric" onChange={e => setDraft({ ...draft, phone: e.target.value })} /></label>
+            <label className="block text-sm">שם בכתב (אופציונלי, לחיפוש ולייצוא)
+              <input className={`${inputCls} w-full mt-1`} maxLength={200} value={draft.name_text} onChange={e => setDraft({ ...draft, name_text: e.target.value })} /></label>
+            <label className="block text-sm">עיר בכתב (אופציונלי)
+              <input className={`${inputCls} w-full mt-1`} maxLength={200} value={draft.city_text} onChange={e => setDraft({ ...draft, city_text: e.target.value })} /></label>
             <div className="flex gap-2 justify-end">
               <button type="button" onClick={() => setEditing(null)} className={`${btnCls} border border-line bg-white text-navy`}>ביטול</button>
               <button type="button" onClick={save} className={`${btnCls} bg-navy text-white`}>שמירה</button>

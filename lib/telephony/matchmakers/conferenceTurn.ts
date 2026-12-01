@@ -1,53 +1,90 @@
-// רישום לכנס השדכנים בטלפון — לוגיקה טהורה (בלי מסד). כל פנייה היא צעד אחד:
-// השאלה הבאה היא הראשונה שעוד אין לה תשובה ב-REQUEST המצטבר (שם המודול = q<seq>).
-import { askDigits, goodbye, say } from '../modules'
-import type { TlParams, TlResult } from '../types'
+// רישום לכנס השדכנים בטלפון — לוגיקה טהורה (בלי מסד). הזרימה קבועה, וכל פנייה היא צעד אחד:
+// נייד (הקשה, # = הנייד שממנו התקשרו) ← שם (הקלטה) ← עיר (הקלטה) ← תקנון (1 לאישור) ← שמירה.
+// השלב הבא הוא הראשון שעוד אין לו תשובה ב-REQUEST המצטבר. שורה נשמרת רק אחרי אישור התקנון.
+import { askDigits, goodbye, menu, say } from '../modules'
+import type { TlFile, TlParams, TlResult } from '../types'
 
-export type ConferenceQuestion = {
-  id: string; seq: number; text: string; kind: 'record' | 'digits'; max_digits: number; min_digits: number
+export const INTRO = 'שלום וברכה, הינכם מועברים לרישום.'
+export const ASK_MOBILE = 'הזן מספר נייד וסולמית לסיום, או הקש סולמית לשמירת הנייד שממנו התקשרתם כעת.'
+export const BAD_MOBILE = 'מספר הנייד שהוזן אינו תקין. יש להזין עשר ספרות שמתחילות ב-05.'
+export const NO_CALLER = 'לא הצלחנו לזהות את הנייד שממנו התקשרתם.'
+export const GIVE_UP = 'לא הצלחנו לקלוט מספר נייד תקין. נא להתקשר שוב. שלום'
+export const ASK_NAME = 'הקלט בקול ברור שם משפחה ופרטי, ולסיום סולמית.'
+export const ASK_CITY = 'הקלט בקול ברור את עיר המגורים שלכם, ולסיום סולמית.'
+export const TERMS_DEFAULT = 'כאן יוקרא תקנון הכנס.'
+export const TERMS_CONFIRM = 'לאישור התקנון הקישו 1.'
+export const NOT_APPROVED = 'התקנון לא אושר, ולכן ההרשמה לא נקלטה. שלום'
+export const THANKS = 'ההרשמה נקלטה בהצלחה. שלום'
+export const ALREADY = 'נרשמת כבר במערכת בהצלחה. שלום'
+
+export const MAX_MOBILE_ATTEMPTS = 3
+const MOBILE_RE = /^05\d{8}$/
+/** מקסימום תווים של נתיב הקלטה שנשמר (הגנה על המסד). */
+const MAX_PATH = 500
+
+export const isMobile = (v: string) => MOBILE_RE.test(v)
+
+const recordingOf = (params: TlParams, name: string): string | undefined => {
+  const t = String(params[`PATH_${name}`] ?? params[name] ?? '').trim()
+  return t ? t.slice(0, MAX_PATH) : undefined
 }
 
-export const INTRO = 'ברוכים הבאים לרישום לכנס השדכנים.'
-export const THANKS = 'תודה, הפרטים נקלטו. נתראה בכנס. שלום'
-export const CLOSED = 'הרישום לכנס אינו פתוח כעת. תודה ושלום'
-/** תשובה ארוכה מזה נחתכת לפני שמירה (הגנה על המסד). */
-export const MAX_ANSWER = 500
-
-export const varOf = (q: Pick<ConferenceQuestion, 'seq'>) => `q${q.seq}`
-
-/** התשובה לשאלה, או undefined אם עוד לא נענתה. דילוג (#) נשמר כתשובה ריקה. */
-export function answerOf(params: TlParams, q: ConferenceQuestion): string | undefined {
-  const v = varOf(q)
-  const raw = q.kind === 'record' ? (params[`PATH_${v}`] ?? params[v]) : params[v]
-  if (raw === undefined) return undefined
-  const t = String(raw).trim()
-  if (q.kind === 'record' && !t) return undefined
-  if (t === 'SKIP') return ''
-  return t.slice(0, MAX_ANSWER)
+/**
+ * ההקלטה שמוקראת כתקנון, מההגדרה בלשונית (app_settings): ריק = טקסט זמני,
+ * כתובת https = קובץ מהכתובת, אחרת = שם קובץ שהועלה לטכנוליין.
+ */
+export function termsFilesFromSetting(value: string | null | undefined): TlFile[] {
+  const v = (value ?? '').trim()
+  if (!v) return say(TERMS_DEFAULT)
+  if (/^https:\/\//i.test(v)) {
+    const last = v.split('?')[0].split('/').pop() ?? ''
+    return [{ fileLink: v, fileName: /^[\w.-]{1,80}$/.test(last) ? last : 'terms.mp3' }]
+  }
+  return [{ fileName: v.slice(0, 120) }]
 }
 
 export type ConferenceTurn = {
-  /** התשובות שנאספו עד כה, לפי מזהה שאלה */
-  answers: Record<string, string>
-  /** true כשנענו כל השאלות */
-  done: boolean
+  /** הנייד המאומת, כשכבר נקלט (לבדיקת "נרשם כבר") */
+  mobile?: string
+  /** מה לשמור, רק אחרי אישור התקנון */
+  save?: { mobile: string; nameAudio: string; cityAudio: string }
+  /** true כשהצעד הבא הוא התקנון (כדי לטעון את ההקלטה מההגדרות) */
+  needsTerms: boolean
   result: TlResult
 }
 
-export function conferenceTurn(params: TlParams, questions: ConferenceQuestion[]): ConferenceTurn {
-  if (questions.length === 0) return { answers: {}, done: false, result: goodbye(CLOSED) }
-  const answers: Record<string, string> = {}
-  for (const q of questions) {
-    const a = answerOf(params, q)
-    if (a === undefined) {
-      const first = Object.keys(answers).length === 0
-      const prompt = say(...(first ? [INTRO] : []), q.text)
-      const result: TlResult = q.kind === 'record'
-        ? { type: 'record', name: varOf(q), max: 90, min: 2, confirm: 'confirmOnly', maskLog: true, files: prompt }
-        : askDigits(varOf(q), q.max_digits, prompt, { min: Math.min(q.min_digits, q.max_digits) })
-      return { answers, done: false, result }
+export function conferenceTurn(params: TlParams, callerPhone: string, termsFiles: TlFile[] = say(TERMS_DEFAULT)): ConferenceTurn {
+  // 1. נייד: משתנה חדש לכל ניסיון, כדי שערך ישן לא ידלג על השלב
+  let mobile: string | undefined
+  let lastBad: string | undefined
+  for (let n = 1; n <= MAX_MOBILE_ATTEMPTS && !mobile; n++) {
+    const raw = params[`mobile${n}`]
+    if (raw === undefined) {
+      const files = n === 1 ? say(INTRO, ASK_MOBILE) : say(lastBad ?? BAD_MOBILE, ASK_MOBILE)
+      return { needsTerms: false, result: askDigits(`mobile${n}`, 10, files, { min: 1 }) }
     }
-    answers[q.id] = a
+    const v = String(raw).trim()
+    if (v === 'SKIP') {
+      if (isMobile(callerPhone)) mobile = callerPhone
+      else lastBad = `${NO_CALLER} ${BAD_MOBILE}`
+    } else if (isMobile(v)) mobile = v
+    else lastBad = BAD_MOBILE
   }
-  return { answers, done: true, result: goodbye(THANKS) }
+  if (!mobile) return { needsTerms: false, result: goodbye(GIVE_UP) }
+
+  // 2-3. שם ועיר (הקלטה, סיום בסולמית)
+  const nameAudio = recordingOf(params, 'name')
+  if (!nameAudio) return { mobile, needsTerms: false, result: { type: 'record', name: 'name', max: 20, min: 1, confirm: 'no', maskLog: true, files: say(ASK_NAME) } }
+  const cityAudio = recordingOf(params, 'city')
+  if (!cityAudio) return { mobile, needsTerms: false, result: { type: 'record', name: 'city', max: 20, min: 1, confirm: 'no', maskLog: true, files: say(ASK_CITY) } }
+
+  // 4. תקנון: הקראה והקשה על 1
+  const terms = params.terms
+  if (terms === undefined) {
+    return { mobile, needsTerms: true, result: menu('terms', ['1'], [...termsFiles, ...say(TERMS_CONFIRM)], { times: 2, timeout: 8 }) }
+  }
+  if (String(terms).trim() !== '1') return { mobile, needsTerms: false, result: goodbye(NOT_APPROVED) }
+
+  // 5. אושר: שמירה וסיום
+  return { mobile, needsTerms: false, save: { mobile, nameAudio, cityAudio }, result: goodbye(THANKS) }
 }
