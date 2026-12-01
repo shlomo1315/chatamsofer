@@ -20,6 +20,8 @@ const NODES: GapNode[] = [
   { id: 'n3', name: 'יוסף', parent_id: 'n2', generation: 3 },
   { id: 'n4', name: 'משה', parent_id: 'n3', generation: 4 },
   { id: 'n5', name: 'אביגדור', parent_id: 'n4', generation: 5 },
+  { id: 'n6', name: 'דוד', parent_id: 'n5', generation: 6 },
+  { id: 'n7', name: 'אליהו', parent_id: 'n6', generation: 7 },
   // ענף שאינו בקובץ המאושר
   { id: 'x4', name: 'בנימין', parent_id: 'n3', generation: 4 },
   { id: 'y5', name: 'אביגדור', parent_id: 'x4', generation: 5 },
@@ -37,7 +39,7 @@ const byId = new Map(NODES.map(n => [n.id, n]))
 
 describe('planDeepReviewRecheck', () => {
   it('משפחה שתיקנה את סדר הדורות משתחררת לממתין', () => {
-    const p = planDeepReviewRecheck([ben('fixed', 'n5', WRONG_REASON)], byId, approved)
+    const p = planDeepReviewRecheck([ben('fixed', 'n7', WRONG_REASON)], byId, approved)
     expect(p.release.map(b => b.id)).toEqual(['fixed'])
     expect(p.reasonUpdate).toEqual([])
   })
@@ -56,8 +58,27 @@ describe('planDeepReviewRecheck', () => {
   })
 
   it('סיבה ריקה נחשבת של השער', () => {
-    const p = planDeepReviewRecheck([ben('e', 'n5', null)], byId, approved)
+    const p = planDeepReviewRecheck([ben('e', 'n7', null)], byId, approved)
     expect(p.release.map(b => b.id)).toEqual(['e'])
+  })
+
+  // 🔴 #642: תיקון תקין לפי הקובץ אבל פחות משבעה דורות — לא משתחרר.
+  it('סדר דורות שעובר את השער אבל קצר משבעה דורות נשאר, עם הסיבה הנכונה', () => {
+    const p = planDeepReviewRecheck([ben('short', 'n6', WRONG_REASON)], byId, approved)
+    expect(p.release).toEqual([])
+    expect(p.reasonUpdate).toEqual([{ ben: expect.objectContaining({ id: 'short' }), reason: 'פחות משבעה דורות (דווח דור 6, המינימום הוא דור 7)' }])
+  })
+
+  it('דורות שהוקלדו ידנית מתחת לצומת נספרים', () => {
+    const p = planDeepReviewRecheck([{ ...ben('man', 'n6', WRONG_REASON), lineage_manual: ['אליהו'] }], byId, approved)
+    expect(p.release.map(b => b.id)).toEqual(['man'])
+  })
+
+  it('הסיבה של כלל שבעת הדורות נחשבת סיבה של המערכת, ולכן נבדקת שוב', () => {
+    const reason = 'פחות משבעה דורות (דווח דור 6, המינימום הוא דור 7)'
+    const p = planDeepReviewRecheck([ben('again', 'n7', reason)], byId, approved)
+    expect(p.release.map(b => b.id)).toEqual(['again'])
+    expect(p.manual).toEqual([])
   })
 
   it('כרטסת שאינה בבדיקה מעמיקה לא נכללת', () => {
@@ -117,7 +138,7 @@ const call = async (body: unknown) => {
 
 describe('/api/admin/lineage/deep-review-recheck', () => {
   beforeEach(() => {
-    db.bens = [ben('fixed', 'n5', WRONG_REASON), ben('stale', 'y5', 'דילוג דורות'), ben('m', 'n5', 'הערת מזכירות')] as unknown as Row[]
+    db.bens = [ben('fixed', 'n7', WRONG_REASON), ben('stale', 'y5', 'דילוג דורות'), ben('m', 'n5', 'הערת מזכירות')] as unknown as Row[]
     db.ref = REF
     db.updates = []
     db.logged = []

@@ -16,6 +16,7 @@
 import type { ApprovedRefTreeLookup } from './lineageApprovedRef'
 import { classifyLineage, type GapBen, type GapNode } from './deepReviewGaps'
 import { gateReasonOf, isAutoDeepReason } from './earlyLineageGate'
+import { registrantGeneration, tooFewGenerations, tooFewReason } from './minGenerations'
 
 /** נרשם ב-activity_log לכל כרטסת ששוחררה ל"ממתין" בחישוב המרוכז. */
 export const RECHECK_RELEASE_ACTION = 'deep_review_recheck_released'
@@ -33,6 +34,19 @@ export interface RecheckPlan {
   manual: RecheckBen[]
 }
 
+/**
+ * דור הכרטסת: הגבוה מבין השרשרת השמורה לבין הצומת המשויך בעץ ועוד הדורות
+ * שהוקלדו ידנית מתחתיו. null כשאין שום נתון (אז אין קביעה).
+ */
+export function benGeneration(b: GapBen, byId: Map<string, GapNode>): number | null {
+  const fromChain = registrantGeneration(b.lineage_chain)
+  const node = b.lineage_node_id ? byId.get(b.lineage_node_id) : null
+  const manual = Array.isArray(b.lineage_manual) ? b.lineage_manual.filter(m => String(m ?? '').trim()).length : 0
+  const fromNode = node ? node.generation + manual : null
+  if (fromChain == null) return fromNode
+  return fromNode == null ? fromChain : Math.max(fromChain, fromNode)
+}
+
 export function planDeepReviewRecheck(
   bens: RecheckBen[],
   byId: Map<string, GapNode>,
@@ -44,8 +58,12 @@ export function planDeepReviewRecheck(
     const cur = String(b.deep_review_reason ?? '').trim()
     if (cur && !isAutoDeepReason(cur)) { plan.manual.push(b); continue }
     const finding = classifyLineage(b, byId, approved)
-    if (!finding) { plan.release.push(b); continue }
-    const reason = gateReasonOf(finding)
+    // 🔴 שבעה דורות לפחות: סדר דורות שעובר את השער אבל קצר מ-7 לא משתחרר.
+    const generation = benGeneration(b, byId)
+    const reason = finding ? gateReasonOf(finding)
+      : tooFewGenerations(generation) ? tooFewReason(generation as number)
+      : null
+    if (reason === null) { plan.release.push(b); continue }
     if (reason === cur) plan.unchanged.push(b)
     else plan.reasonUpdate.push({ ben: b, reason })
   }
