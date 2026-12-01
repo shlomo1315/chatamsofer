@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { unauthorized, getServiceClient, requirePermission } from '@/lib/apiAuth'
 import { pickupPhaseOf, pickupPhasePatch, type PickupPhase } from '@/lib/centerPickupPhase'
 import { ensureCenterOpening } from '@/lib/centerOpeningRow'
+import { canonicalCity, tidyCity } from '@/lib/holidayCenterCities'
 
 export const dynamic = 'force-dynamic'
 
@@ -77,9 +78,13 @@ export async function POST(request: NextRequest) {
   if (!db) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
 
   const b = await request.json().catch(() => ({})) as Record<string, unknown>
-  const city = String(b.city ?? '').trim()
   const name = String(b.name ?? '').trim()
-  if (!city || !name) return NextResponse.json({ error: 'עיר ושם המוקד הם שדות חובה' }, { status: 400 })
+  if (!tidyCity(String(b.city ?? '')) || !name) return NextResponse.json({ error: 'עיר ושם המוקד הם שדות חובה' }, { status: 400 })
+
+  // 🔴 העיר היא טקסט חופשי והשלוחה מקבצת לפי כתיב זהה: עיר שכבר קיימת (גם בכתיב
+  // אחר, למשל "פתח-תקוה") נשמרת בכתיב הקיים, כדי שלא תיווצר עיר כפולה בתפריט.
+  const { data: cityRows } = await db.from('holiday_centers').select('city')
+  const city = canonicalCity([...new Set(((cityRows ?? []) as { city: string }[]).map(r => r.city))], String(b.city))
 
   const row = {
     city, name,
