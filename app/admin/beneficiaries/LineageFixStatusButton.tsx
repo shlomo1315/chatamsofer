@@ -6,7 +6,7 @@ import type { LinkCheck, RecheckPlan } from '@/lib/lineageFixRecheck'
 import type { ChainStep } from '@/lib/lineageChainEdit'
 import { LineageFaultView, type FaultData } from './LineageFaultButton'
 import { FIX_DEFAULT_SENDER, withRecheckNote } from '@/lib/lineageFixSenders'
-import { FixSenderSelect, FixReplyBody, copyFixReply, fixEmailConfirm, sendFixEmail } from './LineageFixEmailSend'
+import { FixConfirmBar, FixSenderSelect, FixReplyBody, copyFixReply, fixEmailConfirm, sendFixEmail } from './LineageFixEmailSend'
 
 // "בדוק מצב תיקון" — מקלידים ת.ז., דרכון או מייל של משפחה שפנתה, ורואים מה היא שמרה
 // בקישור התיקון ומתי, באיזה דור זה לא תואם לקובץ המאושר ומה מצופה שם, ונוסח
@@ -170,12 +170,14 @@ export default function LineageFixStatusButton() {
     } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }
 
+  const [pending, setPending] = useState<'recheck' | 'email' | null>(null)
+  const ask = (action: 'recheck' | 'email') => {
+    if (action === 'email' && !data?.email) { setNotice('אין כתובת מייל בתיק, אי אפשר לשלוח.'); return }
+    setNotice(''); setPending(action)
+  }
   const act = async (action: 'recheck' | 'email') => {
     if (!data) return
-    const q = action === 'email'
-      ? fixEmailConfirm(data.email, sender)
-      : 'לבדוק שוב את התיקון ולעדכן את התיק לפי התוצאה?'
-    if (!window.confirm(q)) return
+    setPending(null)
     setBusy(true); setNotice('')
     try {
       const msg = action === 'email'
@@ -241,7 +243,12 @@ export default function LineageFixStatusButton() {
                 </ul>
               </div>
             )}
-            {data && <LineageFixStatusView d={data} onAction={act} busy={busy} notice={notice} sender={sender} onSender={setSender} />}
+            {data && <LineageFixStatusView d={data} onAction={ask} busy={busy} notice={notice} sender={sender} onSender={setSender} />}
+            {data && pending && (
+              <FixConfirmBar
+                question={pending === 'email' ? fixEmailConfirm(data.email, sender) : 'לבדוק שוב את התיקון ולעדכן את התיק לפי התוצאה?'}
+                yes={pending === 'email' ? 'אישור ושליחה' : 'אישור'} onYes={() => act(pending)} onNo={() => setPending(null)} />
+            )}
           </div>
         </div>
       )}
