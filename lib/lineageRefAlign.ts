@@ -108,6 +108,23 @@ export function sameName(a: string, b: string): boolean {
   return pa.husband.length > 0 && wordsEq(pa.husband, pb.husband) && wivesCompatible(pa.wife, pb.wife)
 }
 
+/**
+ * התאמה מרחיבה, *רק* להשוואה מול ילדי הורה מסוים: שם הבעל של אחד הצדדים הוא
+ * קידומת של השני, והמילה העודפת אחת בלבד ("אברהם שרייבר" מול "אברהם סופר שרייבר").
+ * בקובץ המאושר שם המשפחה של הצאצא נכתב לפעמים בשני חלקים (שם האב + שם הסב),
+ * והמשפחה כותבת רק את האחרון. בלי הורה זו התאמה מסוכנת, ולכן הקורא חייב לוודא שהיא
+ * חד-משמעית בין האחים.
+ */
+export function sameNameLoose(a: string, b: string): boolean {
+  if (sameName(a, b)) return true
+  const pa = nameParts(a), pb = nameParts(b)
+  if (!pa.surname || !pb.surname || !wordEq(pa.surname, pb.surname)) return false
+  if (pa.womanOnly || pb.womanOnly || !pa.husband.length || !pb.husband.length) return false
+  const [s, l] = pa.husband.length <= pb.husband.length ? [pa, pb] : [pb, pa]
+  if (l.husband.length - s.husband.length !== 1) return false
+  return wordsEq(s.husband, l.husband.slice(0, s.husband.length)) && wivesCompatible(s.wife, l.wife)
+}
+
 export function planRefAlignment(input: AlignNode[], refRows: AlignRef[]): AlignPlan {
   // מודל בזיכרון שמשתנה לפי הפעולות המתוכננות — כל החלטה רואה את מצב העץ
   // *אחרי* הפעולות הקודמות (כמו בביצוע).
