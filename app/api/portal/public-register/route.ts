@@ -480,15 +480,14 @@ export async function handlePublicRegister(request: NextRequest, channel?: Regis
   if (gate.unknown) console.error('[public-register] בדיקת 5 הדורות לא הושלמה — נשלח לבדיקה מעמיקה')
   // 🔴 פחות משבעה דורות = נדחה מיד, עם קישור לתיקון (lib/minGenerations).
   // בלי שרשרת (טופס חיצוני) — הדור נגזר מהעוגן ומהדורות שהוקלדו מתחתיו.
-  const { registrantGeneration, tooFewGenerations, tooFewReason } = await import('@/lib/minGenerations')
-  let selfGeneration = registrantGeneration(lineage_chain)
-  if (selfGeneration == null && lineage_node_id) {
+  const { registrationGeneration, tooFewGenerations, tooFewReason } = await import('@/lib/minGenerations')
+  let anchorGen: number | null = null
+  if (lineage_node_id) {
     const { data: anchorNode } = await admin.from('lineage_nodes').select('generation').eq('id', String(lineage_node_id)).maybeSingle()
-    const anchorGen = Number(anchorNode?.generation)
-    if (Number.isFinite(anchorGen) && anchorGen > 0) {
-      selfGeneration = anchorGen + (Array.isArray(lineage_new_nodes) ? lineage_new_nodes.length : 0)
-    }
+    anchorGen = Number(anchorNode?.generation) || null
   }
+  // השרשרת עלולה לכלול רק עד העוגן; הדורות שהוקלדו מתחתיו נספרים מהעוגן.
+  const selfGeneration = registrationGeneration(lineage_chain, anchorGen, Array.isArray(lineage_new_nodes) ? lineage_new_nodes.length : 0)
   const tooFew = tooFewGenerations(selfGeneration)
   const eligibilityStatus = tooFew ? 'rejected' : gate.deep ? 'deep_review' : 'pending'
   const statusReason = tooFew ? tooFewReason(selfGeneration as number) : gate.deep ? gate.reason : null

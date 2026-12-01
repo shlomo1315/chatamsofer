@@ -78,3 +78,19 @@ export function tooFewMessage(generation: number): string {
   return `שימו לב, יש טעות בסדר הדורות שלכם: לפי מה שמילאתם אתם דור ${generation}, `
     + `ואין צאצאים רשומים בדור נמוך מ-${MIN_GENERATIONS}. יש להשלים את כל הדורות עד אליכם.`
 }
+
+/**
+ * הדור של הנרשם בעת רישום: הגבוה מבין השרשרת שנשלחה לבין העוגן שנבחר ועוד
+ * הצמתים שהוקלדו מתחתיו. השרשרת מהטופס עלולה לכלול רק עד העוגן, בעוד האבות
+ * והנרשם שהוקלדו מגיעים ב-lineage_new_nodes. בלי השוואה כזו נרשם בדור 7 או 8
+ * נדחה בטעות כ"פחות משבעה דורות" (דווח דור 6).
+ */
+export function registrationGeneration(
+  chain: unknown, anchorGeneration: number | null | undefined, newNodesCount: number,
+): number | null {
+  const fromChain = registrantGeneration(chain)
+  const anchor = Number(anchorGeneration)
+  const fromAnchor = Number.isFinite(anchor) && anchor > 0 ? anchor + Math.max(0, newNodesCount) : null
+  if (fromChain == null) return fromAnchor
+  return fromAnchor == null ? fromChain : Math.max(fromChain, fromAnchor)
+}
