@@ -37,6 +37,11 @@ export const LINEAGE_FAULT_TEMPLATE_KEY = 'lineage_fault_notice_template'
 /** שדה אוטומטי: מוחלף בשם של כל משפחה (בנושא ובגוף). */
 export const NAME_TOKEN = '{{שם המשפחה}}'
 
+/** שדה אוטומטי: מוחלף בפירוט האישי של כל משפחה (lib/lineageFaultDetail):
+ *  סדר הדורות השמור, מה בדיוק לא תקין, ומה עושים. נוסח ישן בלי השדה מקבל
+ *  את הפירוט בסוף הגוף. */
+export const CHAIN_TOKEN = '{{פירוט סדר הדורות}}'
+
 export type LineageFaultTemplate = {
   subject: string
   /** הכותרת בראש המייל */
@@ -57,6 +62,7 @@ export const DEFAULT_LINEAGE_FAULT_TEMPLATE: LineageFaultTemplate = {
   bodyHtml: [
     `<p style="margin:0 0 14px;color:#0f172a;font-size:18px;font-weight:800;line-height:normal;">לכבוד משפחת ${NAME_TOKEN},</p>`,
     '<p style="margin:0 0 12px;color:#475569;font-size:15px;line-height:1.8;">בבדיקת המאגר התגלתה תקלה ב<strong>סדר הדורות</strong> הרשום אצלכם במערכת.</p>',
+    `<p>${CHAIN_TOKEN}</p>`,
     '<p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">יש להסדיר מחדש את סדר הדורות דרך הקישור שלהלן. בקישור יופיעו פרטיכם ושרשרת הדורות כפי שהיא רשומה כעת, ותוכלו לסדר אותה מחדש.</p>',
     '<p style="margin:0 0 18px;padding:12px 14px;background-color:#fef3c7;border-right:4px solid #d97706;border-radius:8px;color:#78350f;font-size:15px;font-weight:800;line-height:1.7;">כל עוד סדר הדורות לא יוסדר מחדש, לא תהיה אפשרות לקבל את הכרטיס של מענק חג החנוכה.</p>',
   ].join(''),

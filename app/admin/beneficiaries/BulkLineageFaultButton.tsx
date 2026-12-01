@@ -1,8 +1,9 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, X, Send, RotateCcw, UserRound, Check, Loader2 } from 'lucide-react'
+import { AlertTriangle, X, Send, RotateCcw, UserRound, ListTree, Check, Loader2 } from 'lucide-react'
 import FormatToolbar from '@/components/newsletter/FormatToolbar'
-import { NAME_TOKEN, requestErrorMessage, type LineageFaultTemplate } from '@/lib/lineageFaultNotice'
+import { CHAIN_TOKEN, NAME_TOKEN, requestErrorMessage, type LineageFaultTemplate } from '@/lib/lineageFaultNotice'
+import type { FaultDetail } from '@/lib/lineageFaultDetail'
 
 // הודעה מרוכזת לכל המשפחות בבדיקה מעמיקה: "התגלתה תקלה בסדר הדורות".
 // הפתיחה מריצה תצוגה מקדימה בלבד (כמה ייכנסו, מי בלי מייל, המייל המלא),
@@ -19,7 +20,7 @@ type Person = { id: string; name: string; email: string | null }
 type Preview = {
   total: number; toSend: number; alreadySent: number; resend?: boolean
   noEmail: Person[]; noLineage: Person[]; otherReason?: Person[]; chainOk?: Person[]
-  from: string; sample: { to: string | null; name: string; subject: string; html: string }
+  from: string; sample: { to: string | null; name: string; subject: string; html: string; detail?: FaultDetail }
   template: LineageFaultTemplate; defaultTemplate: LineageFaultTemplate
 }
 type Failure = { name: string; email: string; error: string }
@@ -30,8 +31,12 @@ const input = 'w-full rounded-lg border border-line bg-white px-3 py-2 text-sm t
 const label = 'block text-xs font-bold text-slate-600 mb-1'
 
 const NAME_CHIP = `<span data-name-token="1" contenteditable="false" class="mx-0.5 rounded bg-indigo-100 px-1.5 text-indigo-700">${NAME_TOKEN}</span>`
-const toEditorHtml = (html: string) => html.split(NAME_TOKEN).join(NAME_CHIP)
-const fromEditorHtml = (html: string) => html.replace(/<span[^>]*data-name-token[^>]*>[\s\S]*?<\/span>/g, NAME_TOKEN)
+// הפירוט האישי (סדר הדורות ומה התקלה) נבנה בשרת לכל משפחה: בעורך רק שבב נעול
+const CHAIN_CHIP = `<span data-chain-token="1" contenteditable="false" class="block rounded-lg border border-dashed border-rose-300 bg-rose-50 px-3 py-2 text-center text-sm font-semibold text-rose-700">${CHAIN_TOKEN}</span>`
+const toEditorHtml = (html: string) => html.split(NAME_TOKEN).join(NAME_CHIP).split(CHAIN_TOKEN).join(CHAIN_CHIP)
+const fromEditorHtml = (html: string) => html
+  .replace(/<span[^>]*data-name-token[^>]*>[\s\S]*?<\/span>/g, NAME_TOKEN)
+  .replace(/<span[^>]*data-chain-token[^>]*>[\s\S]*?<\/span>/g, CHAIN_TOKEN)
 
 async function post(payload: object) {
   const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
@@ -79,15 +84,16 @@ export default function BulkLineageFaultButton() {
   const patch = (p: Partial<LineageFaultTemplate>) => setTpl(t => (t ? { ...t, ...p } : t))
   const syncBody = () => { if (bodyRef.current) patch({ bodyHtml: fromEditorHtml(bodyRef.current.innerHTML) }) }
 
-  // תצוגה חיה: אותה בנייה כמו בשליחה, עם שם המשפחה הראשונה ברשימה.
+  // תצוגה חיה: אותה בנייה כמו בשליחה, עם השם והפירוט של המשפחה הראשונה ברשימה.
   const sampleName = preview?.sample.name
+  const sampleDetail = preview?.sample.detail
   useEffect(() => {
     if (!tpl) return
     const t = setTimeout(() => {
-      post({ action: 'render', template: tpl, sampleName }).then(setMail).catch(e => setErr((e as Error).message))
+      post({ action: 'render', template: tpl, sampleName, sampleDetail }).then(setMail).catch(e => setErr((e as Error).message))
     }, 300)
     return () => clearTimeout(t)
-  }, [tpl, sampleName])
+  }, [tpl, sampleName, sampleDetail])
 
   // שמירה אוטומטית
   useEffect(() => {
@@ -108,15 +114,17 @@ export default function BulkLineageFaultButton() {
     return () => clearTimeout(t)
   }, [tpl])
 
-  const insertName = () => {
+  const insertChip = (chip: string) => {
     const el = bodyRef.current
     if (!el) return
     el.focus()
     const s = document.getSelection()
     if (s && !(s.rangeCount && el.contains(s.anchorNode))) { s.selectAllChildren(el); s.collapseToEnd() }
-    document.execCommand('insertHTML', false, NAME_CHIP)
+    document.execCommand('insertHTML', false, chip)
     syncBody()
   }
+  const insertName = () => insertChip(NAME_CHIP)
+  const insertChain = () => insertChip(`<p>${CHAIN_CHIP}</p>`)
 
   const resetDefault = () => {
     if (!preview || !confirm('לשחזר את נוסח ברירת המחדל? כל השינויים בנוסח יימחקו.')) return
@@ -142,6 +150,7 @@ export default function BulkLineageFaultButton() {
   const done = sent !== null && !busy
   const locked = busy || sent !== null
   const missingName = !!tpl && !tpl.bodyHtml.includes(NAME_TOKEN)
+  const hasChain = !!tpl && tpl.bodyHtml.includes(CHAIN_TOKEN)
 
   return (
     <>
@@ -230,10 +239,18 @@ export default function BulkLineageFaultButton() {
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <span className={label + ' mb-0'}>גוף המייל</span>
-                          <button type="button" onClick={insertName}
-                            className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-sand">
-                            <UserRound size={13} /> הוספת שם המשפחה
-                          </button>
+                          <div className="flex gap-1.5">
+                            <button type="button" onClick={insertName}
+                              className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-sand">
+                              <UserRound size={13} /> הוספת שם המשפחה
+                            </button>
+                            {!hasChain && (
+                              <button type="button" onClick={insertChain}
+                                className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-sand">
+                                <ListTree size={13} /> הוספת פירוט הדורות
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <div className="rounded-xl border border-line overflow-hidden">
                           {/* הסרגל בנוי לעמוד עם ריפוד (‎-mx-6 -mt-6); כאן הוא בתוך מסגרת */}
@@ -243,7 +260,9 @@ export default function BulkLineageFaultButton() {
                             className="min-h-[220px] max-h-[380px] overflow-y-auto px-4 py-3 text-[15px] leading-7 text-slate-800 focus:outline-none [&_p]:mb-3" />
                         </div>
                         <p className="mt-1 text-xs text-slate-500">
-                          <b dir="rtl">{NAME_TOKEN}</b> מוחלף אוטומטית בשם של כל משפחה, גם בנושא.
+                          <b dir="rtl">{NAME_TOKEN}</b> מוחלף אוטומטית בשם של כל משפחה, גם בנושא.{' '}
+                          <b dir="rtl">{CHAIN_TOKEN}</b> מוחלף בסדר הדורות של המשפחה כפי שהוא רשום במערכת, עם סימון הדור הלא תקין, הסבר התקלה והבקשה להשיב ל-t.
+                          {!hasChain && ' אם השדה נמחק, הפירוט נוסף בסוף הגוף.'}
                         </p>
                         {missingName && <p className="mt-1 text-xs font-semibold text-amber-700">שם המשפחה נמחק מגוף המייל. החזירו אותו בכפתור &quot;הוספת שם המשפחה&quot; כדי לשלוח.</p>}
                       </div>

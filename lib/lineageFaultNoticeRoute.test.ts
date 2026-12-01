@@ -5,7 +5,7 @@ import { DEFAULT_LINEAGE_FAULT_TEMPLATE, LINEAGE_FAULT_TEMPLATE_KEY, type FaultR
 let families: (FaultRow & { deep_review_reason?: string | null; lineage_link_sent_at?: string | null })[]
 let sentLog: { entity_id: string; created_at: string }[]
 let settings: Record<string, string>
-const delivered: { to: string; subject: string; html: string }[] = []
+const delivered: { to: string; subject: string; html: string; opts?: Record<string, unknown> }[] = []
 
 // הקובץ המאושר והעץ: n5 = שרשרת תקינה, y5 = ענף שאינו בקובץ המאושר.
 const REF = [
@@ -55,13 +55,18 @@ vi.mock('@/lib/apiAuth', async () => {
   }
 })
 vi.mock('@/lib/sendMail', () => ({
-  deliverMail: async (to: string, subject: string, html: string) => { delivered.push({ to, subject, html }); return { ok: true } },
+  deliverMail: async (to: string, subject: string, html: string, _att: unknown, opts?: Record<string, unknown>) => {
+    delivered.push({ to, subject, html, opts }); return { ok: true }
+  },
 }))
 vi.mock('@/lib/activityLog', () => ({
   logActivity: async (_a: unknown, e: { entityId: string }) => { sentLog.push({ entity_id: e.entityId, created_at: new Date().toISOString() }) },
 }))
 vi.mock('@/lib/emailTextsStore', () => ({ ensureEmailTexts: async () => {} }))
-vi.mock('@/lib/departments', () => ({ mailFor: () => ({ fromName: 'איגוד', fromEmail: 'igud@chasamsofer.info' }) }))
+vi.mock('@/lib/departments', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/departments')>()),
+  mailFor: () => ({ fromName: 'איגוד', fromEmail: 'igud@chasamsofer.info' }),
+}))
 
 import { POST } from '@/app/api/admin/beneficiaries/lineage-fault-notice/route'
 
@@ -157,6 +162,16 @@ describe('נוסח ההודעה על תקלה בסדר הדורות', () => {
     expect(html).toContain('color:#475569;font-size:15px;line-height:1.8')
     expect(html).toContain('התגלתה תקלה בסדר הדורות הרשום אצלכם')
     expect(html).toContain('text-align:center;margin:0 0 18px;')
+  })
+
+  it('כל משפחה מקבלת את סדר הדורות שלה עם הדור הכושל, ואפשר להשיב ל-t', async () => {
+    await call({ send: true })
+    const { html, opts } = delivered[0]
+    expect(html).toContain('סדר הדורות כפי שהוא רשום אצלנו במערכת')
+    expect(html).toContain('כאן התקלה')
+    expect(html).not.toContain('{{פירוט סדר הדורות}}')
+    expect(html).not.toContain('אין להשיב')
+    expect(opts).toMatchObject({ replyTo: 't@chasamsofer.info', expectsReply: true })
   })
 })
 
