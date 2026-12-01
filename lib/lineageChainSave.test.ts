@@ -116,9 +116,10 @@ describe('saveChainFromLink — קישור התיקון', () => {
 
   it('5 דורות תקינים — מוחל מיד, חוזר לאישור ראשוני, סימון שסותר צומת משותף לא נדרס ונכנס לתור', async () => {
     const { db, updates, inserts } = fakeDb(BEN)
-    const c = chain('א', 'ב', 'ג', 'ד', 'ה')
+    const c = chain('א', 'ב', 'ג', 'ד', 'ה', 'ו')
     c[2].relation = 'son_in_law'
-    const res = await saveChainFromLink(db, deps(TREE, 'n6'), inv, c, approvedAll)
+    const tree7: Node[] = [...TREE, { id: 'n7', parent_id: 'n6', generation: 7, name: 'ו', relation: 'son' }]
+    const res = await saveChainFromLink(db, deps(tree7, 'n7'), inv, c, approvedAll)
     expect(res).toMatchObject({ ok: true, applied: true, status: 'pending' })
     expect(updates.some(u => u.table === 'lineage_nodes')).toBe(false)
     expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'pending', deep_review_reason: null }, id: 'b1' })
@@ -297,6 +298,26 @@ describe('תיקון שם בדור קיים וחישוב מחדש של הבדי�
     const benUpd = updates.find(u => u.table === 'beneficiaries' && 'lineage_chain' in u.row)!
     expect((benUpd.row.lineage_chain as { name: string }[]).at(-1)!.name).toBe(NEW)
     expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'pending', deep_review_reason: null }, id: 'b1' })
+  })
+
+  // 🔴 #642: שני התרחישים של השחרור האוטומטי אחרי תיקון מהקישור.
+  it('קישור: חזר מבירור ותיקן סדר תקין (7 דורות, השער עובר) — עובר אוטומטית לאישור רגיל', async () => {
+    const { db, updates } = fakeDb({ ...BEN7, eligibility_status: 'deep_review', deep_review_reason: 'דור 2–5 אינו בקובץ המאושר (דור 3)' })
+    const res = await saveChainFromLink(db, { ...deps(SALZ, 'n7'), gate: pass }, inv, chain('א', 'ב', 'ג', 'ד', 'ה', OLD), approvedAll)
+    expect(res).toMatchObject({ ok: true, applied: true, status: 'pending' })
+    expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'pending', deep_review_reason: null }, id: 'b1' })
+  })
+
+  it('קישור: תיקון בעייתי (פחות משבעה דורות) — נשאר בבדיקה מעמיקה עם הסיבה הנכונה', async () => {
+    const SHORT: Node[] = TREE
+    const { db, updates } = fakeDb({ ...BEN, lineage_node_id: 'n6', eligibility_status: 'deep_review' })
+    const res = await saveChainFromLink(db, { ...deps(SHORT, 'n6'), gate: pass }, inv, chain('א', 'ב', 'ג', 'ד', 'ה'), approvedAll)
+    expect(res).toMatchObject({ ok: true, applied: true, status: 'deep_review' })
+    expect(updates).toContainEqual({
+      table: 'beneficiaries',
+      row: { eligibility_status: 'deep_review', deep_review_reason: 'פחות משבעה דורות (דווח דור 6, המינימום הוא דור 7)' },
+      id: 'b1',
+    })
   })
 
   it('קישור: דור משותף למעלה לא משתנה בעץ', async () => {

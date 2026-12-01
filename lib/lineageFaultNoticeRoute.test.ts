@@ -21,6 +21,8 @@ const NODES = [
   { id: 'n3', name: 'יוסף', parent_id: 'n2', generation: 3 },
   { id: 'n4', name: 'משה', parent_id: 'n3', generation: 4 },
   { id: 'n5', name: 'אביגדור', parent_id: 'n4', generation: 5 },
+  { id: 'n6', name: 'דוד', parent_id: 'n5', generation: 6 },
+  { id: 'n7', name: 'אליהו', parent_id: 'n6', generation: 7 },
   { id: 'x4', name: 'בנימין', parent_id: 'n3', generation: 4 },
   { id: 'y5', name: 'אביגדור', parent_id: 'x4', generation: 5 },
 ]
@@ -234,8 +236,8 @@ describe('רק משפחה שסדר הדורות שלה באמת שגוי מקב�
     families = [
       { id: 'bad', full_name: 'משה', family_name: 'לוי', spouse_name: null, email: 'levi@example.com', lineage_node_id: 'y5', deep_review_reason: null },
       // בבדיקה מעמיקה, אבל השרשרת תקינה מול הקובץ המאושר (כמו משפחת פויפר)
-      { id: 'ok', full_name: 'גילה', family_name: 'פויפר', spouse_name: null, email: 'ok@example.com', lineage_node_id: 'n5', deep_review_reason: 'דור 2–5 אינו בקובץ המאושר (דור 4: בנימין)' },
-      { id: 'ok-empty', full_name: 'דוד', family_name: 'כהן', spouse_name: null, email: 'k@example.com', lineage_node_id: 'n5', deep_review_reason: null },
+      { id: 'ok', full_name: 'גילה', family_name: 'פויפר', spouse_name: null, email: 'ok@example.com', lineage_node_id: 'n7', deep_review_reason: 'דור 2–5 אינו בקובץ המאושר (דור 4: בנימין)' },
+      { id: 'ok-empty', full_name: 'דוד', family_name: 'כהן', spouse_name: null, email: 'k@example.com', lineage_node_id: 'n7', deep_review_reason: null },
     ]
   })
 

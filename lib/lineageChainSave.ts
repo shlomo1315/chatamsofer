@@ -23,7 +23,7 @@ import { chainHasGap, statusAfterFix, type ChainNode } from './lineageChainHealt
 import type { ApprovedRefTreeLookup } from './lineageApprovedRef'
 import type { ChainStep } from './lineageChainEdit'
 import type { GateInput, GateResult } from './earlyLineageGate'
-import { generationsStatus, registrantGeneration } from './minGenerations'
+import { generationsStatus, registrantGeneration, tooFewGenerations, tooFewReason } from './minGenerations'
 import { FIX_PENDING_PREFIX, FIX_MISMATCH_PREFIX } from './earlyLineageGate'
 
 type ApplyChain = (admin: SupabaseClient, beneficiaryId: string, chain: ChainStep[]) => Promise<{ createdNodes: number; movedTo: string | null }>
@@ -290,8 +290,14 @@ export async function saveChainFromLink(
   const gate = deps.gate
     ? await deps.gate(admin, { lineage_node_id: out.nodeId, lineage_chain: out.chain, lineage_manual: [] }, approved)
     : null
-  const status = statusAfterFix(out.gap || !!gate?.deep)
-  const reason = status === 'deep_review' ? (gate?.reason ?? 'דילוג דורות') : null
+  // 🔴 שבעה דורות לפחות: תיקון שנשאר בפחות משבעה לא משתחרר. נשאר בבדיקה מעמיקה
+  // עם הסיבה הנכונה (לא נדחה אוטומטית: הצוות מחליט).
+  const generation = registrantGeneration(out.chain)
+  const tooFew = tooFewGenerations(generation)
+  const status = statusAfterFix(out.gap || !!gate?.deep || tooFew)
+  const reason = status !== 'deep_review' ? null
+    : tooFew ? tooFewReason(generation as number)
+    : (gate?.reason ?? 'דילוג דורות')
   await admin.from('beneficiaries').update({ eligibility_status: status, deep_review_reason: reason }).eq('id', ben.id)
   await deps.logActivity(admin, {
     action: 'lineage_review_applied', entityType: 'beneficiary', entityId: ben.id,

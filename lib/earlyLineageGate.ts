@@ -16,6 +16,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { buildApprovedRefTree, type ApprovedRefTreeLookup } from './lineageApprovedRef'
 import { classifyLineage, GAP_KIND_LABEL, type GapFinding, type GapNode } from './deepReviewGaps'
 import { fetchAllRows } from './fetchAllRows'
+import { isTooFewReason } from './minGenerations'
 
 type RefRow = { key: string; name: string; generation: number; parent_key: string | null }
 
@@ -84,7 +85,7 @@ export const FIX_MISMATCH_PREFIX = 'תיקון מהקישור לא תואם לק
 export function isAutoDeepReason(reason: string | null | undefined): boolean {
   const s = String(reason ?? '').trim()
   if (!s) return false
-  return s.startsWith(UNKNOWN_REASON_PREFIX) || s.startsWith(FIX_PENDING_PREFIX) || s.startsWith(FIX_MISMATCH_PREFIX)
+  return s.startsWith(UNKNOWN_REASON_PREFIX) || s.startsWith(FIX_PENDING_PREFIX) || s.startsWith(FIX_MISMATCH_PREFIX) || isTooFewReason(s)
     || Object.values(GAP_KIND_LABEL).some(l => s.startsWith(l))
 }
 
