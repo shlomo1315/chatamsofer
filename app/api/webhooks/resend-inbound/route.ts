@@ -931,9 +931,13 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
   // המייל ממשיך לטיפול הרגיל ונשאר גם בתיבה.
   try {
     const { detectKvitelEmail, handleKvitelEmail } = await import('@/lib/kvitelEmail')
-    const kvitelBy = detectKvitelEmail({ recipients: [resolvedToEmail, ...candidates], subject, fromEmail: from.email, isOrgAddr })
+    const text = (plain && plain.trim()) ? plain : htmlToPlainText(html ?? '')
+    // תיבה לא מזוהה (נפל למשרד הראשי או ללא מחלקה): ייתכן ש-k@ המקורית אבדה בהעברה, ואז מזהים לפי התוכן
+    const kvitelBy = detectKvitelEmail({
+      recipients: [resolvedToEmail, ...candidates], subject, fromEmail: from.email, isOrgAddr,
+      text, unresolvedMailbox: !resolvedDept || resolvedDept === 'main',
+    })
     if (kvitelBy) {
-      const text = (plain && plain.trim()) ? plain : htmlToPlainText(html ?? '')
       const { extractAttachmentTexts, audioAttachmentUrl, unreadAttachments } = await import('@/lib/kvitelAttachments')
       const readTexts = await extractAttachmentTexts(attachmentFiles)
       const r = await handleKvitelEmail(admin, {
@@ -941,6 +945,7 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
         attachments: readTexts,
         recordingUrl: audioAttachmentUrl(attachments),
         mailbox: kvitelBy === 'mailbox',
+        viaContent: kvitelBy === 'content',
         unreadFiles: unreadAttachments(attachments, readTexts),
       })
       console.log('[resend-inbound] קוויטל:', r)
