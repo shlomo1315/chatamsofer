@@ -17,6 +17,7 @@ import BulkLineageFaultButton from './BulkLineageFaultButton'
 import DeepReviewRecheckButton from './DeepReviewRecheckButton'
 import LineageFixStatusButton from './LineageFixStatusButton'
 import LineageFaultButton from './LineageFaultButton'
+import { ROW_ACTION_BTN } from './rowActionStyle'
 import { useListParams } from '@/lib/useListParams'
 import { type AdvFilters } from '@/lib/listParams'
 import AdvancedFilters from './AdvancedFilters'
@@ -498,15 +499,13 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
         }}
         emptyMessage={qInput ? 'לא נמצאו תוצאות לחיפוש.' : "לא נמצאו צאצאים. לחץ על 'רישום צאצא חדש' להוספה."}
         actions={(row) => (
-          <div className="flex items-center gap-1.5">
-            <button type="button" title="פתיחת כרטסת הצאצא" onClick={() => router.push(`/admin/beneficiaries/${row.id}`)} className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-navy transition-colors px-2.5 py-1.5 rounded-lg border border-line hover:border-gold hover:bg-sand">
+          <div className="flex flex-nowrap items-center gap-1.5">
+            <button type="button" title="פתיחת כרטסת הצאצא" onClick={() => router.push(`/admin/beneficiaries/${row.id}`)} className={ROW_ACTION_BTN}>
               <Eye size={14} />
               כרטסת
             </button>
             {/* שליחת קישור תיקון סדר הדורות ישירות מהשורה — בלי להיכנס לכרטסת */}
-            <span title="שליחת קישור לתיקון סדר הדורות" className="inline-flex px-2.5 py-1.5 rounded-lg border border-line hover:border-gold hover:bg-sand transition-colors">
-              <SendLineageLinkButton beneficiaryId={row.id} name={row.full_name ?? row.family_name ?? ''} email={row.email} variant="icon" />
-            </span>
+            <SendLineageLinkButton beneficiaryId={row.id} name={row.full_name ?? row.family_name ?? ''} email={row.email} variant="icon" />
             {/* למשפחה שעונה "הכול תקין": מה המערכת רואה עכשיו ובאיזה דור */}
             {row.eligibility_status === 'deep_review' && <LineageFaultButton beneficiaryId={row.id} variant="icon" />}
           </div>

@@ -6,6 +6,7 @@ import { loadLineageFault } from '@/lib/lineageFaultLoad'
 import {
   checkLinkChain, docCandidates, emailCandidate, fixStatusEmail, latestLinkSubmission, linkReplyText, planRecheck,
 } from '@/lib/lineageFixRecheck'
+import { allowedFixSender, withRecheckNote } from '@/lib/lineageFixSenders'
 import { saveChainFromLink } from '@/lib/lineageChainSave'
 import { lineageSaveDeps } from '@/lib/lineageChainSaveDeps'
 import { recipientNameOf } from '@/lib/lineageFaultNotice'
@@ -92,10 +93,13 @@ export async function POST(req: NextRequest) {
   const db = getServiceClient()
   if (!db) return err('שגיאת שרת', 500)
 
-  let body: { id?: unknown; action?: unknown } = {}
+  let body: { id?: unknown; action?: unknown; sender?: unknown } = {}
   try { body = await req.json() } catch { /* נבדק מיד */ }
   const id = typeof body.id === 'string' ? body.id.trim() : ''
   if (!id || (body.action !== 'recheck' && body.action !== 'email')) return err('בקשה לא תקינה', 400)
+  // 🔴 כתובת השולח רק מתוך הרשימה המותרת
+  const sender = allowedFixSender(body.sender)
+  if (!sender) return err('כתובת שולח לא מותרת', 400)
 
   const s = await status(db, id)
   if (!s.ok) return err(s.error, s.status)
@@ -139,10 +143,14 @@ export async function POST(req: NextRequest) {
   })
   if (invErr) return err('יצירת קישור התיקון נכשלה', 500)
 
-  const mail = fixStatusEmail({ recipientName, text: s.replyText, link: `${siteBase()}/lineage-review/${token}` })
+  const mail = fixStatusEmail({
+    recipientName, text: withRecheckNote(s.replyText, sender), link: `${siteBase()}/lineage-review/${token}`, contact: sender,
+  })
   let res: { ok: boolean; error?: string }
   try {
-    res = await deliverMail(to, mail.subject, mail.html, [], { ...mailFor('igud'), transactional: true })
+    res = await deliverMail(to, mail.subject, mail.html, [], {
+      ...mailFor('igud'), fromEmail: sender, replyTo: sender, transactional: true,
+    })
   } catch (e) {
     res = { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
@@ -151,7 +159,7 @@ export async function POST(req: NextRequest) {
   await db.from('beneficiaries').update({ lineage_link_sent_at: new Date().toISOString() }).eq('id', id)
   await logActivity(db, {
     userId: staff.userId, action: 'lineage_fix_status_emailed', entityType: 'beneficiary', entityId: id,
-    details: { email: to, failedGeneration: s.check?.failedGeneration ?? s.explanation.failedGeneration },
+    details: { email: to, sender, failedGeneration: s.check?.failedGeneration ?? s.explanation.failedGeneration },
   }).catch(() => {})
   return NextResponse.json({ ok: true, sentTo: to })
 }
