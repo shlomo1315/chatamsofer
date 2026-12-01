@@ -12,6 +12,7 @@ import { useCan } from '@/components/StaffPermissions'
 import { SOURCE_LABEL, type RegisterSource } from '@/lib/distributionSources'
 import { downloadXlsx, type XlsxColumn } from '@/lib/downloadXlsx'
 import { addressColumns, addressCells } from '@/lib/exportAddress'
+import { exportLabel, isExportFiltered } from '@/lib/holidayExportLabel'
 import type { ApprovalStatus } from '@/lib/holidayCards'
 import HolidayRecipientsTable, { type HolidayRow } from './HolidayRecipientsTable'
 import { type CenterOption } from './CenterCellEditor'
@@ -711,6 +712,11 @@ export default function HolidayRegistrations({
     loaded: 'נטען', failed: 'נכשל', pending: 'בתהליך',
   }
 
+  // הקובץ יוצא מ-sorted (אחרי כל הסינונים), אז הכיתוב מציין כשיש סינון פעיל.
+  const exportFiltered = isExportFiltered(
+    !!query.trim() || source !== 'all' || approval !== 'all' || community !== 'all'
+      || city !== 'all' || ageBucket !== 'all' || kidsBucket !== 'all',
+    sorted.length, allRows.length)
   const [exporting, setExporting] = useState(false)
   const exportExcel = async () => {
     // 🔴 רשת ביטחון אחרונה: בלי סינון פעיל, הייצוא חייב לכלול את כל הרשומות.
@@ -980,7 +986,7 @@ export default function HolidayRegistrations({
           title={loadingRest ? 'הרשימה עדיין נטענת — המתינו כדי לייצא את כולה' : undefined}
           className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
           {exporting || loadingRest ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-          {loadingRest ? 'טוען את כל הרשומות…' : 'ייצוא לאקסל'}
+          {loadingRest ? 'טוען את כל הרשומות…' : exportLabel(exportFiltered)}
         </button>
       </div>
 
