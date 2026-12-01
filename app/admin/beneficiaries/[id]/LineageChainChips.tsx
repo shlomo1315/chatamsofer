@@ -431,6 +431,11 @@ export default function LineageChainChips({
                     <span className="mr-1.5 rounded-full bg-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">צומת ממתין לאישור</span>
                   )}
                 </p>
+                {impact.cur && norm(impact.cur.name) === norm(pending.name) && (
+                  <p className="mt-1.5 text-[11px] text-amber-900">
+                    השם זהה לנוכחי: זה צומת אחר בעץ עם אותו שם, והשינוי הוא בהורים או בסטטוס שלו.
+                  </p>
+                )}
               </div>
 
               {/* מה תיגזר מחדש — ההשלכה הלא-מובנת מאליה */}
@@ -481,9 +486,9 @@ export default function LineageChainChips({
                 ביטול
               </button>
               <button type="button" onClick={() => assign(pending.id)} disabled={assigning}
-                className="inline-flex items-center gap-2 rounded-lg bg-navy px-4 py-2 text-sm font-bold text-white hover:bg-navy-dark transition-colors disabled:opacity-50">
+                className="inline-flex items-center gap-2 rounded-lg bg-navy px-4 py-2 text-sm font-bold text-white hover:bg-navy-dark transition-colors disabled:opacity-50 text-white!">
                 {assigning && <Loader2 size={13} className="animate-spin" />}
-                אשרו את השינוי
+                אשר את השינוי
               </button>
             </div>
           </div>
