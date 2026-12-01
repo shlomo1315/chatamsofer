@@ -5,6 +5,9 @@ import { fetchAllRows } from '@/lib/fetchAllRows'
 import { invalidateLineageCache } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
 import {
+  ACTION_BULK_REJECTED, ACTION_BULK_REJECT_UNDONE, MAX_BULK_ROOTS, cleanRootIds, type BulkBatch,
+} from '@/lib/lineageBulkReject'
+import {
   ACTION_APPROVED, ACTION_REJECTED, ACTION_UNDONE, batchNote, buildLog, checkUndo, generationStats, isBlocked,
   planNewTreeApproval, planNewTreeRejection, cleanRejectReason, registrantsToReject, type NewTreeNode,
 } from '@/lib/lineageNewTree'
@@ -63,6 +66,17 @@ export async function GET() {
     for (const p of (data ?? []) as { id: string; full_name: string | null }[]) if (p.full_name) staff.set(p.id, p.full_name)
   }
 
+  // יומן הדחיות המרוכזות. טבלה שעוד לא נוצרה (המיגרציה לא רצה) לא מפילה את המסך.
+  const batchRes = await admin.from('lineage_reject_batches')
+    .select('id, reason, node_count, reg_count, created_at, created_by, undone_at').order('created_at', { ascending: false }).limit(30)
+  const batches = (batchRes.error ? [] : (batchRes.data ?? [])) as BulkBatch[]
+  const byIds = [...new Set(batches.map(b => b.created_by).filter((x): x is string => !!x && !staff.has(x)))]
+  if (byIds.length) {
+    const { data } = await admin.from('profiles').select('id, full_name').in('id', byIds)
+    for (const p of (data ?? []) as { id: string; full_name: string | null }[]) if (p.full_name) staff.set(p.id, p.full_name)
+  }
+  const rejectBatches = batches.map(b => ({ ...b, by: (b.created_by && staff.get(b.created_by)) || 'מישהו מהצוות' }))
+
   const now = new Date()
   const isAdmin = auth.role === 'admin'
   const log = buildLog(rows, staff).slice(0, 30)
@@ -73,8 +87,61 @@ export async function GET() {
     generations: generationStats(nodes.rows),
     notDup: [...notDup.set],
     log,
+    rejectBatches,
     generatedAt: now.toISOString(),
   }, { headers: { 'Cache-Control': 'no-store' } })
+}
+
+interface BulkBody { action: string; rootIds?: unknown; reason?: unknown; batchId?: unknown }
+
+const BULK_ERRORS: Record<string, [string, number]> = {
+  REASON_REQUIRED: ['חובה לכתוב סיבת דחייה', 400],
+  BATCH_NOT_FOUND: ['הדחייה לא נמצאה ביומן', 404],
+  ALREADY_UNDONE: ['הדחייה הזו כבר בוטלה', 409],
+  ANCESTOR_REJECTED: ['אי אפשר לבטל: אחד ההורים עדיין נדחה. מבטלים קודם את הדחייה של ההורה', 409],
+}
+const bulkError = (message: string) => {
+  const key = Object.keys(BULK_ERRORS).find(k => message.includes(k))
+  return key
+    ? NextResponse.json({ error: BULK_ERRORS[key][0] }, { status: BULK_ERRORS[key][1] })
+    : NextResponse.json({ error: 'הפעולה נכשלה, לא שונה דבר' }, { status: 500 })
+}
+
+// דחייה מרוכזת: תצוגה מקדימה, ביצוע וביטול. הכול בפונקציות אטומיות במסד (הכול או כלום).
+async function bulk(admin: Admin, userId: string, body: BulkBody) {
+  if (body.action === 'bulk-undo') {
+    const batchId = typeof body.batchId === 'string' ? body.batchId : ''
+    if (!batchId) return NextResponse.json({ error: 'חסר מזהה דחייה' }, { status: 400 })
+    const { data, error } = await admin.rpc('lineage_reject_undo', { p_batch: batchId, p_user: userId })
+    if (error) return bulkError(error.message)
+    invalidateLineageCache()
+    await logActivity(admin, {
+      userId, action: ACTION_BULK_REJECT_UNDONE, entityType: 'lineage_node', entityId: batchId, details: { batchId, ...(data as object) },
+    })
+    return NextResponse.json({ ok: true, ...(data as object) })
+  }
+
+  const rootIds = cleanRootIds(body.rootIds)
+  if (!rootIds) return NextResponse.json({ error: `בחר בין 1 ל-${MAX_BULK_ROOTS} משפחות` }, { status: 400 })
+
+  if (body.action === 'bulk-preview') {
+    const { data, error } = await admin.rpc('lineage_reject_preview', { p_roots: rootIds })
+    if (error) return bulkError(error.message)
+    return NextResponse.json({ ok: true, preview: data })
+  }
+
+  const reason = cleanRejectReason(body.reason)
+  if (!reason) return NextResponse.json({ error: 'חובה לכתוב סיבת דחייה (עד 500 תווים)' }, { status: 400 })
+  const { data, error } = await admin.rpc('lineage_reject_bulk', { p_roots: rootIds, p_reason: reason, p_user: userId })
+  if (error) return bulkError(error.message)
+  const res = data as { batchId: string | null; nodes: number; registrants: number; families: number }
+  if (!res.batchId) return NextResponse.json({ error: 'כל הנבחרים כבר נדחו' }, { status: 409 })
+  invalidateLineageCache()
+  await logActivity(admin, {
+    userId, action: ACTION_BULK_REJECTED, entityType: 'lineage_node', entityId: res.batchId,
+    details: { reason, rootIds, ...res },
+  })
+  return NextResponse.json({ ok: true, ...res })
 }
 
 export async function POST(req: NextRequest) {
@@ -85,6 +152,10 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => null) as { action?: string; nodeId?: string; batchId?: string; reason?: unknown } | null
   if (!body) return NextResponse.json({ error: 'בקשה לא תקינה' }, { status: 400 })
+
+  if (body.action === 'bulk-preview' || body.action === 'bulk-reject' || body.action === 'bulk-undo') {
+    return bulk(admin, staff.userId, body as BulkBody)
+  }
 
   const loaded = await loadNodes(admin)
   if (loaded.error) return NextResponse.json({ error: 'שגיאה בטעינת העץ' }, { status: 500 })
