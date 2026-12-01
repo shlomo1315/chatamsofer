@@ -35,6 +35,7 @@ const navTop: NavItem[] = [
   { href: '/admin/dashboard',     label: 'לוח בקרה',   icon: LayoutDashboard },
   { href: '/admin/beneficiaries', label: 'צאצאים',      icon: Users,  section: 'beneficiaries' },
   { href: '/admin/lineage',       label: 'עץ הדורות',   icon: Trees,  section: 'lineage' },
+  { href: '/admin/lineage/new-tree', label: 'עץ הדורות החדש', icon: GitBranch, section: 'lineage' },
 ]
 
 // "יולדות" — קטגוריית אם מתקפלת עם שני תתי-אגפים
@@ -177,7 +178,10 @@ export default function Sidebar({ isAdmin, role, permissions, mailOnlyFlag, allo
     || (/^\/admin\/maternity\/[^/]+$/.test(pathname) && !anyChildActive)
 
   const renderLink = ({ href, label, icon: Icon }: NavItem) => {
-    const active = href === '/admin/dashboard' ? pathname === href : pathname.startsWith(href)
+    // "עץ הדורות" לא נדלק בתוך "עץ הדורות החדש", שהוא לשונית נפרדת
+    const active = href === '/admin/dashboard' ? pathname === href
+      : href === '/admin/lineage' ? pathname.startsWith(href) && !pathname.startsWith('/admin/lineage/new-tree')
+      : pathname.startsWith(href)
     return (
       <Link key={href} href={href} onClick={() => setMobileOpen(false)}
         className={`relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all
