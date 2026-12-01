@@ -164,6 +164,7 @@ export default function NewTreePage() {
       <style>{NEW_TREE_CSS}</style>
       <div className="wrap">
         <Link className="back" href="/admin/lineage">← חזרה לעץ הדורות</Link>
+        <Link className="back" style={{ marginInlineStart: 16 }} href="/admin/lineage/new-tree/bulk">דחייה מרוכזת של משפחות ←</Link>
         <h1>מאשרים אדם, והשרשרת שמעליו מתאשרת איתו</h1>
 
         <div className="card rule">
