@@ -179,3 +179,17 @@ export function pickNextPendingAfter<T extends BucketAid & { id: string; created
   }
   return (below ?? top)?.id ?? null
 }
+
+/**
+ * הלשונית שבה המנהל עובד: ?st= אם הוא לשונית עבודה, ואחרת לפי סטטוס התיק
+ * ("ממתין לאישור מנהל" או "ממתין לאישור"). משמשת להודעת סוף הרשימה.
+ */
+export function workingBucket(st: string | null, status: string | null | undefined): MaternityBucket {
+  if (isBucket(st) && st !== 'all') return st
+  return status === 'deep_review' ? 'deep_review' : 'pending'
+}
+
+/** ההודעה כשנגמרו התיקים בלשונית אחרי אישור או דחייה, ולפני המעבר ל"הכל". */
+export function endOfBucketMessage(bucket: MaternityBucket): string {
+  return `שימו לב: אין יותר לידות בסטטוס ${BUCKET_LABEL[bucket]}. הינך מועבר לכל הלידות.`
+}
