@@ -250,11 +250,47 @@ export async function phoneHearCenter(
   const rec = await getRecipient(distId, ben.id, 'id, center_id')
   if (!rec) return k.end('phase_not_registered')
   if (!rec.center_id) return onNoCenter ? await onNoCenter(ben, k.files('center_none_redirect')) : k.end('center_none')
-  const c = await getSpokenCenter(rec.center_id)
+  return await hearChosenCenter(k, rec.center_id, rules)
+}
+
+async function hearChosenCenter(k: RegKit, centerId: string, rules: DistRules): Promise<TlResult> {
+  const c = await getSpokenCenter(centerId)
   const files: TlFile[] = rules.hoursPublished
     ? [...k.files('center_yours'), ...say(spokenCenterDetails(c) || spokenCenterName(c))]
     : [...k.files('center_yours'), ...say(spokenCenterName(c)), ...k.files('center_update_later')]
   return [{ type: 'simpleMessage', files }, hangup()]
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// בחירת מוקד (מקש 1 בשלב "הרישום נסגר"): ת"ז → בדיקה ראשונית → בחירת המוקד.
+// הבדיקה הראשונית: נרשם לחלוקה, והכרטסת בסטטוס "ממתין" (לא בבדיקה מעמיקה).
+// מי שכבר בחר מוקד שומע איזה מוקד בחר. הבחירה עצמה (אזור, עיר, אישור) ב-onPick.
+// ─────────────────────────────────────────────────────────────────────────────
+export const CENTER_PICK_VARS = tries6('p_id')
+
+export async function phonePickCenter(
+  k: RegKit, distId: string, rules: DistRules,
+  onPick: (ben: Registrant) => Promise<TlResult>,
+): Promise<TlResult> {
+  const idStage = stage(k, CENTER_PICK_VARS, (name, lead) =>
+    askDigits(name, ID_DIGITS, [...lead, ...k.files('centers_ask_id')], { min: 1, maskLog: true, post: true }))
+  if ('reply' in idStage) return idStage.reply
+  const ben = await lookupTyped(idStage.value)
+  if (ben === 'invalid') return idStage.retry('id_invalid')
+  if (!ben) return idStage.retry('not_found')
+  const rec = await getRecipient(distId, ben.id, 'id, center_id')
+  if (!rec) return k.end('phase_not_registered')
+  // בדיקה מעמיקה נחסמת תמיד בבחירת מוקד (בלי תלות בסימון החסימה של הרישום), לפני כל בדיקה אחרת.
+  if (ben.eligibility_status === 'deep_review') {
+    console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} pick center blocked: deep_review`)
+    return k.end('centers_deep_review')
+  }
+  if (rec.center_id) return await hearChosenCenter(k, rec.center_id, rules)
+  if (ben.eligibility_status !== 'pending' || !memberCanRegister(ben)) {
+    console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} pick center refused: status=${ben.eligibility_status}`)
+    return k.end('centers_not_pending')
+  }
+  return await onPick(ben)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

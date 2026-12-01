@@ -21,7 +21,7 @@ import { centerLabel } from '@/lib/holidayCenterPick'
 import { CENTER_VARS, buildChoiceList, nextCenterStep } from '@/lib/holidayCenterIvr'
 import { getDistRules, isTestCaller, type DistRules } from '@/lib/holidayDistRules'
 import { spokenCenterName } from '@/lib/holidayCenterSpeech'
-import { phoneRegistration, phoneEligibility, phoneHearCenter, phoneFaxVoucher } from './holidayRegistration'
+import { phoneRegistration, phoneEligibility, phoneHearCenter, phonePickCenter, phoneFaxVoucher } from './holidayRegistration'
 import { askDigits, digits, fill, hangup, menu, say } from '../modules'
 import { nameFile } from '../voiceFiles'
 import type { TlContext, TlFile, TlResponse, TlResult } from '../types'
@@ -310,7 +310,7 @@ const spoken = (s: SpokenCenter | null, fallback: string) => say(spokenCenterDet
  * known — המשפחה כבר זוהתה (מקש 3 בקו השלבים, למי שעוד לא בחר): בלי שאלת ת"ז
  * נוספת, ו-lead מושמע לפני רשימת הערים.
  */
-async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lead: TlFile[] }): Promise<TlResult> {
+async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lead: TlFile[]; skipApproval?: boolean }): Promise<TlResult> {
   const { params } = k.ctx
   const dist = await latestDistribution<CentersDist>('id, centers_open, centers_deadline, centers_deadline_extended')
   if (!dist) return k.end('centers_closed')
@@ -348,7 +348,8 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
   if (Object.values(CENTER_VARS).some(v => tapped(params[v]) === 'ERROR')) return k.end('cancelled')
 
   const dl = recipientDeadlineState(dist.centers_deadline ?? null, dist.centers_deadline_extended ?? null, rec)
-  const approved = rec.approval_status === 'approved'
+  // skipApproval: בשלב בחירת המוקדים הקריטריון הוא סטטוס "ממתין" של הכרטסת (נבדק לפני), לא אישור הרישום.
+  const approved = rec.approval_status === 'approved' || !!known?.skipApproval
   const gateOpen = !!dist.centers_open && approved && !dl.closed
   const countdown = dl.msLeft !== null && !dl.closed ? k.files('centers_countdown', { left: formatCountdown(dl.msLeft) }) : []
 
@@ -425,6 +426,8 @@ async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Pro
   const regOpen = (phase === 'registration' && !deadline) || (phase === 'setup' && test)
   if (!choice) {
     const distName = `${live.name}${live.year ? ` ${live.year}` : ''}`
+    // 🔴 "הרישום נסגר" = שלב בחירת המוקדים: מקש 1 בחירת מוקד, מקש 2 זכאות (המקשים האחרים נשארים פעילים, לא מוכרזים).
+    if (phase === 'closed') return menu(MENU_VAR, ['1', '2'], k.files('phase_menu_centers', { distribution: distName }), { timeout: 7 })
     const intro = regOpen ? 'phase_menu_open' : phase === 'setup' ? 'phase_menu_setup' : 'phase_menu'
     return menu(MENU_VAR, ['1', '2', '3', '4', '5'], k.files(intro, { distribution: distName }), { timeout: 7 })
   }
@@ -437,6 +440,9 @@ async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Pro
   }
   if (choice === '4') return k.end('general_announcements')
   if (choice === '5') return await phoneFaxVoucher(k, live.id)
+  if (phase === 'closed' && !regOpen) {
+    return await phonePickCenter(k, live.id, rules, ben => centers(k, 'pick', { ben, lead: [], skipApproval: true }))
+  }
   if (regOpen) return await phoneRegistration(k, { ...live, registration_open: true, phone_only: true, phone_number: rules.phoneNumber })
   if (phase === 'setup') return k.end('phase_not_open')
   // אחרי הרישום, מקש 1 הוא שיוך הכרטיס (זיהוי לפי מספר המתקשר; "האיסוף טרם נפתח" עד שנפתח).
