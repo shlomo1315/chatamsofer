@@ -4,7 +4,7 @@ import { EXTS, SYSTEM_LABELS, extId, type ExtInfo } from '@/lib/telephony/catalo
 import type { Msgs, SourceData } from './MessageList'
 
 export type Sys = {
-  id: 'main' | 'yerid' | 'distributors'; label: string; hasSecret: boolean; hasApiKey: boolean; hasNumber: boolean; missing: string[]
+  id: 'main' | 'yerid' | 'distributors' | 'matchmakers'; label: string; hasSecret: boolean; hasApiKey: boolean; hasNumber: boolean; missing: string[]
   callsReady: boolean; urls: { ext: string; label: string; digit: string; url: string }[]
 }
 export type Status = {

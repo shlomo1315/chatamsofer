@@ -5,6 +5,7 @@ import { otp } from './main/otp'
 import { maternity } from './main/maternity'
 import { holidays } from './main/holidays'
 import { distributors } from './distributors'
+import { conference } from './matchmakers/conference'
 import { yeridSale } from './yerid/sale'
 import { credits } from './yerid/credits'
 import { kvitel } from './main/kvitel'
@@ -21,5 +22,6 @@ register('main', CAMPAIGN_EXT, campaignHanukkah)
 register('yerid', 'menu', yeridSale)
 register('yerid', 'credits', credits)
 register('distributors', 'menu', distributors)
+register('matchmakers', 'menu', conference)
 
 export { dispatch }

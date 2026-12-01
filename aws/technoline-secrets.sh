@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # מילוי משתני טכנוליין בסוד chasamsofer/prod. מריצים ב-CloudShell (פרנקפורט):
 #   bash <(curl -fsSL "https://raw.githubusercontent.com/shlomo1315/chatamsofer/main/aws/technoline-secrets.sh?$(date +%s)")
-# ברירת המחדל: המערכת הראשית בלבד. לכל המערכות: SYSTEMS="MAIN YERID DISTRIBUTORS" bash ...
+# ברירת המחדל: המערכת הראשית בלבד. לכל המערכות: SYSTEMS="MAIN YERID DISTRIBUTORS MATCHMAKERS" bash ...
 # סוד הנתיב נוצר אקראית לכל מערכת בנפרד (רק אם עוד ריק), כך שסוד של מערכת אחת לא פותח אחרת.
 # מפתח ה-API מוקלד מוסתר ולא מודפס. Enter ריק = משאירים את הערך הקיים.
 # בסוף מודפסות כתובות ה-webhook להגדרה בפאנל של טכנוליין (הן כוללות את סוד הנתיב, לא לשתף).
@@ -27,7 +27,7 @@ ask TECHNOLINE_MONTHLY_CAP "תקרה חודשית לרכישת מספרים בש
 ask TECHNOLINE_OUTBOUND_ENABLED "שיחות יוצאות true/false (רק אחרי שה-IP אושר בטכנוליין) ($(state TECHNOLINE_OUTBOUND_ENABLED))"
 
 for S in $SYSTEMS; do
-  [[ "$S" =~ ^(MAIN|YERID|DISTRIBUTORS)$ ]] || { echo "מערכת לא מוכרת: $S"; exit 1; }
+  [[ "$S" =~ ^(MAIN|YERID|DISTRIBUTORS|MATCHMAKERS)$ ]] || { echo "מערכת לא מוכרת: $S"; exit 1; }
   P="TECHNOLINE_$S"
   echo "== $S"
   [[ -z "$(get "${P}_SECRET")" ]] && { put "${P}_SECRET" "$(openssl rand -hex 24)"; echo "נוצר סוד נתיב חדש ל-$S"; }
@@ -42,7 +42,7 @@ for S in $SYSTEMS; do
 done
 
 # שני סודות זהים חוסמים את שתי המערכות (fail-closed). לא אמור לקרות, אבל בודקים
-DUP=$(jq -r '[.TECHNOLINE_MAIN_SECRET, .TECHNOLINE_YERID_SECRET, .TECHNOLINE_DISTRIBUTORS_SECRET] | map(select(. != null and . != "")) | (length - (unique | length))' <<<"$CUR")
+DUP=$(jq -r '[.TECHNOLINE_MAIN_SECRET, .TECHNOLINE_YERID_SECRET, .TECHNOLINE_DISTRIBUTORS_SECRET, .TECHNOLINE_MATCHMAKERS_SECRET] | map(select(. != null and . != "")) | (length - (unique | length))' <<<"$CUR")
 [[ "$DUP" == 0 ]] || { echo "שגיאה: שתי מערכות עם אותו סוד נתיב. לא נשמר."; exit 1; }
 
 aws secretsmanager put-secret-value --secret-id "$SECRET" --secret-string "$CUR" >/dev/null

@@ -23,7 +23,7 @@ export type ExtInfo = {
 }
 
 export const SYSTEM_LABELS: Record<TelephonySystemId, string> = {
-  main: 'מערכת ראשית', yerid: 'יריד ספרים', distributors: 'מפיצים',
+  main: 'מערכת ראשית', yerid: 'יריד ספרים', distributors: 'מפיצים', matchmakers: 'שדכנים',
 }
 
 const INFO: Omit<ExtInfo, 'name'>[] = [
@@ -40,6 +40,7 @@ const INFO: Omit<ExtInfo, 'name'>[] = [
     keys: [['1', 'הזמנה חדשה'], ['2', 'הזמנה קיימת'], ['3', 'שירות לקוחות']] },
   { sys: 'yerid', ext: 'credits', how: 'שלוחה ישירה', what: 'זיכויים', keys: [] },
   { sys: 'distributors', ext: 'menu', how: 'כל שיחה נכנסת', what: 'מפיץ מזוהה: תפריט של 8 מקשים. לא מזוהה: הודעה מוקלטת למנהל', keys: [] },
+  { sys: 'matchmakers', ext: 'menu', how: 'כל שיחה נכנסת', what: 'רישום לכנס השדכנים: סדרת שאלות מהטבלה (הקלטה או הקשה), והתשובות נשמרות בלשונית "רישום לכנס" במלגות שדכנים', keys: [] },
 ]
 
 export const EXTS: ExtInfo[] = INFO.map((i) => ({
@@ -76,6 +77,12 @@ export const MAP: Record<TelephonySystemId, { root: MapNode; direct: string[] }>
     root: { nm: 'תפריט מפיצים', tp: 'כל שיחה נכנסת', ext: 'distributors/menu', kids: [
       { nm: 'מפיץ מזוהה', tp: '8 מקשים', step: true },
       { nm: 'מספר לא מזוהה (או חסוי)', tp: 'הודעה מוקלטת למנהל', step: true },
+    ] },
+    direct: [],
+  },
+  matchmakers: {
+    root: { nm: 'רישום לכנס שדכנים', tp: 'כל שיחה נכנסת', ext: 'matchmakers/menu', kids: [
+      { nm: 'שאלה אחרי שאלה לפי הטבלה', tp: 'הקלטה או הקשה', step: true },
     ] },
     direct: [],
   },

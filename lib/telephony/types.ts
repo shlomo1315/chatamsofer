@@ -1,8 +1,8 @@
 // טיפוסים משותפים לשכבת הטלפוניה של טכנוליין (Module API).
 // מקור: https://info.tlivr.com/Web3/docs.html
 
-/** שלוש המערכות הטלפוניות — כל אחת עם מספר, מפתחות וסוד משלה. */
-export type TelephonySystemId = 'main' | 'yerid' | 'distributors'
+/** ארבע המערכות הטלפוניות — כל אחת עם מספר, מפתחות וסוד משלה. */
+export type TelephonySystemId = 'main' | 'yerid' | 'distributors' | 'matchmakers'
 
 /** פריט שמע בתוך files. */
 export type TlFile =

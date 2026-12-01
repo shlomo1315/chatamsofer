@@ -5,6 +5,7 @@ import Modal from '@/components/ui/Modal'
 import type { AdminClaim, AdminMatchmaker } from '@/lib/matchmaker/adminData'
 import { reasonsText } from '@/lib/matchmaker/reasons'
 import MatchmakersTab from './MatchmakersTab'
+import ConferenceTab from './ConferenceTab'
 
 interface Data {
   claims: AdminClaim[]
@@ -28,7 +29,7 @@ const fmtMoney = (n: number | null) => (n == null ? '—' : `₪${n.toLocaleStri
 
 const inputCls = 'h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-gold/40'
 
-type Tab = 'claims' | 'matchmakers' | 'settings'
+type Tab = 'claims' | 'matchmakers' | 'conference' | 'settings'
 
 export default function MatchmakerGrantsClient({ demo, canEdit = false, isAdmin = false }: { demo?: Data; canEdit?: boolean; isAdmin?: boolean }) {
   const [tab, setTab] = useState<Tab>('claims')
@@ -61,7 +62,7 @@ export default function MatchmakerGrantsClient({ demo, canEdit = false, isAdmin 
   ]
 
   const tabs: { key: Tab; label: string }[] = [
-    { key: 'claims', label: 'בקשות' }, { key: 'matchmakers', label: 'שדכנים' },
+    { key: 'claims', label: 'בקשות' }, { key: 'matchmakers', label: 'שדכנים' }, { key: 'conference', label: 'רישום לכנס' },
     ...(isAdmin ? [{ key: 'settings' as Tab, label: 'הגדרות' }] : []),
   ]
 
@@ -76,6 +77,7 @@ export default function MatchmakerGrantsClient({ demo, canEdit = false, isAdmin 
 
       {tab === 'matchmakers' && <MatchmakersTab canEdit={canEdit} isAdmin={isAdmin}
         onShowClaims={id => { setF({ status: '', grandchild: '', from: '', to: '', matchmaker: id, q: '' }); setTab('claims') }} onChanged={load} />}
+      {tab === 'conference' && <ConferenceTab canEdit={canEdit} />}
       {tab === 'settings' && isAdmin && data && <SettingsPanel settings={data.settings} onSaved={load} />}
 
       {tab === 'claims' && <>

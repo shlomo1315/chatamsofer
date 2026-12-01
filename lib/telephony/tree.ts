@@ -23,6 +23,9 @@ export const SYSTEM_EXTS: Record<TelephonySystemId, { ext: string; label: string
   distributors: [
     { ext: 'menu', label: 'תפריט מפיצים', digit: '' },
   ],
+  matchmakers: [
+    { ext: 'menu', label: 'רישום לכנס שדכנים', digit: '' },
+  ],
 }
 
 // סוג השלוחה שקוראת ל-webhook ומפתח ההגדרה של הכתובת — ניתנים לשינוי אם טכנוליין משנה (ראו getExtensionTypes).
