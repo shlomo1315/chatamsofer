@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Mail } from 'lucide-react'
 import { requestErrorMessage } from '@/lib/lineageFaultNotice'
 import { FIX_SENDERS, splitBold, plainReply } from '@/lib/lineageFixSenders'
+import { announceFixMailSent } from './LineageFixMailSent'
 
 // שליחת מייל התיקון למשפחה — משותף ל"בדוק מצב תיקון" ול"מה התקלה":
 // בחירת כתובת שולחת, אישור, ו-POST ל-/api/admin/lineage-fix-status (action: 'email').
@@ -11,7 +12,7 @@ import { FIX_SENDERS, splitBold, plainReply } from '@/lib/lineageFixSenders'
 export const fixEmailConfirm = (email: string | null, sender: string) =>
   `לשלוח מייל ל-${email} מהכתובת ${sender} עם הסיבה וקישור תיקון חדש?`
 
-/** שולח ומחזיר את הכתובת שאליה נשלח. זורק שגיאה בעברית. */
+/** שולח, מפעיל את חלונית "המייל נשלח" ומחזיר את כתובת הנמען. זורק שגיאה בעברית. */
 export async function sendFixEmail(id: string, sender: string): Promise<string> {
   const r = await fetch('/api/admin/lineage-fix-status', {
     method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
@@ -19,6 +20,10 @@ export async function sendFixEmail(id: string, sender: string): Promise<string> 
   }).catch(() => { throw new Error(requestErrorMessage(0, null)) })
   const d = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(requestErrorMessage(r.status, d))
+  announceFixMailSent({
+    id, sentTo: d.sentTo, recipientName: d.recipientName ?? '', subject: d.subject ?? '', html: d.html ?? '',
+    sender: d.sender ?? sender, expiresAt: d.expiresAt ?? '',
+  })
   return d.sentTo
 }
 

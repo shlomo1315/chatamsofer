@@ -186,6 +186,8 @@ export default function LineageFixStatusButton() {
         })).message
       const fresh = await call(`/api/admin/lineage-fix-status?id=${encodeURIComponent(data.beneficiaryId)}`)
       setData(fresh); setNotice(msg)
+      // אחרי שליחה חלונית "המייל נשלח" קופצת, ובסיומה חוזרים לטבלה
+      if (action === 'email') setOpen(false)
     } catch (e) { setNotice((e as Error).message) } finally { setBusy(false) }
   }
 

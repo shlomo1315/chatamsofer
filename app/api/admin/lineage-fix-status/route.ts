@@ -1,17 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { randomBytes } from 'crypto'
-import type { SupabaseClient } from '@supabase/supabase-js'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
-import { loadLineageFault } from '@/lib/lineageFaultLoad'
-import {
-  checkLinkChain, docCandidates, emailCandidate, fixStatusEmail, latestLinkSubmission, linkReplyText, planRecheck,
-} from '@/lib/lineageFixRecheck'
-import { allowedFixSender, withRecheckNote } from '@/lib/lineageFixSenders'
+import { docCandidates, emailCandidate } from '@/lib/lineageFixRecheck'
+import { allowedFixSender } from '@/lib/lineageFixSenders'
+import { fixStatus, sendFixMail } from '@/lib/lineageFixMail'
 import { saveChainFromLink } from '@/lib/lineageChainSave'
 import { lineageSaveDeps } from '@/lib/lineageChainSaveDeps'
-import { recipientNameOf } from '@/lib/lineageFaultNotice'
-import { deliverMail } from '@/lib/sendMail'
-import { mailFor } from '@/lib/departments'
 import { logActivity } from '@/lib/activityLog'
 import { escapeLike } from '@/lib/likeEscape'
 
@@ -24,23 +17,8 @@ export const dynamic = 'force-dynamic'
 //   POST { id, action: 'email' }   → מייל אחד למשפחה עם הסיבה וקישור תיקון חדש.
 // 🔴 שום דבר לא נשלח ולא משתנה אוטומטית — רק בלחיצה, ורק על התיק הזה.
 
-const LINK_DAYS = 30
-const siteBase = () =>
-  (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://chasamsofer.co.il').replace(/\/$/, '')
 const err = (error: string, status: number) => NextResponse.json({ error }, { status })
-
-async function status(db: SupabaseClient, id: string) {
-  const r = await loadLineageFault(db, id)
-  if (!r.ok) return r
-  const sub = latestLinkSubmission(r.suggestions)
-  const check = sub ? checkLinkChain(sub.chain, r.refRows, r.approved) : null
-  const plan = planRecheck(r.ben.eligibility_status, sub, check)
-  return {
-    ...r, sub, check, plan,
-    // בלי תיקון מהקישור — הנוסח לפי מה שרשום בעץ (כמו "מה התקלה")
-    replyText: sub ? linkReplyText(sub, check) : r.explanation.replyText,
-  }
-}
+const status = fixStatus
 
 export async function GET(req: NextRequest) {
   if (!(await requirePermission('lineage', 'edit'))) return forbidden()
@@ -131,35 +109,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, ...result })
   }
 
-  // action === 'email'
-  const to = (s.ben.email ?? '').trim()
-  if (!to) return err('אין כתובת מייל בתיק. יש להעתיק את הנוסח ולשלוח בדרך אחרת.', 400)
-  const recipientName = recipientNameOf(s.ben as never)
-  const token = randomBytes(16).toString('base64url')
-  const { error: invErr } = await db.from('lineage_share_invites').insert({
-    token, root_node_id: s.ben.lineage_node_id, beneficiary_id: id, mode: 'order',
-    expires_at: new Date(Date.now() + LINK_DAYS * 86400_000).toISOString(),
-    recipient_name: recipientName, recipient_email: to, created_by: staff.userId,
+  // action === 'email'. מחזיר גם את המייל שנשלח בפועל, להצגה בחלונית "המייל נשלח".
+  const sent = await sendFixMail(db, staff.userId, id, sender, s)
+  if (!sent.ok) return err(sent.error, sent.status)
+  return NextResponse.json({
+    ok: true, sentTo: sent.to, recipientName: sent.recipientName, subject: sent.subject, html: sent.html, sender: sent.sender, expiresAt: sent.expiresAt,
   })
-  if (invErr) return err('יצירת קישור התיקון נכשלה', 500)
-
-  const mail = fixStatusEmail({
-    recipientName, text: withRecheckNote(s.replyText, sender), link: `${siteBase()}/lineage-review/${token}`, contact: sender,
-  })
-  let res: { ok: boolean; error?: string }
-  try {
-    res = await deliverMail(to, mail.subject, mail.html, [], {
-      ...mailFor('igud'), fromEmail: sender, replyTo: sender, transactional: true,
-    })
-  } catch (e) {
-    res = { ok: false, error: e instanceof Error ? e.message : String(e) }
-  }
-  if (!res.ok) return err(`השליחה נכשלה: ${res.error ?? ''}`.trim(), 502)
-
-  await db.from('beneficiaries').update({ lineage_link_sent_at: new Date().toISOString() }).eq('id', id)
-  await logActivity(db, {
-    userId: staff.userId, action: 'lineage_fix_status_emailed', entityType: 'beneficiary', entityId: id,
-    details: { email: to, sender, failedGeneration: s.check?.failedGeneration ?? s.explanation.failedGeneration },
-  }).catch(() => {})
-  return NextResponse.json({ ok: true, sentTo: to })
 }

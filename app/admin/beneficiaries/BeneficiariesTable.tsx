@@ -17,6 +17,9 @@ import BulkLineageFaultButton from './BulkLineageFaultButton'
 import DeepReviewRecheckButton from './DeepReviewRecheckButton'
 import LineageFixStatusButton from './LineageFixStatusButton'
 import LineageFaultButton from './LineageFaultButton'
+import LineageFixBulkSend from './LineageFixBulkSend'
+import LineageFixMailHost from './LineageFixMailSent'
+import mailStyles from './LineageFixMail.module.css'
 import { ROW_ACTION_BTN } from './rowActionStyle'
 import { useListParams } from '@/lib/useListParams'
 import { type AdvFilters } from '@/lib/listParams'
@@ -72,7 +75,7 @@ const MARITAL_TINT: Record<string, string> = {
   'אלמנה': 'bg-amber-50 text-amber-700',
 }
 
-export const buildColumns = (onEmail: (row: Beneficiary) => void): Column<Beneficiary>[] => [
+export const buildColumns = (onEmail: (row: Beneficiary) => void, sentIds?: ReadonlySet<string>): Column<Beneficiary>[] => [
   {
     key: 'full_name',
     weight: 2,
@@ -102,6 +105,7 @@ export const buildColumns = (onEmail: (row: Beneficiary) => void): Column<Benefi
         </span>
       </div>
         <LineageInquiryBadge row={row} />
+        {sentIds?.has(row.id) && <span className={mailStyles.sentChip}>נשלח · עכשיו</span>}
       </div>
     ),
   },
@@ -352,9 +356,17 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
   const { qInput, setSearch, setStatus, setSort, setMarital, setEmail, setSize, setPage, setColSort, setColFilters, setAdv, clearAdv } =
     useListParams({ sortCols: SORT_COLUMNS })
 
+  // מי שקיבל מייל תיקון בביקור הזה: "נשלח · עכשיו" בשורה, והבהוב כשחלונית ההצלחה נסגרת
+  const [sentIds, setSentIds] = useState<ReadonlySet<string>>(new Set())
+  const [flashIds, setFlashIds] = useState<ReadonlySet<string>>(new Set())
+  const markSent = (ids: string[]) => setSentIds(p => new Set([...p, ...ids]))
+  const flash = (ids: string[]) => {
+    setFlashIds(new Set(ids))
+    window.setTimeout(() => setFlashIds(new Set()), 2600)
+  }
   const columns = useMemo(
-    () => buildColumns((row) => setEmailTarget({ email: row.email!, name: fullName(row) })),
-    []
+    () => buildColumns((row) => setEmailTarget({ email: row.email!, name: fullName(row) }), sentIds),
+    [sentIds]
   )
 
   // מספר הסינונים המתקדמים הפעילים — לתג על הכפתור.
@@ -367,10 +379,11 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
 
   return (
     <div className="flex flex-col gap-5">
+      <LineageFixMailHost onSent={id => markSent([id])} onClosed={id => flash([id])} />
       {/* כפתור פעולה (למשל רישום אדם חריג) — בראש הטבלה, מיושר לסוף */}
       {headerAction && <div className="flex justify-end">{headerAction}</div>}
       {activeFilter === 'deep_review' && (
-        <div className="flex flex-wrap justify-end gap-2"><LineageFixStatusButton /><DeepReviewRecheckButton /><BulkLineageFaultButton /></div>
+        <div className="flex flex-wrap justify-end gap-2"><LineageFixStatusButton /><LineageFixBulkSend onSent={ids => { markSent(ids); flash(ids) }} /><DeepReviewRecheckButton /><BulkLineageFaultButton /></div>
       )}
       {/* Status filter cards — ה-counts מגיעים מ-DB (מדויקים על כל הרשומות) */}
       <StatStrip active={activeFilter}
@@ -486,6 +499,7 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
         arrangeable
         actionsWidth={180}
         onRowClick={(row) => router.push(`/admin/beneficiaries/${row.id}`)}
+        rowClassName={(row) => (flashIds.has(row.id) ? mailStyles.flash : '')}
         serverMode
         // 🔴 serverMode + sortFilter = המיון והסינון רצים במסד. סינון
         // בצד הלקוח היה מסנן 50 שורות מתוך 7,066 ומציג תוצאה שנראית
