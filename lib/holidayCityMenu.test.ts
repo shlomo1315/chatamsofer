@@ -102,4 +102,12 @@ describe('🔴 עיר בלי מספר תקין — לא מוקראת "הקישו
     const mixed = [c('j1', 'ירושלים', '', 1), c('b1', 'בני ברק', '', 1), c('e1', 'אלעד', '', 7), c('a1', 'אשדוד', '', 0)]
     expect(citiesByNumber(mixed).map(x => `${x.number}:${x.city}`)).toEqual(['1:ירושלים', '7:אלעד', '8:אשדוד', '9:בני ברק'])
   })
+
+  it('🔴 יותר מ-9 ערים בלי מספר → 10 ואילך, כולם דו-ספרתיים (בלי 1 מול 10)', () => {
+    const many = Array.from({ length: 12 }, (_, i) => c(`x${i}`, `עיר ${String.fromCharCode(0x5d0 + i)}`, '', 0))
+    const nums = citiesByNumber(many).map(x => x.number)
+    expect(nums[0]).toBe(10)
+    expect(nums.at(-1)).toBe(21)
+    expect(nums.every(n => String(n).length === 2)).toBe(true)
+  })
 })
