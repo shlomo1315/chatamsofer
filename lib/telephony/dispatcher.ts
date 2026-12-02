@@ -28,7 +28,10 @@ const REJECT_LABELS: Record<RejectReason, string> = {
 /** שלוש ספרות אחרונות בלבד — לזיהוי בלוג בלי לחשוף מספר מלא. */
 const tail = (v?: string) => (v ?? '').replace(/\D/g, '').slice(-3) || '?'
 
-const NOT_FOUND: DispatchResult = { status: 404, body: hangup() }
+/** הקלטות בקול שלמה רק במערכת הראשית; בשאר המערכות הטקסט נשאר כמות שהוא. */
+const withVoice = (system: TelephonySystemId, body: TlResult) => (system === 'main' ? applyVoice(body) : body)
+
+const NOT_FOUND:DispatchResult = { status: 404, body: hangup() }
 
 export async function dispatch(
   systemParam: string, secret: string, ext: string, params: TlParams,
@@ -47,7 +50,7 @@ export async function dispatch(
   const handler = registry[system][ext]
   if (!handler) {
     console.warn(`[telephony:${system}] שלוחה לא מוכרת: ${ext}`)
-    return { status: 200, body: goodbye("השלוחה אינה זמינה") }
+    return { status: 200, body: await withVoice(system, goodbye("השלוחה אינה זמינה")) }
   }
   try {
     const body = await handler({
@@ -58,11 +61,11 @@ export async function dispatch(
     const v = validateResult(body)
     if (!v.ok) {
       console.error(`[telephony:${system}/${ext}] תשובה לא תקינה: ${v.error}`)
-      return { status: 200, body: goodbye("אירעה שגיאה אנא נסו שוב מאוחר יותר") }
+      return { status: 200, body: await withVoice(system, goodbye("אירעה שגיאה אנא נסו שוב מאוחר יותר")) }
     }
-    return { status: 200, body: system === 'main' ? await applyVoice(body) : body }
+    return { status: 200, body: await withVoice(system, body) }
   } catch (e) {
     console.error(`[telephony:${system}/${ext}]`, e instanceof Error ? e.message : e)
-    return { status: 200, body: goodbye("אירעה שגיאה אנא נסו שוב מאוחר יותר") }
+    return { status: 200, body: await withVoice(system, goodbye("אירעה שגיאה אנא נסו שוב מאוחר יותר")) }
   }
 }
