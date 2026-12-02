@@ -102,4 +102,10 @@ describe('🔴 עיר בלי מספר תקין — לא מוקראת "הקישו
     const mixed = [c('j1', 'ירושלים', '', 1), c('b1', 'בני ברק', '', 1), c('e1', 'אלעד', '', 7), c('a1', 'אשדוד', '', 0)]
     expect(citiesByNumber(mixed).map(x => `${x.number}:${x.city}`)).toEqual(['1:ירושלים', '7:אלעד', '8:אשדוד', '9:בני ברק'])
   })
+
+  it('נוסח השורה ניתן לעריכה, וברירת המחדל זהה למה שנשמע עד היום', () => {
+    const cities = citiesByNumber([c('j1', 'ירושלים', '', 1), c('e1', 'אלעד', '', 7)])
+    expect(cityMenuText(cities)).toBe('לירושלים הקישו 1 לאלעד הקישו 7')
+    expect(cityMenuText(cities, 'עבור {city} הקש {number}')).toBe('עבור ירושלים הקש 1 עבור אלעד הקש 7')
+  })
 })

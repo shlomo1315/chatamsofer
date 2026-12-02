@@ -9,6 +9,7 @@
 // המשפחה ושם החלוקה משתנים בכל שיחה, והקלטה קבועה הייתה מקריאה נתון שגוי.
 // ─────────────────────────────────────────────────────────────────────────────
 import { getServiceClient } from '@/lib/apiAuth'
+import { CITY_ITEM_DEFAULT, CENTER_ITEM_DEFAULT } from '@/lib/holidayCityMenu'
 
 export const HOLIDAY_MSG_KEY = 'phone_holiday_messages'
 
@@ -349,6 +350,18 @@ export const HOLIDAY_MESSAGE_META: HolidayMsgMeta[] = [
     key: 'ask_city_intro', label: 'הקדמה לפני רשימת הערים', allowAudio: true,
     defaultText: 'לבחירת עיר הקישו את מספר העיר כדלהלן',
     hint: '🎙️ ניתן להקליט או ליצור קול טבעי. הרשימה עצמה נאמרת אחריה אוטומטית.',
+  },
+  {
+    // 🔴 שורה אחת ברשימת הערים. נאמרת פעם אחת לכל עיר, אחרי ההקדמה.
+    // ⚠️ העיר והמספר באים ממסך המוקדים ולא נערכים כאן: רק הניסוח שסביבם.
+    key: 'ask_city_item', label: 'שורה ברשימת הערים (לכל עיר)', allowAudio: false, placeholders: ['city', 'number'],
+    defaultText: CITY_ITEM_DEFAULT,
+    hint: 'נאמרת לכל עיר ברשימה, בקול ממוחשב. {city} ו-{number} באים ממסך המוקדים.',
+  },
+  {
+    key: 'ask_center_item', label: 'שורה ברשימת המוקדים בעיר (לכל מוקד)', allowAudio: false, placeholders: ['center', 'number'],
+    defaultText: CENTER_ITEM_DEFAULT,
+    hint: 'נאמרת בערים עם יותר ממוקד אחד, לכל מוקד. המספר הוא סדר המוקד בעיר.',
   },
   {
     // ─────────────────────────────────────────────────────────────────────

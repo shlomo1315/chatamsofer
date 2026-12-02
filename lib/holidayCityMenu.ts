@@ -59,7 +59,16 @@ export function findCityByNumber(centers: CenterRow[], tapped: string | undefine
   return citiesByNumber(centers).find(c => c.number === n) ?? null
 }
 
+/** ברירות המחדל של שורת הרשימה. הנוסח נערך במפת הטלפון (ask_city_item / ask_center_item). */
+export const CITY_ITEM_DEFAULT = 'ל{city} הקישו {number}'
+export const CENTER_ITEM_DEFAULT = 'ל{center} הקישו {number}'
+
+/** ממלא שורה בודדת: {city} / {center} ו-{number}. */
+export function fillItem(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (_, k: string) => (k in vars ? String(vars[k]) : '')).replace(/\s+/g, ' ').trim()
+}
+
 /** נוסח ההקראה — "לירושלים הקישו 1, לבני ברק הקישו 2…" */
-export function cityMenuText(cities: CityEntry[]): string {
-  return cities.map(c => `ל${c.city} הקישו ${c.number}`).join(' ')
+export function cityMenuText(cities: CityEntry[], template = CITY_ITEM_DEFAULT): string {
+  return cities.map(c => fillItem(template, { city: c.city, number: c.number })).join(' ')
 }

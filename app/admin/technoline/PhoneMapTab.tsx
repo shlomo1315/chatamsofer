@@ -4,6 +4,7 @@ import VoiceButton from './VoiceButton'
 import type { Msgs, SourceData, Meta } from './MessageList'
 import { PHONE_MAP, type MapExt } from '@/lib/telephony/phoneMap'
 import { SOURCE_API, type MessageSource } from '@/lib/telephony/catalog'
+import { CENTER_ITEM_DEFAULT, CITY_ITEM_DEFAULT, fillItem } from '@/lib/holidayCityMenu'
 
 type Src = Partial<Record<MessageSource, SourceData>>
 
@@ -22,6 +23,12 @@ export default function PhoneMapTab({ src, onSaved }: { src: Src; onSaved: (s: M
     const id = window.location.hash.slice(1)
     if (id.startsWith('pm-') && holidayLoaded) document.getElementById(id)?.scrollIntoView()
   }, [holidayLoaded])
+
+  // רשימת הערים החיה: אותו מקור כמו השלוחה (המוקדים הפתוחים בחלוקה האחרונה).
+  const [cityList, setCityList] = useState<{ distribution: string | null; cities: { number: number; city: string; centers: { id: string; name: string }[] }[] } | null | 'err'>(null)
+  useEffect(() => {
+    fetch('/api/admin/phone/holiday/city-list').then((r) => r.json()).then((j) => setCityList(j.cities ? j : 'err')).catch(() => setCityList('err'))
+  }, [])
 
   const dk = (s: MessageSource, k: string) => `${s}:${k}`
   const dirtyKeys = Object.keys(draft)
@@ -95,6 +102,49 @@ export default function PhoneMapTab({ src, onSaved }: { src: Src; onSaved: (s: M
     )
   }
 
+  // מה המתקשר שומע ברשימה: ההקדמה ואחריה שורה לכל עיר, לפי הנוסחים הנוכחיים (כולל מה שעוד לא נשמר).
+  function cityPreview(s: MessageSource) {
+    const get = (k: string) => {
+      const m = src[s]?.meta.find((x) => x.key === k)
+      return m ? textOf(s, m) : ''
+    }
+    const item = get('ask_city_item') || CITY_ITEM_DEFAULT
+    const centerItem = get('ask_center_item') || CENTER_ITEM_DEFAULT
+    const data = cityList && cityList !== 'err' ? cityList : null
+    return (
+      <div className="msg" style={{ background: 'var(--bg-2, #f6f3ea)' }}>
+        <div className="msg-h"><b>הרשימה כפי שהמתקשר שומע אותה עכשיו</b>
+          <a className="chip mute" href="/admin/settings" target="_blank" rel="noopener">עריכת עיר ומספר: הגדרות › מוקדי חלוקה — חגים</a>
+        </div>
+        {cityList === 'err' && <p className="hint">טעינת הרשימה נכשלה.</p>}
+        {!cityList && <p className="hint">טוען…</p>}
+        {data && data.cities.length === 0 && <p className="hint">אין עכשיו מוקדים פתוחים לחלוקה האחרונה, ולכן אין רשימה.</p>}
+        {data && data.cities.length > 0 && (
+          <>
+            <p style={{ margin: '4px 0' }}>{get('ask_city_intro')}</p>
+            <ol style={{ margin: 0, paddingInlineStart: 0, listStyle: 'none' }}>
+              {data.cities.map((c) => (
+                <li key={c.number} style={{ padding: '2px 0' }}>
+                  <span className="key">{c.number}</span>{' '}
+                  {fillItem(item, { city: c.city, number: c.number })}
+                  {c.centers.length > 1 && (
+                    <ol style={{ margin: '2px 0 4px', paddingInlineStart: 24 }}>
+                      {c.centers.map((x, i) => <li key={x.id}>{fillItem(centerItem, { center: x.name, number: i + 1 })}</li>)}
+                    </ol>
+                  )}
+                </li>
+              ))}
+            </ol>
+            <p className="hint">
+              המספר של כל עיר נקבע במסך המוקדים (השדה &quot;מספר העיר בטלפון&quot;), והרשימה מוקראת לפי המספרים, מהקטן לגדול.
+              בעיר עם כמה מוקדים המספרים רצים לפי סדר המוקדים בעיר, ואין עליהם שליטה. שם העיר והמוקד נערכים רק שם.
+            </p>
+          </>
+        )}
+      </div>
+    )
+  }
+
   function group(e: MapExt) {
     const s = e.source
     const loaded = s ? src[s] : undefined
@@ -118,6 +168,7 @@ export default function PhoneMapTab({ src, onSaved }: { src: Src; onSaved: (s: M
               <h3 style={{ margin: '0 0 2px', fontSize: 15 }}><span className="num">{i + 1}.</span> {st.title}</h3>
               <p className="hint" style={{ margin: '0 0 8px' }}>מתי: {st.when}</p>
               {rows}
+              {st.cityList && s === 'holiday' && cityPreview(s)}
             </div>
           )
         })}

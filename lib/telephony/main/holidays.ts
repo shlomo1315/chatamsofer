@@ -19,6 +19,7 @@ import { centerStatusKey } from '@/lib/holidayCenterStatusMessage'
 import { spokenCenterDetails } from '@/lib/holidayCenterSpeech'
 import { centerLabel } from '@/lib/holidayCenterPick'
 import { CENTER_VARS, buildChoiceList, nextCenterStep } from '@/lib/holidayCenterIvr'
+import { CENTER_ITEM_DEFAULT, CITY_ITEM_DEFAULT, cityMenuText, fillItem } from '@/lib/holidayCityMenu'
 import { getDistRules, isTestCaller, type DistRules } from '@/lib/holidayDistRules'
 import { spokenCenterName } from '@/lib/holidayCenterSpeech'
 import { phoneRegistration, phoneEligibility, phoneHearCenter, phonePickCenter, phoneFaxVoucher } from './holidayRegistration'
@@ -70,6 +71,7 @@ type Vars = Record<string, string | TlFile>
 type Kit = {
   ctx: TlContext
   files: (key: string, vars?: Vars) => TlFile[]
+  raw: (key: string) => string | undefined
   end: (key: string, vars?: Vars) => TlResponse[]
   askId: (name: string, lead: TlFile[]) => TlResponse
 }
@@ -77,7 +79,7 @@ type Kit = {
 function kit(ctx: TlContext, M: HolidayMessages): Kit {
   const files = (key: string, vars?: Vars) => fill(M[key]?.text ?? '', vars)
   return {
-    ctx, files,
+    ctx, files, raw: key => M[key]?.text,
     end: (key, vars) => [{ type: 'simpleMessage', files: files(key, vars) }, hangup()],
     askId: (name, lead) => askDigits(name, ID_DIGITS, [...lead, ...files('ask_id')], { min: 1, maskLog: true, post: true }),
   }
@@ -385,10 +387,13 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
       // המספר הוא של העיר (מתפרסם מראש), ולא מיקום ברשימה — ולכן יכול להיות דו-ספרתי.
       return choose(CENTER_VARS.city, step.options.map(o => o.number), [
         ...lead, ...k.files('identify', { name: nameFile(readableName(ben)) }), ...k.files('centers_intro'), ...countdown,
-        ...k.files('ask_city_intro'), ...say(step.options.map(o => `ל${o.city} הקישו ${o.number}`).join(' ')),
+        ...k.files('ask_city_intro'), ...say(cityMenuText(step.options, k.raw('ask_city_item') ?? CITY_ITEM_DEFAULT)),
       ])
-    case 'ask_center':
-      return choose(CENTER_VARS.center, step.options.map((_, i) => i + 1), say(buildChoiceList(step.options.map(o => ({ label: o.name })))))
+    case 'ask_center': {
+      const tpl = k.raw('ask_center_item') ?? CENTER_ITEM_DEFAULT
+      return choose(CENTER_VARS.center, step.options.map((_, i) => i + 1),
+        say(step.options.map((o, i) => fillItem(tpl, { center: o.name, number: i + 1 })).join(' ')))
+    }
     case 'confirm':
       return menu(CENTER_VARS.confirm, ['1', '2'], k.files('center_confirm', { center: step.label }))
     case 'save': {
