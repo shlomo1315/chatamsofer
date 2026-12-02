@@ -83,10 +83,18 @@ function kit(ctx: TlContext, M: HolidayMessages): Kit {
   }
 }
 
-/** בחירה מרשימת מספרים: ספרה אחת → תפריט עם מקשים מותרים; מספרים דו-ספרתיים → הקשה חופשית. */
+/** האם כל המספרים באותו אורך — אז ההקשה נקלטת מיד אחרי הספרה האחרונה. */
+const sameLength = (numbers: number[]) => new Set(numbers.map(n => String(n).length)).size === 1
+
+/**
+ * בחירה מרשימת מספרים: ספרה אחת → תפריט עם מקשים מותרים.
+ * 🔴 מספרים באורך אחיד (10–27) → בדיוק כמה ספרות, בלי המתנה. אורכים מעורבים
+ * (מספר קבוע 3 לצד 12) → עד האורך המרבי, והמתקשר מסיים בסולמית.
+ */
 function choose(name: string, numbers: number[], files: TlFile[]): TlResponse {
   if (numbers.every(n => n >= 1 && n <= 9)) return menu(name, numbers.map(String), files)
-  return askDigits(name, Math.max(...numbers.map(n => String(n).length)), files, { min: 1 })
+  const max = Math.max(...numbers.map(n => String(n).length))
+  return askDigits(name, max, files, { min: sameLength(numbers) ? max : 1 })
 }
 
 export async function holidays(ctx: TlContext): Promise<TlResult> {
@@ -386,6 +394,7 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
       return choose(CENTER_VARS.city, step.options.map(o => o.number), [
         ...lead, ...k.files('identify', { name: nameFile(readableName(ben)) }), ...k.files('centers_intro'), ...countdown,
         ...k.files('ask_city_intro'), ...say(step.options.map(o => `ל${o.city} הקישו ${o.number}`).join(' ')),
+        ...(sameLength(step.options.map(o => o.number)) ? [] : say('ובסיום הקישו סולמית')),
       ])
     case 'ask_center':
       return choose(CENTER_VARS.center, step.options.map((_, i) => i + 1), say(buildChoiceList(step.options.map(o => ({ label: o.name })))))
