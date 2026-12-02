@@ -48,7 +48,7 @@ vi.mock('@/lib/holidayPhoneMessages', () => ({
   getHolidayMessages: async () => Object.fromEntries(Object.entries({
     main_menu: 'תפריט ראשי', reg_main_menu: 'שלוחת חנוכה: רישום 1 זכאות 2 מוקד 3', reg_notice: 'הודעה מקדימה',
     reg_welcome: 'ברוכים הבאים', reg_ask_id: 'הקישו תעודת זהות', id_invalid: 'מספר שגוי', not_found: 'לא נמצאתם',
-    not_eligible: 'אינכם זכאים', reg_deep_review: 'פנו למשרד', reg_ask_birth: 'הקישו תאריך לידה', reg_ask_birth_couple: 'תאריך לידה של הבעל או של האשה',
+    not_eligible: 'אינכם זכאים', family_rejected: 'הרישום שלכם אינו מאושר', reg_deep_review: 'פנו למשרד', reg_ask_birth: 'הקישו תאריך לידה', reg_ask_birth_couple: 'תאריך לידה של הבעל או של האשה',
     reg_id_not_found: 'מספר זהות זה אינו מופיע במערכת. בהצלחה', reg_final_plural: 'הרשמתכם התקבלה בהצלחה במערכת',
     reg_already_received: 'הרישום שלכם כבר נקלט במערכת',
     reg_birth_mismatch: 'תאריך לא תואם', reg_ask_id_full: 'הקישו ת"ז כולל ספרת ביקורת',
@@ -543,12 +543,20 @@ describe('בחירת מוקד בשלב "הרישום נסגר" (מקש 1)', () =
     expect(data.saveCenterChoice).not.toHaveBeenCalled()
   })
 
-  it('סטטוס אחר (נדחה, מסמכים הוחזרו): "לא ניתן לבחור מוקד"', async () => {
+  it('מסמכים הוחזרו: "לא ניתן לבחור מוקד"', async () => {
     data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null })
-    for (const s of ['rejected', 'docs_returned']) {
-      data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: s })
-      expect(text(await pick({ p_id: ID }))).toContain('לא ניתן לבחור מוקד בשלב זה')
+    data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: 'docs_returned' })
+    expect(text(await pick({ p_id: ID }))).toContain('לא ניתן לבחור מוקד בשלב זה')
+  })
+
+  it('🔴 נדחה בצאצאים: נחסם מיד, גם אם כבר בחר מוקד — לא שומע את המוקד ולא בוחר (02.12)', async () => {
+    data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: 'rejected' })
+    for (const center_id of [null, 'c1']) {
+      data.getRecipient.mockResolvedValue({ id: 'r1', center_id })
+      const r = text(await pick({ p_id: ID }))
+      expect(r).toContain('הרישום שלכם אינו מאושר'); expect(r).not.toContain('c_')
     }
+    expect(data.saveCenterChoice).not.toHaveBeenCalled()
   })
 
   it('מאושר וממתין למסמכים: לא מנותקים, ממשיכים לבחירת המוקד', async () => {

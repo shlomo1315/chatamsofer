@@ -27,7 +27,7 @@ export const maxDuration = 300
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface CenterRel { city: string; name: string; address: string | null; hours: string | null; phone: string | null }
-interface BenRel { family_name: string | null; full_name: string | null; email: string | null }
+interface BenRel { family_name: string | null; full_name: string | null; email: string | null; eligibility_status?: string | null }
 
 /** ⚠️ Supabase מטפס יחסי join כמערך גם כשהם יחידים — ראו holiday-load. */
 interface Row {
@@ -59,11 +59,12 @@ async function loadRows(
   // ⚠️ fetchAllRows — תקרת 1,000 השקטה הייתה חותכת את הרשימה.
   const { rows } = await fetchAllRows<Row>((from, to) => db
     .from('distribution_recipients')
-    .select('id, email_sent_at, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, email)')
+    .select('id, email_sent_at, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, email, eligibility_status)')
     .eq('distribution_id', distributionId)
     .range(from, to))
 
-  return rows.map(r => {
+  // 🔴 02.12: "נדחה" בצאצאים לא מקבל שובר.
+  return rows.filter(r => one(r.beneficiary)?.eligibility_status !== 'rejected').map(r => {
     const c = one(r.center)
     const b = one(r.beneficiary)
     return {

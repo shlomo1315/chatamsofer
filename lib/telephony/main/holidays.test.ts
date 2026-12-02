@@ -17,7 +17,7 @@ vi.mock('@/lib/holidayCards', () => cards)
 vi.mock('@/lib/holidayPhoneMessages', () => ({
   getHolidayMessages: async () => Object.fromEntries(Object.entries({
     main_menu: 'תפריט ראשי', ask_id: 'הקישו תעודת זהות', id_invalid: 'מספר שגוי', not_found: 'לא נמצאתם',
-    closed: 'אין חלוקה פתוחה', not_eligible: 'אינכם זכאים', already: '{name} כבר רשומים ל{distribution}',
+    closed: 'אין חלוקה פתוחה', not_eligible: 'אינכם זכאים', family_rejected: 'הרישום שלכם אינו מאושר', already: '{name} כבר רשומים ל{distribution}',
     identify: 'שלום {name}', ask_confirm: 'לאישור רישום ל{distribution} הקישו 1', cancelled: 'בוטל',
     success: '{name} נרשמתם ל{distribution}', failed: 'תקלה במערכת',
     not_registered_dist: 'אינכם רשומים לחלוקה', eligible_yes: 'אתם זכאים', eligible_pending: 'בקשתכם בבדיקה',
@@ -117,10 +117,10 @@ describe('רישום (טיימאאוט בתפריט)', () => {
     expect(r.body).toMatchObject({ name: 'collect_id2' })
     expect(text(r)).toContain('לא נמצאתם')
   })
-  it('לא זכאי', async () => {
+  it('נדחה בצאצאים: נחסם מיד אחרי הזיהוי (02.12)', async () => {
     dist.getOpenDistribution.mockResolvedValue(open)
     data.findMemberById.mockResolvedValue({ ...ben, eligibility_status: 'rejected' })
-    ends(await call({ menu_pick: 'ERROR', collect_id: ID }), 'אינכם זכאים')
+    ends(await call({ menu_pick: 'ERROR', collect_id: ID }), 'הרישום שלכם אינו מאושר')
   })
   it('כבר רשום', async () => {
     dist.getOpenDistribution.mockResolvedValue(open)

@@ -27,6 +27,12 @@ export async function GET(request: NextRequest) {
   const db = getServiceClient()
   if (!db) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
 
+  // 🔴 02.12: "נדחה" בצאצאים — אין שובר.
+  const { data: benRow } = await db.from('beneficiaries').select('eligibility_status').eq('id', sessionId).maybeSingle()
+  if ((benRow as { eligibility_status?: string | null } | null)?.eligibility_status === 'rejected') {
+    return NextResponse.json({ error: 'הרישום שלכם במערכת אינו מאושר, ולכן לא ניתן לקבל שובר. לבירור ניתן לפנות למשרד.' }, { status: 403 })
+  }
+
   const active = (await getOpenDistribution()) ?? (await getLiveDistribution())
   if (!active) return NextResponse.json({ error: 'אין חלוקה פעילה' }, { status: 404 })
 
