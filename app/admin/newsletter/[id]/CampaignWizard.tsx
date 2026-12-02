@@ -38,7 +38,10 @@ const STEPS = [
 // מעל כמות זו, נדרש לאשר את מספר הנמענים בהקלדה — הגנה משליחה בשוגג
 const CONFIRM_THRESHOLD = 500
 
-export default function CampaignWizard({ campaign: initial }: { campaign: Campaign }) {
+/** מצב משובץ בלשונית של חלוקת חגים: הקהל נעול לחלוקה, והחזרה היא לרשימת הלשונית. */
+export interface EmbeddedMode { distributionId: string; onBack: () => void; onSent: () => void }
+
+export default function CampaignWizard({ campaign: initial, embedded }: { campaign: Campaign; embedded?: EmbeddedMode }) {
   const router = useRouter()
   const toast = useToast()
 
@@ -92,10 +95,17 @@ export default function CampaignWizard({ campaign: initial }: { campaign: Campai
 
   return (
     <div className="p-6 max-w-5xl mx-auto">
-      <Link href="/admin/newsletter"
-            className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700">
-        <ArrowRight size={15} /> חזרה לקמפיינים
-      </Link>
+      {embedded ? (
+        <button onClick={embedded.onBack}
+                className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700">
+          <ArrowRight size={15} /> חזרה לקמפיינים של החלוקה
+        </button>
+      ) : (
+        <Link href="/admin/newsletter"
+              className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700">
+          <ArrowRight size={15} /> חזרה לקמפיינים
+        </Link>
+      )}
 
       <div className="mb-5 flex items-start justify-between gap-4">
         <input
@@ -143,7 +153,8 @@ export default function CampaignWizard({ campaign: initial }: { campaign: Campai
 
       {/* שלב 1 — נמענים */}
       {step === 0 && (
-        <SegmentBuilder value={c.segment ?? {}} onChange={v => patch('segment', v)} />
+        <SegmentBuilder value={c.segment ?? {}} onChange={v => patch('segment', v)}
+                        lockedDistributionId={embedded?.distributionId} />
       )}
 
       {/* שלב 2 — תוכן */}
@@ -211,7 +222,7 @@ export default function CampaignWizard({ campaign: initial }: { campaign: Campai
         <SendStep
           campaignId={c.id}
           onSave={() => save(true)}
-          onSent={() => router.refresh()}
+          onSent={() => (embedded ? embedded.onSent() : router.refresh())}
         />
       )}
 

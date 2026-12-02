@@ -46,7 +46,7 @@ const FILTERS: { key: Filter; label: string; test: (r: RecipientReport) => boole
   { key: 'failed', label: 'נכשלו', test: r => r.status === 'failed' },
 ]
 
-export default function CampaignStats({ campaign }: { campaign: Campaign }) {
+export default function CampaignStats({ campaign, onBack }: { campaign: Campaign; onBack?: () => void }) {
   const toast = useToast()
   const [stats, setStats] = useState<Stats | null>(null)
   const [busy, setBusy] = useState(false)
@@ -112,10 +112,17 @@ export default function CampaignStats({ campaign }: { campaign: Campaign }) {
 
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-6">
-      <Link href="/admin/newsletter"
-            className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700">
-        <ArrowRight size={15} /> חזרה לקמפיינים
-      </Link>
+      {onBack ? (
+        <button onClick={onBack}
+                className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700">
+          <ArrowRight size={15} /> חזרה לקמפיינים של החלוקה
+        </button>
+      ) : (
+        <Link href="/admin/newsletter"
+              className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700">
+          <ArrowRight size={15} /> חזרה לקמפיינים
+        </Link>
+      )}
 
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">

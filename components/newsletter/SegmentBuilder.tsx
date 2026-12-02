@@ -67,13 +67,18 @@ const CARD = 'rounded-2xl border border-slate-200 bg-white'
 export default function SegmentBuilder({
   value,
   onChange,
+  lockedDistributionId,
 }: {
   value: SegmentDef
   onChange: (v: SegmentDef) => void
+  /** ⚠️ בלשונית הניוזלטר של חלוקת חגים: המקור והחלוקה נעולים, ורק המסננים נבחרים. */
+  lockedDistributionId?: string
 }) {
   // בלי source — עדיין לא נבחרה קבוצה, ולכן לא מציגים רשימה.
   // (חשוב: אין ברירת מחדל, אחרת נטענת רשימה אקראית לפני שהמשתמש בחר.)
-  const def = value ?? ({} as SegmentDef)
+  const def = lockedDistributionId
+    ? { ...(value ?? {}), source: 'distribution' as const, distributionId: lockedDistributionId }
+    : (value ?? ({} as SegmentDef))
 
   // הרשימה נטענת רק אחרי אישור מפורש של המשתמש — לא בכל שינוי מסנן.
   // כך הוא בוחר קבוצה, מסננים או קובץ, ורק כשהוא מוכן לוחץ "הצג את הרשימה".
@@ -260,6 +265,7 @@ export default function SegmentBuilder({
 
   return (
     <div className="flex flex-col gap-4">
+      {!lockedDistributionId && (<>
       {/* ── 1. מקור הקהל ── */}
       <div className={`${CARD} p-5`}>
         <h3 className="mb-1 text-base font-bold text-slate-800">לאיזו קבוצה תרצה לשלוח את ההודעה?</h3>
@@ -352,6 +358,7 @@ export default function SegmentBuilder({
           }}
         />
       )}
+      </>)}
 
       {/* ── 2א. מסנני חלוקת חגים ──
           ⚠️ אותו דפוס Pill כמו בצאצאים, וגם אותה סמנטיקה: ריבוי ערכים
@@ -364,8 +371,8 @@ export default function SegmentBuilder({
             <h3 className="text-sm font-semibold text-slate-700">מסנני החלוקה</h3>
           </div>
 
-          <label className="mb-2 block text-xs font-semibold text-slate-500">איזו חלוקה</label>
-          <select
+          {!lockedDistributionId && <label className="mb-2 block text-xs font-semibold text-slate-500">איזו חלוקה</label>}
+          {!lockedDistributionId && <select
             value={def.distributionId ?? ''}
             onChange={e => patch({ distributionId: e.target.value || undefined })}
             className="mb-5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm
@@ -377,7 +384,7 @@ export default function SegmentBuilder({
                 {d.name}{d.date ? ` · ${new Date(d.date).toLocaleDateString('he-IL')}` : ''}
               </option>
             ))}
-          </select>
+          </select>}
 
           {def.distributionId && (
             <>

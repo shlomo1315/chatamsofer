@@ -1,6 +1,7 @@
 'use client'
 import { useState } from 'react'
-import { MapPin, Wallet, FileText, Receipt, Phone } from 'lucide-react'
+import { MapPin, Wallet, FileText, Receipt, Phone, Mail } from 'lucide-react'
+import NewsletterPanel from './NewsletterPanel'
 import CenterBreakdown from './CenterBreakdown'
 import LoadCardsPanel from './LoadCardsPanel'
 import SendVouchersPanel from './SendVouchersPanel'
@@ -18,13 +19,14 @@ import ToolPanelBoundary from './ToolPanelBoundary'
 // קריאה לשרת אינה יוצאת עד שמישהו נכנס אליו.
 // ─────────────────────────────────────────────────────────────────────────────
 
-type TabId = 'centers' | 'load' | 'vouchers' | 'tx' | 'ivr'
+type TabId = 'centers' | 'load' | 'vouchers' | 'tx' | 'newsletter' | 'ivr'
 
 const TABS: { id: TabId; label: string; icon: typeof MapPin }[] = [
   { id: 'centers', label: 'מוקדי חלוקה', icon: MapPin },
   { id: 'load', label: 'טעינת כרטיסים', icon: Wallet },
   { id: 'vouchers', label: 'שוברים', icon: FileText },
   { id: 'tx', label: 'עסקאות ואיפוס', icon: Receipt },
+  { id: 'newsletter', label: 'ניוזלטר', icon: Mail },
   { id: 'ivr', label: 'בדיקת שלוחה', icon: Phone },
 ]
 
@@ -67,6 +69,9 @@ export default function HolidayToolsTabs({ distributionId, hideCenters = false, 
       )}
       {tab === 'tx' && (
         <ToolPanelBoundary name="עסקאות ואיפוס"><TransactionsPanel distributionId={distributionId} /></ToolPanelBoundary>
+      )}
+      {tab === 'newsletter' && (
+        <ToolPanelBoundary name="ניוזלטר"><NewsletterPanel distributionId={distributionId} /></ToolPanelBoundary>
       )}
       {tab === 'ivr' && (
         <ToolPanelBoundary name="בדיקת שלוחה"><IvrSimulator distributionId={distributionId} /></ToolPanelBoundary>
