@@ -3,7 +3,7 @@
 // השלב הבא הוא הראשון שעוד אין לו תשובה ב-REQUEST המצטבר. שורה נשמרת רק אחרי אישור התקנון.
 // כל הודעה מושמעת מההקלטה ששלמה העלה (VoiceMap), ואם אין, מהטקסט הזמני.
 import { hangup } from '../modules'
-import { voiceFiles, type VoiceId, type VoiceMap } from '@/lib/matchmaker/conferenceVoices'
+import { voiceFiles, type TlVoiceState, type VoiceId, type VoiceMap } from '@/lib/matchmaker/conferenceVoices'
 import type { TlFile, TlParams, TlResponse, TlResult } from '../types'
 
 export const INTRO = 'שלום וברכה, הינכם מועברים לרישום.'
@@ -27,14 +27,16 @@ export const VOICE_TEXTS: Record<VoiceId, string> = {
   not_approved: NOT_APPROVED, thanks: THANKS, already: ALREADY, fail: FAIL,
 }
 
-const SITE = (process.env.NEXT_PUBLIC_SITE_URL || 'https://chasamsofer.co.il').replace(/\/$/, '')
+/** ההקלטות של השיחה: המפה השמורה, ומה כבר הועלה לשלוחה שממנה פונים (ext = PBXextensionId). */
+export type Voices = { map: VoiceMap; tl?: { state: TlVoiceState; ext: string } }
+const NO_VOICES: Voices = { map: {} }
 
 /** הודעה לשיחה: ההקלטה שהועלתה, ואם אין, הטקסט הזמני. כמה מזהים = הודעה אחת ברצף. */
-export const msg = (voices: VoiceMap, ...ids: VoiceId[]): TlFile[] =>
-  ids.flatMap((id) => voiceFiles(voices, id, VOICE_TEXTS[id], SITE))
+export const msg = (voices: Voices, ...ids: VoiceId[]): TlFile[] =>
+  ids.flatMap((id) => voiceFiles(voices.map, id, VOICE_TEXTS[id], voices.tl))
 
 /** הודעה ואז ניתוק. */
-export const bye = (voices: VoiceMap, ...ids: VoiceId[]): TlResponse[] =>
+export const bye = (voices: Voices, ...ids: VoiceId[]): TlResponse[] =>
   [{ type: 'simpleMessage', files: msg(voices, ...ids) }, hangup()]
 
 export const MAX_MOBILE_ATTEMPTS = 3
@@ -57,12 +59,12 @@ export type ConferenceTurn = {
   result: TlResult
 }
 
-const askMobile = (voices: VoiceMap, n: number, lead: VoiceId[]): TlResponse => ({
+const askMobile = (voices: Voices, n: number, lead: VoiceId[]): TlResponse => ({
   type: 'getDTMF', name: `mobile${n}`, max: 10, min: 1, timeout: 6, skipKey: '#', skipValue: 'SKIP', confirmType: 'no',
   files: msg(voices, ...lead, 'ask_mobile'),
 })
 
-export function conferenceTurn(params: TlParams, callerPhone: string, voices: VoiceMap = {}): ConferenceTurn {
+export function conferenceTurn(params: TlParams, callerPhone: string, voices: Voices = NO_VOICES): ConferenceTurn {
   // 1. נייד: משתנה חדש לכל ניסיון, כדי שערך ישן לא ידלג על השלב
   let mobile: string | undefined
   let lastBad: VoiceId[] = ['bad_mobile']

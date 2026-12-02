@@ -30,6 +30,10 @@ vi.mock('@/lib/apiAuth', () => ({
   }),
 }))
 
+// אחרי העלאה מופעלת ברקע ההעלאה לטכנוליין (נבדקת ב-conferenceVoiceSync.test)
+const sync = vi.fn(async () => ({}))
+vi.mock('./conferenceVoiceSync', () => ({ syncConferenceVoices: () => sync() }))
+
 import { PUT, DELETE } from '@/app/api/admin/matchmaker-grants/conference/voices/[id]/route'
 import { GET as ADMIN_GET } from '@/app/api/admin/matchmaker-grants/conference/route'
 import { GET as SERVE } from '@/app/api/telephony/matchmaker-voice/[name]/route'
@@ -74,6 +78,7 @@ describe('העלאה והחלפה של הקלטות', () => {
 
   it('החלפה: כתובת חדשה, הקובץ הישן נמחק, ושאר ההקלטות נשארות', async () => {
     const a = (await (await put('intro', tone())).json()).file
+    expect(sync).toHaveBeenCalled()
     const b = (await (await put('ask_name', tone())).json()).file
     const c = (await (await put('intro', tone(2))).json()).file
     expect(c).not.toBe(a)
@@ -87,7 +92,7 @@ describe('העלאה והחלפה של הקלטות', () => {
     expect((await del('thanks')).status).toBe(200)
     expect(JSON.parse(store.setting!)).toEqual({})
     expect((await serve(f)).status).toBe(404)
-    expect(voiceFiles(parseVoiceMap(store.setting), 'thanks', 'תודה', 'https://s')).toEqual([{ text: 'תודה' }])
+    expect(voiceFiles(parseVoiceMap(store.setting), 'thanks', 'תודה')).toEqual([{ text: 'תודה' }])
   })
 
   it('קלט לא תקין נדחה: הודעה לא מוכרת, קובץ שאינו WAV או בפורמט אחר, העלאה שנכשלה', async () => {

@@ -5,6 +5,7 @@ import {
   VOICES_BUCKET, VOICES_DIR, VOICES_SETTING_KEY, isVoiceId, parseVoiceMap, type VoiceMap,
 } from '@/lib/matchmaker/conferenceVoices'
 import { MAX_WAV_BYTES, checkWav } from '@/lib/matchmaker/wav'
+import { syncConferenceVoices } from '@/lib/matchmaker/conferenceVoiceSync'
 
 export const dynamic = 'force-dynamic'
 type Ctx = { params: Promise<{ id: string }> }
@@ -48,6 +49,8 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     return err('שגיאת שרת', 500)
   }
   if (old) await db.storage.from(VOICES_BUCKET).remove([`${VOICES_DIR}/${old}`])
+  // העלאה לטכנוליין מיד (ברקע): רק קובץ שנמצא שם מושמע בשיחה
+  void syncConferenceVoices().catch(() => {})
   return NextResponse.json({ id, file, seconds: Math.round(check.seconds * 10) / 10 })
 }
 

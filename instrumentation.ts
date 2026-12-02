@@ -98,6 +98,13 @@ export async function register() {
         .then(({ syncVoiceOnStartup }) => syncVoiceOnStartup())
         .catch((e) => console.error('[voice-startup] טעינה נכשלה:', e instanceof Error ? e.message : e))
     }, 30 * 1000)
+    // רישום לכנס השדכנים: הודעות בלי הקלטה נוצרות פעם אחת בקול המשובט, וכל ההקלטות מועלות
+    // לשלוחה בטכנוליין (השלוחה האחרונה שפנתה). נעילה במסד בין המופעים.
+    setTimeout(() => {
+      void import('@/lib/matchmaker/conferenceVoiceSync')
+        .then(({ syncConferenceVoices }) => syncConferenceVoices())
+        .catch((e) => console.error('[matchmakers-voice] טעינה נכשלה:', e instanceof Error ? e.message : e))
+    }, 90 * 1000)
   }
 
   // ⚠️ סורק ה-Gmail הישן (lib/autoReply) הוסר. הוא סרק את תיבת Gmail כל 15
