@@ -153,9 +153,13 @@
 
 /* 🔴 02.12 — LineageSection: כפתור התיקון בכותרת ומסך התיקון. ערכים מפורשים (לא משתני .root),
    כי מסך התיקון עוטף את הבורר ואינו בתוך .root. */
-.fixcta{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 16px;border-radius:10px;
-  border:1.5px solid #14213D;background:#14213D;color:#fff;font-weight:700;font-size:14px;cursor:pointer}
-.fixcta:hover{background:#1f2f55}
+/* ⚠️ .root .fixcta ולא .fixcta לבד: הכלל ".root button{color:inherit}" חזק ממנו, והטקסט יצא כהה על כהה (02.12) */
+.root .fixcta{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 16px;border-radius:10px;
+  border:1.5px solid #14213D;background:#14213D;color:#fff;font-weight:700;font-size:14px;cursor:pointer;
+  animation:fixPulse 2.4s ease-in-out infinite}
+.root .fixcta:hover{background:#1f2f55;animation-play-state:paused}
+/* הבהוב עדין: הילה זהובה שמתרחבת ונעלמת, בלי לשנות את הכפתור עצמו */
+@keyframes fixPulse{0%,100%{box-shadow:0 0 0 0 rgba(201,162,39,0)}50%{box-shadow:0 0 0 6px rgba(201,162,39,.35)}}
 .fixwrap{background:#fff;border:1px solid #e7e5e4;border-radius:20px;padding:24px;margin-bottom:16px}
 .fixhead h2{margin:0;font-size:22px;font-weight:800;color:#1c1917}
 .fixhead p{margin:4px 0 16px;color:#57534e;font-size:14px;line-height:1.6}
