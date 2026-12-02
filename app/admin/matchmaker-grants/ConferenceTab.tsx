@@ -5,6 +5,8 @@ import Modal from '@/components/ui/Modal'
 import VoicesPanel from './VoicesPanel'
 import type { VoiceMap } from '@/lib/matchmaker/conferenceVoices'
 import { matchesSearch, playableUrl, type ConfRegistration } from '@/lib/matchmaker/conference'
+import { useTablePagination } from '@/lib/useTablePagination'
+import Pagination from '@/components/ui/Pagination'
 
 const API = '/api/admin/matchmaker-grants/conference'
 const inputCls = 'h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-gold/40'
@@ -26,7 +28,9 @@ function Recording({ audio, text }: { audio: string; text: string }) {
 export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
   const [rows, setRows] = useState<ConfRegistration[]>([])
   const [voices, setVoices] = useState<VoiceMap>({})
-  const [showVoices, setShowVoices] = useState(true)
+  // 🔴 (02.12) שתי לשוניות: הנרשמים (ברירת מחדל) והקלטות המערכת. עד היום 13 כרטיסי
+  // ההקלטות ישבו מעל הטבלה ודחפו את רשימת הנרשמים אל מחוץ למסך.
+  const [view, setView] = useState<'list' | 'voices'>('list')
   const [q, setQ] = useState('')
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
@@ -42,6 +46,12 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t) }, [load])
 
   const shown = useMemo(() => rows.filter(r => matchesSearch(r, q)), [rows, q])
+  // מספור לפי סדר ההרשמה (הראשון שנרשם = 1), קבוע גם בחיפוש ובדפדוף
+  const seq = useMemo(() => {
+    const byTime = [...rows].sort((a, b) => a.created_at.localeCompare(b.created_at))
+    return new Map(byTime.map((r, i) => [r.id, i + 1]))
+  }, [rows])
+  const pg = useTablePagination(shown, { resetKey: q })
 
   async function send(url: string, method: string, body?: unknown) {
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
@@ -60,24 +70,31 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-line bg-paper p-3 flex flex-wrap items-end gap-2">
-        <input type="search" className={`${inputCls} flex-1 min-w-0 basis-56`} placeholder="חיפוש: נייד, שם או עיר" value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש חופשי" />
-        <span className="text-sm text-ink-soft tabular-nums">{shown.length} מתוך {rows.length} נרשמים</span>
-        {canEdit && <>
-          <button type="button" onClick={() => setShowVoices(v => !v)} className={`${btnCls} border border-line bg-white text-navy`}>{showVoices ? 'הסתר הקלטות המערכת' : 'הקלטות המערכת'}</button>
-          <a href={`${API}/export`} className={`${btnCls} bg-gold text-navy-dark hover:brightness-105`}><Download className="w-4 h-4" />ייצוא לאקסל</a>
-        </>}
+      <div role="tablist" aria-label="רישום לכנס" className="flex gap-1 border-b border-line">
+        {([['list', `נרשמים (${rows.length})`], ['voices', 'הקלטות המערכת']] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+            className={`px-4 py-2.5 text-sm font-bold border-b-2 -mb-px ${view === k ? 'border-gold text-navy' : 'border-transparent text-ink-soft hover:text-navy'}`}>
+            {label}
+          </button>
+        ))}
       </div>
 
       {error && <div role="alert" className="rounded-lg bg-red-50 text-red-700 px-4 py-2 text-sm">{error}</div>}
 
-      {showVoices && <VoicesPanel voices={voices} canEdit={canEdit} onChanged={load} />}
+      {view === 'voices' && <VoicesPanel voices={voices} canEdit={canEdit} onChanged={load} />}
+
+      {view === 'list' && <>
+      <div className="rounded-xl border border-line bg-paper p-3 flex flex-wrap items-end gap-2">
+        <input type="search" className={`${inputCls} flex-1 min-w-0 basis-56`} placeholder="חיפוש: נייד, שם או עיר" value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש חופשי" />
+        <span className="text-sm text-ink-soft tabular-nums">{shown.length} מתוך {rows.length} נרשמים</span>
+        {canEdit && <a href={`${API}/export`} className={`${btnCls} bg-gold text-navy-dark hover:brightness-105`}><Download className="w-4 h-4" />ייצוא לאקסל</a>}
+      </div>
 
       <div className="md:hidden space-y-3">
-        {shown.map(r => (
+        {pg.rows.map(r => (
           <div key={r.id} className="rounded-xl border border-line bg-paper p-3 space-y-2 text-sm">
             <div className="flex items-center justify-between gap-2">
-              <span className="tabular-nums" dir="ltr">{r.phone}</span>
+              <span className="flex items-center gap-2"><b className="tabular-nums text-ink-soft">{seq.get(r.id)}.</b><span className="tabular-nums" dir="ltr">{r.phone}</span></span>
               <span className="text-xs text-ink-soft tabular-nums">{fmtAt(r.created_at)}</span>
             </div>
             <div className="border-t border-line pt-2"><div className="text-xs text-ink-soft">שם</div><Recording audio={r.name_audio} text={r.name_text} /></div>
@@ -95,6 +112,7 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
         <table className="w-full table-fixed text-sm break-words">
           <thead>
             <tr className="bg-navy text-white text-right">
+              <th scope="col" className="px-3 py-3 font-medium w-14">#</th>
               <th scope="col" className="px-3 py-3 font-medium">תאריך ושעה</th>
               <th scope="col" className="px-3 py-3 font-medium">נייד</th>
               <th scope="col" className="px-3 py-3 font-medium">שם</th>
@@ -104,8 +122,9 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
             </tr>
           </thead>
           <tbody>
-            {shown.map(r => (
+            {pg.rows.map(r => (
               <tr key={r.id} className="border-t border-line align-top">
+                <td className="px-3 py-3 tabular-nums font-bold text-ink-soft">{seq.get(r.id)}</td>
                 <td className="px-3 py-3 tabular-nums">{fmtAt(r.created_at)}</td>
                 <td className="px-3 py-3 tabular-nums" dir="ltr" style={{ textAlign: 'right' }}>{r.phone}</td>
                 <td className="px-3 py-3"><Recording audio={r.name_audio} text={r.name_text} /></td>
@@ -117,10 +136,13 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
                 </td>}
               </tr>
             ))}
-            {loaded && shown.length === 0 && <tr><td colSpan={canEdit ? 6 : 5} className="px-4 py-10 text-center text-ink-soft">{rows.length ? 'אין נרשמים שמתאימים לחיפוש.' : 'עוד אין נרשמים לכנס.'}</td></tr>}
+            {loaded && shown.length === 0 && <tr><td colSpan={canEdit ? 7 : 6} className="px-4 py-10 text-center text-ink-soft">{rows.length ? 'אין נרשמים שמתאימים לחיפוש.' : 'עוד אין נרשמים לכנס.'}</td></tr>}
           </tbody>
         </table>
       </div>
+
+      {shown.length > 0 && <Pagination page={pg.page} size={pg.size} total={pg.total} onPage={pg.setPage} onSize={pg.setSize} />}
+      </>}
 
       {editing && (
         <Modal open onClose={() => setEditing(null)} title="עריכת נרשם">
