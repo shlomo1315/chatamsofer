@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import KvitelRecordingPanel from './KvitelRecordingPanel'
 import KvitelPlayButton from './KvitelPlayButton'
 import { recordingPlayable } from './useRecordingSrc'
-import { Printer, Check, RotateCcw, X, Filter, Link2, ChevronLeft, ChevronDown, Search, CalendarDays, Pencil, FileText, Trash2 } from 'lucide-react'
+import { Mic, Printer, Check, RotateCcw, X, Filter, Link2, ChevronLeft, ChevronDown, Search, CalendarDays, Pencil, FileText, Trash2 } from 'lucide-react'
 import { KVITEL_CHANNELS, KVITEL_REQUEST_OPTIONS, KVITEL_STATUSES, requestTypeLabel, type KvitelStatus } from '@/lib/kvitel'
 import { kvitelRequestLines, type KvitelFilters, type KvitelLineRow, type KvitelRequestRow } from '@/lib/kvitelQuery'
 import { ListTable } from '@/components/admin/system/ListTable'
@@ -37,7 +37,12 @@ export function StatusPill({ status }: { status: KvitelStatus }) {
   return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.pill}`}><span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} aria-hidden />{KVITEL_STATUSES[status]}</span>
 }
 
-type ColKey = 'status' | 'channel' | 'date' | 'contact' | 'phone' | 'email' | 'names' | 'request' | 'count'
+type ColKey = 'status' | 'channel' | 'source' | 'date' | 'contact' | 'phone' | 'email' | 'names' | 'request' | 'count'
+// תג "הקלטה": לכל בקשה שיש לה הקלטה משלוחת הטלפון, גם כשאי אפשר להשמיע אותה כאן
+function RecordingBadge({ r }: { r: KvitelRequestRow }) {
+  if (!r.recording_url) return null
+  return <span data-recording-badge className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#F7F0E3] px-2 py-0.5 text-xs font-semibold text-navy"><Mic className="h-3 w-3" aria-hidden />הקלטה</span>
+}
 const personOf = (l: KvitelLineRow) => `${l.name} ${l.relation === 'bat' ? 'בת' : 'בן'} ${l.parent_name}`.trim()
 const requestsOf = (r: KvitelRequestRow) => [...new Set(r.kvitel_request_lines.map(l => (l.request_type === 'other' ? l.request_note || 'אחר' : requestTypeLabel(l.request_type))))].join(', ')
 const COLUMNS: ColDef<ColKey, KvitelRequestRow>[] = [
@@ -45,6 +50,7 @@ const COLUMNS: ColDef<ColKey, KvitelRequestRow>[] = [
   { key: 'request', label: 'בקשה', def: true, weight: 1, value: r => requestsOf(r) || null },
   { key: 'contact', label: 'מגיש', def: true, weight: 1.3, value: r => r.contact_name || null },
   { key: 'channel', label: 'ערוץ', def: true, weight: 0.7, kind: 'enum', filterable: true, value: r => KVITEL_CHANNELS[r.channel] },
+  { key: 'source', label: 'מקור', def: true, weight: 0.9, kind: 'enum', filterable: true, value: r => r.source || null },
   { key: 'date', label: 'הוגשה', def: true, weight: 0.9, value: r => r.submitted_at },
   { key: 'status', label: 'סטטוס', def: true, weight: 1, kind: 'enum', filterable: true, value: r => KVITEL_STATUSES[r.status] },
   { key: 'phone', label: 'טלפון', def: false, value: r => r.contact_phone },
@@ -81,7 +87,7 @@ function MobileCards({ rows, canEdit, openId, details, onOpen, onApprove, onRemo
                   <span className="min-w-0 flex-1"><NamesCell r={r} /></span>
                   <StatusCell r={r} />
                 </span>
-                <span className="flex items-center justify-between text-xs text-ink-faint"><span>{KVITEL_CHANNELS[r.channel]} · {r.contact_name || 'מגיש לא ידוע'} · {dateFmt.format(new Date(r.submitted_at))}</span>
+                <span className="flex items-center justify-between text-xs text-ink-faint"><span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">{KVITEL_CHANNELS[r.channel]}{r.source && r.source !== KVITEL_CHANNELS[r.channel] ? ` · ${r.source}` : ''} · {r.contact_name || 'מגיש לא ידוע'} · {dateFmt.format(new Date(r.submitted_at))}<RecordingBadge r={r} /></span>
                   {recordingPlayable(r.recording_url) ? <span className="h-4 w-9" aria-hidden />
                     : open ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronLeft className="h-4 w-4" aria-hidden />}</span>
               </button>
@@ -290,7 +296,10 @@ export default function KvitelClient({ allRows, filters, canEdit, tabs, onReload
     : filters.status === 'open' ? KVITEL_DEFAULT_TAB : filters.status)
 
   // חיפוש, ערוץ וסוג מסוננים בדפדפן; התאריכים דרך הכתובת (השרת).
-  const scoped = useMemo(() => scopeKvitelRows(liveRows, { channel, type, q }), [liveRows, q, channel, type])
+  const [source, setSource] = useState('')
+  const [withRecording, setWithRecording] = useState(false)
+  const sources = useMemo(() => [...new Set(liveRows.map(r => r.source).filter((s): s is string => !!s))].sort((a, b) => a.localeCompare(b, 'he')), [liveRows])
+  const scoped = useMemo(() => scopeKvitelRows(liveRows, { channel, type, q, source, recording: withRecording }), [liveRows, q, channel, type, source, withRecording])
   const counts = useMemo(() => countByStatus(scoped), [scoped])
   // מה שאושר כאן נשאר ב"לבדיקה" במקומו, צבוע כמאושר — לא נעלם ולא מקפיץ את הרשימה
   const rows = useMemo(() => byKvitelTab(scoped, tab, approvedHere), [scoped, tab, approvedHere])
@@ -471,6 +480,14 @@ export default function KvitelClient({ allRows, filters, canEdit, tabs, onReload
             <option value="">כל סוגי הבקשות</option>
             {KVITEL_REQUEST_OPTIONS.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
           </select>
+          <select value={source} onChange={e => setSource(e.target.value)} aria-label="מקור" className="h-11 rounded-[10px] border border-line bg-white px-3 text-sm text-ink">
+            <option value="">כל המקורות</option>
+            {sources.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <button type="button" onClick={() => setWithRecording(v => !v)} aria-pressed={withRecording}
+            className={`flex h-11 items-center gap-2 rounded-[10px] border px-4 text-sm font-semibold ${withRecording ? 'border-navy bg-navy text-white' : 'border-line bg-white text-ink'}`}>
+            <Mic className="h-[18px] w-[18px]" aria-hidden /> עם הקלטה
+          </button>
           <button type="button" onClick={() => setDatesOpen(o => !o)} aria-expanded={datesOpen}
             className="flex h-11 items-center gap-2 rounded-[10px] border border-line bg-white px-[18px] text-sm font-semibold text-ink">
             <CalendarDays className="h-[18px] w-[18px]" aria-hidden /> תאריכים{(filters.from || filters.to) ? ' •' : ''}
@@ -544,7 +561,8 @@ export default function KvitelClient({ allRows, filters, canEdit, tabs, onReload
             renderCell={(c, r) => {
               switch (c.key) {
                 case 'status': return <StatusCell r={r} />
-                case 'channel': return <span className="text-ink-soft">{KVITEL_CHANNELS[r.channel]}</span>
+                case 'channel': return <span className="flex flex-wrap items-center gap-1.5 text-ink-soft">{KVITEL_CHANNELS[r.channel]}<RecordingBadge r={r} /></span>
+                case 'source': return <span className="text-ink-soft">{r.source || '—'}</span>
                 case 'date': return <DateCell iso={r.submitted_at} />
                 case 'contact': return <ContactCell r={r} save={saveFor(r)} />
                 case 'phone': return <ContactField r={r} save={saveFor(r)} field="phone" wide />

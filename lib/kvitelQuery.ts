@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from '@/lib/fetchAllRows'
+import { kvitelSource, messageIdOf, type MailSourceInput } from '@/lib/kvitelSource'
 import { KVITEL_CHANNELS, KVITEL_STATUSES, formatRequestLines, isRequestType, type KvitelChannel, type KvitelStatus } from '@/lib/kvitel'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -17,6 +18,8 @@ export interface KvitelRequestRow {
   raw_text: string | null; recording_url: string | null; note: string | null; submitted_at: string; done_at: string | null
   kvitel_request_lines: KvitelLineRow[]
   needsReview?: boolean   // נקלטה כ"לבדיקה" (המסך מציג אותה כ"לא נשלח", עם אישור inline)
+  source?: string         // מאיפה הגיעה: התיבה של המייל או הערוץ (lib/kvitelSource), נגזר בטעינת הרשימה
+  source_ref?: string | null
 }
 
 // status: 'open' (ברירת מחדל: כל מה שטרם נשלח לציון — לבדיקה + ממתין) / 'all' / סטטוס בודד.
@@ -77,7 +80,7 @@ export async function loadKvitelRequests(db: SupabaseClient, f: KvitelFilters): 
   const pad = (d: string, days: number) => new Date(Date.parse(d + 'T00:00:00Z') + days * 86_400_000).toISOString()
   const { rows, error } = await fetchAllRows<KvitelRequestRow>((from, to) => {
     let q = db.from('kvitel_requests')
-      .select('id, channel, status, contact_name, contact_phone, contact_email, raw_text, recording_url, note, submitted_at, done_at, kvitel_request_lines(id, position, name, relation, parent_name, request_type, request_note, flagged, flag_reason)')
+      .select('id, channel, status, contact_name, contact_phone, contact_email, raw_text, recording_url, note, submitted_at, done_at, source_ref, kvitel_request_lines(id, position, name, relation, parent_name, request_type, request_note, flagged, flag_reason)')
       .order('submitted_at', { ascending: false })
     if (f.status === 'open') q = q.in('status', ['review', 'pending'])
     else if (f.status !== 'all') q = q.eq('status', f.status)
@@ -86,7 +89,24 @@ export async function loadKvitelRequests(db: SupabaseClient, f: KvitelFilters): 
     if (f.to) q = q.lt('submitted_at', pad(f.to, 2))
     return q.range(from, to) as unknown as PromiseLike<{ data: KvitelRequestRow[] | null; error: { message: string } | null }>
   })
-  return { rows: applyKvitelFilters(rows, f), error }
+  const withSource = await attachKvitelSource(db, applyKvitelFilters(rows, f))
+  return { rows: withSource, error }
+}
+
+// "מקור" לכל בקשה: לבקשת מייל, התיבה שנשמרה ב-inbound_emails (דרך source_ref = message_id), באצוות.
+// כשל בשליפת המיילים לא מפיל את הרשימה: הבקשות האלה יסומנו "לא ידוע".
+const MAIL_BATCH = 100
+async function attachKvitelSource(db: SupabaseClient, rows: KvitelRequestRow[]): Promise<KvitelRequestRow[]> {
+  const ids = [...new Set(rows.filter(r => r.channel === 'email').map(r => messageIdOf(r.source_ref)).filter((v): v is string => !!v))]
+  const boxes = new Map<string, MailSourceInput>()
+  for (let i = 0; i < ids.length; i += MAIL_BATCH) {
+    const { data, error } = await db.from('inbound_emails').select('message_id, to_email, department').in('message_id', ids.slice(i, i + MAIL_BATCH))
+    if (error) { console.error('[kvitel-source] inbound_emails failed:', error.message); continue }
+    for (const m of (data ?? []) as (MailSourceInput & { message_id: string })[]) boxes.set(m.message_id, m)
+  }
+  return rows.map(({ source_ref, ...r }) => ({
+    ...r, source: kvitelSource(r.channel, boxes.get(messageIdOf(source_ref) ?? '')),
+  }))
 }
 
 // השורות לקובץ ה-Word: כל הערוצים יחד, רק "לא נשלח" ו"נשלח לציון", בסדר קבוע —

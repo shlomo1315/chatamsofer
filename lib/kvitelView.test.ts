@@ -93,6 +93,13 @@ describe('טבלת הבקשות במסך השבוע', () => {
     expect(ids(scopeKvitelRows(rows, { channel: 'email' }))).toEqual(['a', 'c'])
     expect(ids(scopeKvitelRows(rows, { channel: '' }))).toEqual(['a', 'b', 'c', 'd', 'e'])
   })
+  it('סינון לפי תיבת המקור ו"עם הקלטה"', () => {
+    const rs = [r('a', 'email', 'pending', { source: 'קוויטלאך' }), r('b', 'email', 'pending', { source: 'עזר יולדות', recording_url: 'technoline:1' }),
+      r('c', 'phone', 'pending', { source: 'שלוחת טלפון', recording_url: 'kvitel/x.mp3' })]
+    expect(ids(scopeKvitelRows(rs, { source: 'עזר יולדות' }))).toEqual(['b'])
+    expect(ids(scopeKvitelRows(rs, { recording: true }))).toEqual(['b', 'c'])
+    expect(ids(scopeKvitelRows(rs, { recording: false }))).toEqual(['a', 'b', 'c'])
+  })
   it('מקור וחיפוש יחד', () => expect(ids(scopeKvitelRows(rows, { channel: 'nedarim', q: 'מרים' }))).toEqual(['e']))
   it('ברירת המחדל: רק מה שלא נשלח לציון', () => {
     expect(KVITEL_DEFAULT_TAB).toBe('pending')
