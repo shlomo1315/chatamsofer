@@ -399,8 +399,8 @@ describe('מקש 4: בחירת מוקד', () => {
     ends(await call({ ...base, c_city: jer.num, c_ok: '1' }), 'נרשמתם למוקד ירושלים')
     expect(data.saveCenterChoice).toHaveBeenCalledWith('d1', 'r1', `z${CITIES.indexOf('ירושלים')}`)
     // הקשה שלא הוקראה (1, 0) → העיר נשאלת שוב, לא נבחרת עיר שרירותית
-    expect((await call({ ...base, c_city: '1' })).body).toMatchObject({ name: 'c_city' })
-    expect((await call({ ...base, c_city: '0' })).body).toMatchObject({ name: 'c_city' })
+    expect((await call({ ...base, c_city: '1' })).body).toMatchObject({ name: 'c_city2' })
+    expect((await call({ ...base, c_city: '0' })).body).toMatchObject({ name: 'c_city2' })
   })
   it('כל הערים חד-ספרתיות → תפריט מקשים', async () => {
     data.openCenters.mockResolvedValue({ centers: [C1], taken: {} })
@@ -420,8 +420,25 @@ describe('מקש 4: בחירת מוקד', () => {
   it('עיר עם מוקד יחיד → ישר לאישור', async () => {
     expect((await call({ ...base, c_city: '3' })).body).toMatchObject({ name: 'c_ok' })
   })
-  it('עיר שלא קיימת → שאלת העיר שוב', async () => {
-    expect((await call({ ...base, c_city: '77' })).body).toMatchObject({ name: 'c_city' })
+  it('עיר שלא קיימת → שאלת העיר שוב, בשם משתנה חדש ובלי ההקדמה', async () => {
+    const r = await call({ ...base, c_city: '77' })
+    expect(r.body).toMatchObject({ name: 'c_city2' })
+    expect(text(r)).toContain('לא זוהתה עיר')
+    expect(text(r)).toContain('לירושלים הקישו 12')
+  })
+  it('🔴 סולמית שנשארה מהקשת הת"ז (c_city=SKIP) → שאלה חוזרת ב-c_city2, ומשם ממשיכים לבחירה', async () => {
+    const again = await call({ ...base, c_city: 'SKIP' })
+    expect(again.body).toMatchObject({ type: 'getDTMF', name: 'c_city2' })
+    expect(validateResult(again.body).ok).toBe(true)
+    // הערך הישן נשאר ב-REQUEST — ההקשה החדשה היא שקובעת
+    const pick = await call({ ...base, c_city: 'SKIP', c_city2: '12' })
+    expect(pick.body).toMatchObject({ type: 'simpleMenu', name: 'c_center' })
+    ends(await call({ ...base, c_city: 'SKIP', c_city2: '3', c_ok: '1' }), 'נרשמתם למוקד')
+  })
+  it('שלושה ניסיונות עיר בלי הצלחה → בוטל, בלי לולאה; ERROR בניסיון חוזר → בוטל', async () => {
+    expect((await call({ ...base, c_city: 'SKIP', c_city2: '77' })).body).toMatchObject({ name: 'c_city3' })
+    ends(await call({ ...base, c_city: 'SKIP', c_city2: '77', c_city3: '0' }), 'בוטל')
+    ends(await call({ ...base, c_city: 'SKIP', c_city2: 'ERROR' }), 'בוטל')
   })
   it('ERROR מהתפריט → בוטל, בלי לולאה', async () => {
     ends(await call({ ...base, c_city: '12', c_center: 'ERROR' }), 'בוטל')
