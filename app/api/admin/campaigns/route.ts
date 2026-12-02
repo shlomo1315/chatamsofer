@@ -4,16 +4,27 @@ import { requirePermission, getServiceClient, forbidden } from '@/lib/apiAuth'
 // רשימת קמפיינים + יצירת קמפיין חדש.
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+// מזהה חלוקה: UUID בלבד — הערך נכנס למסנן על שדה ה-JSON של הקהל.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export async function GET(request: NextRequest) {
   const ctx = await requirePermission('newsletter', 'view')
   if (!ctx || ctx instanceof NextResponse) return forbidden()
 
   const db = getServiceClient()
   if (!db) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
 
-  const { data, error } = await db
+  // ⚠️ בלשונית הניוזלטר של חלוקת חגים — רק הקמפיינים של אותה חלוקה.
+  const distributionId = request.nextUrl.searchParams.get('distributionId')
+  if (distributionId && !UUID_RE.test(distributionId)) {
+    return NextResponse.json({ error: 'מזהה חלוקה לא תקין' }, { status: 400 })
+  }
+
+  let q = db
     .from('campaigns')
     .select('id, name, subject, status, total_count, sent_count, failed_count, scheduled_at, completed_at, created_at')
+  if (distributionId) q = q.eq('segment->>distributionId', distributionId)
+  const { data, error } = await q
     .order('created_at', { ascending: false })
     .limit(100)
 
@@ -58,8 +69,15 @@ export async function POST(request: NextRequest) {
   const name = String(payload.name ?? '').trim().slice(0, 120)
   if (!name) return NextResponse.json({ error: 'יש לתת שם לקמפיין' }, { status: 400 })
 
+  // קמפיין שנוצר מתוך חלוקת חגים נולד עם הקהל שלה (המסננים נבחרים אחר כך).
+  const distributionId = typeof payload.distributionId === 'string' ? payload.distributionId : ''
+  if (distributionId && !UUID_RE.test(distributionId)) {
+    return NextResponse.json({ error: 'מזהה חלוקה לא תקין' }, { status: 400 })
+  }
+
   const { data, error } = await db.from('campaigns').insert({
     name,
+    ...(distributionId ? { segment: { source: 'distribution', distributionId } } : {}),
     subject: String(payload.subject ?? name).slice(0, 200),
     from_department: String(payload.from_department ?? 'mailing'),
     created_by: ctx?.userId ?? null,
