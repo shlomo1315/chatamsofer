@@ -38,7 +38,7 @@ export interface BenRow {
  *
  * ⚠️ עיר ששמה זהה לשם המוקד אינה מוצגת פעמיים — כך הוזנו רוב הערים.
  */
-function centerName(
+export function centerName(
   c: { city?: string; name?: string } | { city?: string; name?: string }[] | null | undefined,
 ): string | null {
   const one = Array.isArray(c) ? c[0] : c
