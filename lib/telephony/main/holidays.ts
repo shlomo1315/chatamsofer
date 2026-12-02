@@ -365,6 +365,7 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
 
   switch (step.kind) {
     case 'closed':
+      console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} centers gate closed: centers_open=${!!dist.centers_open} deadlineClosed=${dl.closed} approved=${approved} testCaller=${testCaller}`)
       return k.end(!dist.centers_open ? 'centers_closed' : !approved ? 'pending_approval' : 'centers_deadline_over')
     case 'no_centers':
       return k.end('centers_closed')
@@ -433,7 +434,7 @@ async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Pro
     const intro = regOpen ? 'phase_menu_open' : phase === 'setup' ? 'phase_menu_setup' : 'phase_menu'
     return menu(MENU_VAR, ['1', '2', '3', '4', '5'], k.files(intro, { distribution: distName }), { timeout: 7 })
   }
-  console.log(`${LOG} callId=${k.ctx.callId} phase=${phase} key=${choice}${test ? ' TEST' : ''}`)
+  console.log(`${LOG} callId=${k.ctx.callId} phase=${phase} key=${choice}${test ? ' TEST' : ''} caller=...${String(k.ctx.phone ?? '').replace(/\D/g, '').slice(-4) || 'חסוי'}`)
   if (choice === '2') return await phoneEligibility(k, live.id, rules, regOpen)
   if (choice === '3') {
     if (phase === 'distribution') return await distributionInfo(k, live)

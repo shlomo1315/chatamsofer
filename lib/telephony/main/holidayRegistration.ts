@@ -282,7 +282,10 @@ export async function phonePickCenter(
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return idStage.retry('not_found')
   const rec = await getRecipient(distId, ben.id, 'id, center_id')
-  if (!rec) return k.end('phase_not_registered')
+  if (!rec) {
+    console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} pick center refused: not registered to distribution`)
+    return k.end('phase_not_registered')
+  }
   // בדיקה מעמיקה נחסמת תמיד בבחירת מוקד (בלי תלות בסימון החסימה של הרישום), לפני כל בדיקה אחרת.
   if (ben.eligibility_status === 'deep_review') {
     console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} pick center blocked: deep_review`)
