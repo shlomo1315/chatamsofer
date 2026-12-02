@@ -10,6 +10,7 @@
 import { useState } from 'react'
 import { AlertTriangle, ChevronLeft, GitBranch, Loader2 } from 'lucide-react'
 import { LineageBuilder, type LineageResult } from '@/components/lineage/LineageBuilder'
+import { useFailedGeneration } from '@/components/portal/useFailedGeneration'
 import { registrantGeneration, tooFewGenerations, tooFewMessage } from '@/lib/minGenerations'
 
 export type PortalChain = { generation: number; name: string; relation: 'son' | 'son_in_law' | null }[]
@@ -26,6 +27,8 @@ export function LineageCheckCard({ chain, selfName, onChainUpdated }: {
   const [sent, setSent] = useState(false)
 
   const names = Array.isArray(chain) ? chain.filter(c => c?.name?.trim()) : []
+  // רק הדור שהבדיקה קבעה כשגוי מסומן באדום, כל השאר בלי צבע
+  const failedGen = useFailedGeneration(true, names.map(c => c.name).join('|'))
   const generation = registrantGeneration(chain)
   const tooFew = tooFewGenerations(generation)
 
@@ -79,7 +82,7 @@ export function LineageCheckCard({ chain, selfName, onChainUpdated }: {
             {names.map((c, i) => (
               <span key={i} className="flex items-center gap-1">
                 {i > 0 && <ChevronLeft size={11} className="text-slate-400" />}
-                <span className="text-xs px-2 py-0.5 rounded-full bg-white text-slate-700 border border-slate-300">{c.name}</span>
+                <span className={`text-xs px-2 py-0.5 rounded-full border ${failedGen != null && c.generation === failedGen ? 'bg-red-100 text-red-700 border-red-400 font-semibold' : 'bg-white text-slate-700 border-slate-300'}`}>{c.name}</span>
               </span>
             ))}
           </div>

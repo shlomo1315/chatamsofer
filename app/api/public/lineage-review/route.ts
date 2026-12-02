@@ -6,6 +6,7 @@ import { rateLimit } from '@/lib/rateLimit'
 import { clientIp } from '@/lib/rateLimit'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { nodeIsSelf, type BeneficiaryForNode } from '@/lib/beneficiaryNode'
+import { loadLineageFault } from '@/lib/lineageFaultLoad'
 
 export const dynamic = 'force-dynamic'
 
@@ -158,12 +159,22 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // 🔴 הדור שהבדיקה קבעה כשגוי, אותו חישוב של "מה התקלה" בכרטסת. נשלח רק המספר,
+  // והדף צובע באדום רק אותו. כשל בחישוב = לא מסמנים כלום (לא מציגים סטטוס שלא נבדק).
+  let failedGeneration: number | null = null
+  if (inv.mode === 'order' && inv.beneficiary_id) {
+    try {
+      const fault = await loadLineageFault(admin, inv.beneficiary_id)
+      if (fault.ok) failedGeneration = fault.explanation.failedGeneration
+    } catch { /* בלי סימון */ }
+  }
+
   // ⚠️ fullTree (כל העץ, ~11,000 צמתים) נשלח כאן בעבר לבורר "החלף דור".
   // מאז 11.10 התיקון נעשה בבורר של הרישום (/api/lineage, דור אחר דור), ולכן
   // אין צורך לשלוח את כל העץ לכל פתיחת קישור.
   return NextResponse.json({
     rootNodeId: inv.root_node_id, recipientName: inv.recipient_name,
-    mode: inv.mode ?? 'full', recipient, chain, selfNodeId, savedChain, nodes: subtree,
+    mode: inv.mode ?? 'full', recipient, chain, selfNodeId, savedChain, failedGeneration, nodes: subtree,
   })
 }
 
