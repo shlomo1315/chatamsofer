@@ -83,8 +83,17 @@ export async function POST(request: NextRequest) {
 
   // 🔴 העיר היא טקסט חופשי והשלוחה מקבצת לפי כתיב זהה: עיר שכבר קיימת (גם בכתיב
   // אחר, למשל "פתח-תקוה") נשמרת בכתיב הקיים, כדי שלא תיווצר עיר כפולה בתפריט.
-  const { data: cityRows } = await db.from('holiday_centers').select('city')
-  const city = canonicalCity([...new Set(((cityRows ?? []) as { city: string }[]).map(r => r.city))], String(b.city))
+  const { data: cityRows } = await db.from('holiday_centers').select('city, sort_order')
+  const all = (cityRows ?? []) as { city: string; sort_order: number | null }[]
+  const city = canonicalCity([...new Set(all.map(r => r.city))], String(b.city))
+
+  // 🔴 sort_order הוא מספר העיר שהשלוחה מקריאה ("לאלעד הקישו 7"). 0 או ריק
+  // הוקרא בעבר כ"הקישו 0" לכל הערים — לכן נלקח המספר של אותה עיר, או הפנוי הבא.
+  let cityNumber = Number(b.sort_order ?? 0)
+  if (!Number.isInteger(cityNumber) || cityNumber < 1) {
+    const same = all.find(r => r.city === city && (r.sort_order ?? 0) >= 1)
+    cityNumber = same?.sort_order ?? Math.max(0, ...all.map(r => r.sort_order ?? 0)) + 1
+  }
 
   const row = {
     city, name,
@@ -95,7 +104,7 @@ export async function POST(request: NextRequest) {
     // ⚠️ 0 ו-null אינם זהים: 0 הוא "סגור לחלוטין", null הוא "ללא הגבלה".
     capacity: b.capacity === '' || b.capacity == null ? null : Number(b.capacity),
     is_active: b.is_active !== false,
-    sort_order: Number(b.sort_order ?? 0),
+    sort_order: cityNumber,
   }
 
   const id = String(b.id ?? '')

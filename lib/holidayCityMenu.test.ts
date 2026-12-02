@@ -83,3 +83,23 @@ describe('cityMenuText — נוסח ההקראה', () => {
     expect(txt.indexOf('לירושלים')).toBeLessThan(txt.indexOf('לאלעד'))
   })
 })
+
+describe('🔴 עיר בלי מספר תקין — לא מוקראת "הקישו 0"', () => {
+  // המצב שנמצא במסד ב-2.12.2026: כל המוקדים עם sort_order = 0.
+  const ZERO = [c('j1', 'ירושלים', 'א', 0), c('j2', 'ירושלים', 'ב', 0), c('b1', 'בני ברק', 'א', 0), c('e1', 'אלעד', '', 0)]
+
+  it('כל עיר מקבלת מספר רץ שונה מ-1, לפי סדר האלף-בית', () => {
+    expect(citiesByNumber(ZERO).map(x => `${x.number}:${x.city}`)).toEqual(['1:אלעד', '2:בני ברק', '3:ירושלים'])
+    expect(cityMenuText(citiesByNumber(ZERO))).not.toContain('הקישו 0')
+  })
+
+  it('ההקשה מגיעה לאותה עיר שהוקראה', () => {
+    expect(findCityByNumber(ZERO, '3')?.city).toBe('ירושלים')
+    expect(findCityByNumber(ZERO, '3')?.centers).toHaveLength(2)
+  })
+
+  it('מספר תקין נשמר, ועיר בלי מספר או עם מספר כפול מקבלת את הבא אחרי הגבוה', () => {
+    const mixed = [c('j1', 'ירושלים', '', 1), c('b1', 'בני ברק', '', 1), c('e1', 'אלעד', '', 7), c('a1', 'אשדוד', '', 0)]
+    expect(citiesByNumber(mixed).map(x => `${x.number}:${x.city}`)).toEqual(['1:ירושלים', '7:אלעד', '8:אשדוד', '9:בני ברק'])
+  })
+})

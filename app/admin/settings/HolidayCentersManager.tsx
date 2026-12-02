@@ -193,8 +193,8 @@ export default function HolidayCentersManager() {
             </select>
           </label>
           <label className="flex flex-col gap-1">
-            <span className={label}>סדר בתפריט</span>
-            <input type="number" value={v.sort_order} onChange={e => set({ sort_order: Number(e.target.value) })} className={field} />
+            <span className={label}>מספר העיר בטלפון (הקשה)</span>
+            <input type="number" min={1} value={v.sort_order} onChange={e => set({ sort_order: Number(e.target.value) })} className={field} />
           </label>
           <label className="flex items-center gap-2 self-end pb-1.5 text-sm font-bold text-slate-700">
             <input type="checkbox" checked={v.is_active} onChange={e => set({ is_active: e.target.checked })} /> פעיל
