@@ -12,9 +12,32 @@ import { AlertTriangle, RotateCcw, ArrowRight } from 'lucide-react'
 // (הטבלה, הכותרת, האישורים). שני הגבולות משלימים זה את זה.
 // ─────────────────────────────────────────────────────────────────────────────
 
+// ⚠️ אחרי פריסה הדפדפן עדיין מחזיק דף ישן שמבקש קובץ JS שכבר לא קיים (ChunkLoadError).
+// reset() לא טוען את הקובץ מחדש, רק רענון מלא מביא את הגרסה החדשה.
+const CHUNK_RELOAD_KEY = 'distribution-chunk-reload'
+
+function isChunkError(error: Error): boolean {
+  return error.name === 'ChunkLoadError' || /Failed to load chunk|Loading chunk/i.test(error.message)
+}
+
 export default function DistributionError({
   error, reset,
 }: { error: Error & { digest?: string }; reset: () => void }) {
+  const chunkError = isChunkError(error)
+
+  useEffect(() => {
+    // רענון אוטומטי פעם אחת בלבד, כדי לא להיכנס ללולאה אם הקובץ באמת חסר.
+    if (chunkError) {
+      try {
+        if (sessionStorage.getItem(CHUNK_RELOAD_KEY) !== '1') {
+          sessionStorage.setItem(CHUNK_RELOAD_KEY, '1')
+          location.reload()
+          return
+        }
+      } catch { /* בלי sessionStorage נשארים עם הכפתור הידני */ }
+    }
+  }, [chunkError])
+
   useEffect(() => {
     console.error('[distribution] הדף קרס:', error)
     // ⚠️ דיווח לשרת: המשתמש אינו פותח קונסול, והתקלה האחרונה התגלתה
@@ -44,7 +67,7 @@ export default function DistributionError({
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <button type="button" onClick={reset}
+        <button type="button" onClick={() => { if (chunkError) location.reload(); else reset() }}
           className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-emerald-700">
           <RotateCcw size={13} /> נסה שוב
         </button>
