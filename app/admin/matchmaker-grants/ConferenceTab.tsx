@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Download } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import VoicesPanel from './VoicesPanel'
-import type { VoiceMap } from '@/lib/matchmaker/conferenceVoices'
+import type { TlVoiceState, VoiceMap } from '@/lib/matchmaker/conferenceVoices'
 import { matchesSearch, playableUrl, type ConfRegistration } from '@/lib/matchmaker/conference'
 import { useTablePagination } from '@/lib/useTablePagination'
 import Pagination from '@/components/ui/Pagination'
@@ -28,6 +28,7 @@ function Recording({ audio, text }: { audio: string; text: string }) {
 export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
   const [rows, setRows] = useState<ConfRegistration[]>([])
   const [voices, setVoices] = useState<VoiceMap>({})
+  const [tl, setTl] = useState<TlVoiceState | null>(null)
   // 🔴 (02.12) שתי לשוניות: הנרשמים (ברירת מחדל) והקלטות המערכת. עד היום 13 כרטיסי
   // ההקלטות ישבו מעל הטבלה ודחפו את רשימת הנרשמים אל מחוץ למסך.
   const [view, setView] = useState<'list' | 'voices'>('list')
@@ -41,7 +42,7 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
     const res = await fetch(API, { cache: 'no-store' })
     if (!res.ok) { setError('שגיאה בטעינת הנרשמים'); return }
     const d = await res.json()
-    setError(''); setRows(d.registrations); setVoices(d.voices ?? {}); setLoaded(true)
+    setError(''); setRows(d.registrations); setVoices(d.voices ?? {}); setTl(d.tl ?? null); setLoaded(true)
   }, [])
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t) }, [load])
 
@@ -81,7 +82,7 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
 
       {error && <div role="alert" className="rounded-lg bg-red-50 text-red-700 px-4 py-2 text-sm">{error}</div>}
 
-      {view === 'voices' && <VoicesPanel voices={voices} canEdit={canEdit} onChanged={load} />}
+      {view === 'voices' && <VoicesPanel voices={voices} tl={tl} canEdit={canEdit} onChanged={load} />}
 
       {view === 'list' && <>
       <div className="rounded-xl border border-line bg-paper p-3 flex flex-wrap items-end gap-2">

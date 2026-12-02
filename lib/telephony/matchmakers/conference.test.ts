@@ -2,11 +2,21 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // מסד בזיכרון: נרשמים והגדרות. מדמה את הקריאות של המטפל, כולל אילוץ הייחודיות על הנייד (23505).
 type Row = Record<string, unknown>
-const store = { regs: [] as Row[], voices: null as string | null, beforeInsert: null as null | (() => void) }
+const store = { regs: [] as Row[], voices: null as string | null, tl: null as string | null, beforeInsert: null as null | (() => void) }
+const settingRows = () => [
+  ...(store.voices === null ? [] : [{ key: 'matchmakers_voices', value: store.voices }]),
+  ...(store.tl === null ? [] : [{ key: 'matchmakers_voices_tl', value: store.tl }]),
+]
+// ההעלאה לטכנוליין רצה ברקע ונבדקת בנפרד; כאן רק מוודאים מתי היא מופעלת
+const kick = vi.fn()
+vi.mock('@/lib/matchmaker/conferenceVoiceSync', async (orig) => ({
+  ...(await orig<typeof import('@/lib/matchmaker/conferenceVoiceSync')>()),
+  kickConferenceVoiceSync: (...a: unknown[]) => kick(...a),
+}))
 vi.mock('@/lib/apiAuth', () => ({
   getServiceClient: () => ({
     from: (t: string) => t === 'app_settings'
-      ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: store.voices === null ? null : { value: store.voices }, error: null }) }) }) }
+      ? { select: () => ({ in: async () => ({ data: settingRows(), error: null }) }) }
       : {
         select: () => ({ eq: (_c: string, v: string) => ({ maybeSingle: async () => ({ data: store.regs.find((r) => r.phone === v) ?? null, error: null }) }) }),
         insert: async (row: Row) => {
@@ -23,8 +33,9 @@ import { __resetRateLimits } from '@/lib/rateLimit'
 
 const SECRET = 'mm-secret-9'
 const CALLER = '0501234567'
-const call = (params: Record<string, string>, over: Record<string, string> = {}) =>
+const call0 = (params: Record<string, string>, over: Record<string, string> = {}) =>
   dispatch('matchmakers', SECRET, 'menu', { PBXphone: CALLER, PBXcallId: 'c1', ...over, ...params })
+const call = call0
 const json = (r: { body: unknown }) => JSON.stringify(r.body)
 const NAME = { name: 'PATH', PATH_name: '/rec/name1.wav' }
 const CITY = { city: 'PATH', PATH_city: '/rec/city1.wav' }
@@ -35,7 +46,7 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   __resetRateLimits()
-  store.regs = []; store.voices = null; store.beforeInsert = null
+  store.regs = []; store.voices = null; store.tl = null; store.beforeInsert = null; kick.mockReset()
 })
 afterEach(() => { delete process.env.TECHNOLINE_MATCHMAKERS_SECRET; vi.restoreAllMocks() })
 
@@ -158,12 +169,13 @@ describe('רישום לכנס שדכנים בטלפון', () => {
     expect(json(r)).not.toContain('fileLink')
   })
 
-  it('שיחה מלאה עם הקלטות שהועלו: כל הודעה מושמעת מהקובץ ולא מהטקסט', async () => {
+  it('שיחה מלאה עם הקלטות שהועלו לטכנוליין: כל הודעה מושמעת מהקובץ שם (fileName), בלי קישור חיצוני', async () => {
     const ids = ['intro', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'thanks', 'already', 'fail']
     store.voices = JSON.stringify(Object.fromEntries(ids.map((id) => [id, `${id}-aaaaaaaaaaaa.wav`])))
-    const link = (id: string) => `https://chasamsofer.co.il/api/telephony/matchmaker-voice/${id}-aaaaaaaaaaaa.wav`
+    store.tl = JSON.stringify({ ext: '77', uploaded: ids.map((id) => `mm_${id}_aaaaaaaaaaaa`), generated: [] })
+    const call = (params: Record<string, string>, over: Record<string, string> = {}) => call0(params, { PBXextensionId: '77', ...over })
     const files = (r: { body: unknown }) => ([r.body].flat() as { files?: unknown[] }[]).flatMap((x) => x.files ?? [])
-    const asLinks = (...xs: string[]) => xs.map((id) => ({ fileLink: link(id), fileName: `${id}-aaaaaaaaaaaa.wav` }))
+    const asLinks = (...xs: string[]) => xs.map((id) => ({ fileName: `mm_${id}_aaaaaaaaaaaa` }))
 
     expect(files(await call({}))).toEqual(asLinks('intro', 'ask_mobile'))
     expect(files(await call({ mobile1: '123' }))).toEqual(asLinks('bad_mobile', 'ask_mobile'))
@@ -176,12 +188,31 @@ describe('רישום לכנס שדכנים בטלפון', () => {
     expect(files(await call({ ...m, ...NAME, ...CITY, terms: 'ERROR' }))).toEqual(asLinks('not_approved'))
     expect(files(await call({ ...m, ...NAME, ...CITY, terms: '1' }))).toEqual(asLinks('thanks'))
     expect(files(await call(m, { PBXcallId: 'c2' }))).toEqual(asLinks('already'))
+    expect(json(await call({}))).not.toContain('fileLink')
+    expect(kick).toHaveBeenLastCalledWith('77', false)
+  })
+
+  it('הקלטה שעוד לא הועלתה לשלוחה הזו מוקראת מהטקסט (לא שקט), וההעלאה מופעלת ברקע', async () => {
+    store.voices = JSON.stringify({ intro: 'intro-aaaaaaaaaaaa.wav' })
+    const r = await call({}, { PBXextensionId: '77' })
+    expect(json(r)).toContain('הינכם מועברים לרישום')
+    expect(json(r)).not.toContain('fileLink')
+    expect(kick).toHaveBeenLastCalledWith('77', true)
+    // הועלתה לשלוחה אחרת: עדיין טקסט
+    store.tl = JSON.stringify({ ext: '55', uploaded: ['mm_intro_aaaaaaaaaaaa'], generated: [] })
+    expect(json(await call({}, { PBXextensionId: '77' }))).toContain('הינכם מועברים לרישום')
+    // הועלתה לשלוחה הזו: הקובץ
+    store.tl = JSON.stringify({ ext: '77', uploaded: ['mm_intro_aaaaaaaaaaaa'], generated: [] })
+    const done = await call({}, { PBXextensionId: '77' })
+    expect(json(done)).toContain('"fileName":"mm_intro_aaaaaaaaaaaa"')
+    expect(json(done)).not.toContain('הינכם מועברים לרישום')
   })
 
   it('הקלטה חלקית: רק ההודעות שהועלו מושמעות מקובץ, והשאר בטקסט. הגדרה פגומה או זרה מתעלמים ממנה', async () => {
     store.voices = JSON.stringify({ intro: 'intro-aaaaaaaaaaaa.wav', ask_mobile: 'https://evil.example/x.wav', ask_name: 'intro-aaaaaaaaaaaa.wav', bogus: 'bogus-aaaaaaaaaaaa.wav' })
-    const r = await call({})
-    expect(json(r)).toContain('matchmaker-voice/intro-aaaaaaaaaaaa.wav')
+    store.tl = JSON.stringify({ ext: '77', uploaded: ['mm_intro_aaaaaaaaaaaa'], generated: [] })
+    const r = await call({}, { PBXextensionId: '77' })
+    expect(json(r)).toContain('"fileName":"mm_intro_aaaaaaaaaaaa"')
     expect(json(r)).toContain('הזן מספר נייד וסולמית')
     expect(json(r)).not.toContain('evil.example')
     expect(json(await call({ mobile1: '0521112223' }))).toContain('הקלט בקול ברור שם משפחה')
