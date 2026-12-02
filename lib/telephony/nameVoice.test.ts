@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // אחסון ו-ElevenLabs מדומים: קבצים בזיכרון, ומונה יצירות.
 const stored = new Set<string>()
 const gen = vi.fn(async () => ({ ok: true, audio: new ArrayBuffer(4) }))
+const list = vi.fn(async () => ({ ok: true, voices: [] }))
 const storage = {
   exists: vi.fn(async (p: string) => ({ data: stored.has(p), error: null })),
   upload: vi.fn(async (p: string) => { stored.add(p); return { error: null } }),
@@ -16,7 +17,7 @@ vi.mock('@/lib/apiAuth', () => ({
 vi.mock('@/lib/elevenTts', () => ({
   generateSpeech: (...a: unknown[]) => gen(...(a as [])),
   getElevenConfig: async () => ({ voiceId: 'v1', apiKey: 'k', modelId: 'm' }),
-  listVoices: async () => ({ ok: true, voices: [] }),
+  listVoices: (...a: unknown[]) => list(...(a as [])),
   saveElevenConfig: async () => true,
 }))
 
@@ -48,40 +49,26 @@ describe('הקלטת שם המתקשר', () => {
       .toEqual(['שלום וברכה בשם', 'כהן משה'])
   })
 
-  it('פעם ראשונה: טקסט מיד ויצירה ברקע של השם בלבד; פעם שנייה: ההקלטה, בלי יצירה נוספת', async () => {
-    expect((await files())[1]).toEqual({ text: 'כהן משה' })
+  // 🔴 3.12: כל שם מתקשר חדש נוצר ב-ElevenLabs ושרף מכסה. בשיחה אסורה כל יצירה.
+  it('שם בלי הקלטה: נשלח כטקסט בלי סימון, ובשום שיחה אין פנייה ל-ElevenLabs', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    for (const name of ['כהן משה', 'דינר אהרן', 'בלוי נחמן משה צבי', 'כהן משה']) {
+      const out = await applyVoice({ type: 'simpleMessage', files: fill('שלום וברכה בשם {name}', { name: nameFile(name) }) })
+      expect((out as { files: TlFile[] }).files[1]).toEqual({ text: name })
+    }
     await flush()
-    expect(gen).toHaveBeenCalledTimes(1)
-    expect(gen.mock.calls[0]).toEqual(['כהן משה', { voiceId: 'v1', outputFormat: 'pcm_8000' }])
-
-    const h = voiceHash('v1', 'כהן משה')
-    expect((await files())[1]).toEqual({ fileLink: expect.stringContaining(`/api/telephony/voice/${h}.wav`), fileName: `${h}.wav` })
-    await files()
-    expect(gen).toHaveBeenCalledTimes(1)
-  })
-
-  it('שיחות מקבילות לאותו שם יוצרות הקלטה אחת', async () => {
-    let release!: () => void
-    gen.mockImplementationOnce(() => new Promise((r) => { release = () => r({ ok: true, audio: new ArrayBuffer(4) }) }))
-    await Promise.all([turn(), turn(), turn()])
-    await flush()
-    release()
-    await flush()
-    expect(gen).toHaveBeenCalledTimes(1)
-  })
-
-  it('הקלטה שכבר באחסון (משרת אחר / אחרי הפעלה מחדש) מושמעת בלי יצירה', async () => {
-    stored.add(`phone-voice/${voiceHash('v1', 'כהן משה')}.wav`)
-    expect((await files())[1]).toHaveProperty('fileLink')
     expect(gen).not.toHaveBeenCalled()
+    expect(list).not.toHaveBeenCalled()
+    expect(storage.upload).not.toHaveBeenCalled()
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('elevenlabs'))).toBe(false)
+    fetchSpy.mockRestore()
   })
 
-  it('כשל יצירה (מכסה) לא מנסה שוב בכל שיחה, והשם נשלח לטכנוליין בלי סימון', async () => {
-    gen.mockResolvedValueOnce({ ok: false, error: 'quota' } as never)
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await turn(); await flush()
-    const again = await files(); await flush()
-    expect(gen).toHaveBeenCalledTimes(1)
-    expect(again[1]).toEqual({ text: 'כהן משה' })
+  it('הקלטה שכבר באחסון מושמעת כקישור, בלי יצירה', async () => {
+    const h = voiceHash('v1', 'כהן משה')
+    stored.add(`phone-voice/${h}.wav`)
+    expect((await files())[1]).toEqual({ fileLink: expect.stringContaining(`/api/telephony/voice/${h}.wav`), fileName: `${h}.wav` })
+    await flush()
+    expect(gen).not.toHaveBeenCalled()
   })
 })
