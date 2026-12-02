@@ -53,7 +53,7 @@ export const PHONE_MAP: MapExt[] = [
       { title: 'מקש 3 · המוקד שלי', when: 'לא מוכרז עכשיו. מי שעוד לא בחר עובר לבחירת מוקד', keys: [
         'center_none', 'center_none_redirect', 'center_yours', 'center_update_later', 'card_center_ended'] },
       { title: 'מקש 4 · הודעות כלליות', when: 'לא מוכרז עכשיו. מושמע ואז ניתוק', keys: ['general_announcements'] },
-      { title: 'מקש 5 · שובר בפקס', when: 'לא מוכרז עכשיו', keys: ['fax_ask_phone', 'fax_phone_mismatch', 'fax_ask_number', 'fax_invalid_number', 'fax_sent', 'fax_failed', 'fax_no_center'] },
+      { title: 'מקש 5 · שובר בפקס', when: 'לא מוכרז עכשיו', keys: ['fax_birth_mismatch', 'fax_birth_unknown', 'fax_not_found', 'fax_not_registered', 'fax_greeting', 'fax_warning', 'fax_queued', 'fax_ask_number', 'fax_invalid_number', 'fax_sent', 'fax_failed', 'fax_no_center', 'fax_blocked', 'fax_already_today'] },
       { title: 'שלבים אחרים: פתיחת השלוחה', when: 'רישום פתוח, הכנה, חלוקה פעילה, או חלוקה שלא נפתחה. בהם התפריט מכריז 1 עד 5', keys: ['phase_menu_open', 'phase_menu_setup', 'phase_menu', 'phase_not_open'] },
       { title: 'שלב רישום פתוח · מקש 1 רישום', when: 'זיהוי לפי ת״ז, בדיקות זכאות, שאלות, והודעת סיום', keys: [
         'reg_ask_id_full', 'reg_id_not_found', 'not_eligible', 'reg_deep_review', 'reg_already_received',

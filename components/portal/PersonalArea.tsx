@@ -13,6 +13,7 @@ import {
 import { REQUEST_STAGES, type RequestProgress } from '@/lib/requestStages'
 import { formatBirthDate, type BirthDateWho } from '@/lib/portalBirthDate'
 import HebrewDatePicker from '@/components/ui/HebrewDatePicker'
+import HolidayVoucherCard from '@/components/portal/HolidayVoucherCard'
 
 interface PortalRequest {
   id: string; kind: string; kindLabel: string; statusLabel: string
@@ -54,6 +55,8 @@ interface Props {
   emailUnverified?: boolean
   onVerifyEmail?: () => void
   onBirthDateSaved?: (who: BirthDateWho, iso: string) => void
+  /** פותח את בורר המוקדים (כרטיס השובר, למשפחה שלא בחרה מוקד). */
+  onPickCenter?: () => void
 }
 
 type Filter = 'all' | 'open' | 'done'
@@ -77,7 +80,7 @@ const DEPTS: Record<PersonalAreaDept, { icon: ReactNode; title: string; short: s
   },
 }
 
-export default function PersonalArea({ beneficiary: b, docsCount, contacts, openDepartments, onStartRequest, onDeleted, onFixLineage, onEditDetails, onOpenDocs, emailUnverified, onVerifyEmail, onBirthDateSaved }: Props) {
+export default function PersonalArea({ beneficiary: b, docsCount, contacts, openDepartments, onStartRequest, onDeleted, onFixLineage, onEditDetails, onOpenDocs, emailUnverified, onVerifyEmail, onBirthDateSaved, onPickCenter }: Props) {
   const [requests, setRequests] = useState<PortalRequest[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
@@ -245,6 +248,7 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
         </aside>
 
         <div className="main">
+          <HolidayVoucherCard onPickCenter={onPickCenter} />
           <section id="pa-act" className="card panel" aria-label="פעולות">
             <div className="p-head"><span className="eyebrow">מה תרצו לעשות?</span></div>
             <div className="grid1">

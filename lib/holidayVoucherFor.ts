@@ -26,6 +26,7 @@ export async function holidayVoucherFor(
   db: SupabaseClient,
   distributionId: string,
   beneficiaryId: string,
+  opts: { fax?: boolean } = {},
 ): Promise<VoucherForResult> {
   const { data } = await db.from('distribution_recipients')
     .select('id, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, email)')
@@ -55,6 +56,7 @@ export async function holidayVoucherFor(
     distributionName: holidayDistributionLabel(dist?.name, dist?.year),
     amount: Number.isFinite(amount) ? amount : null,
     texts: await loadHolidayVoucherTexts(db),
+    fax: opts.fax,
   })
   return { ok: true, pdf, recipientId: row.id, centerLabel, center: c, familyName, email: (b?.email ?? '').trim() }
 }

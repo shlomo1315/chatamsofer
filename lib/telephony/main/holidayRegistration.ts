@@ -28,6 +28,7 @@ import { holidayVoucherFor } from '@/lib/holidayVoucherFor'
 import { askDigits, menu, say, hangup } from '../modules'
 import { sendFax } from '../interaction'
 import { nameFile } from '../voiceFiles'
+import { getFaxMode, saveFaxRequest } from '@/lib/holidayFaxRequests'
 import type { TlContext, TlFile, TlResponse, TlResult } from '../types'
 import { findRegistrantById, findRegistrantByPassportDigits, type Registrant, getRecipient, getSpokenCenter, memberCanRegister, readableName } from './holidaysData'
 
@@ -300,11 +301,21 @@ export async function phonePickCenter(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// שובר בפקס (מקש 5): ת"ז → הטלפון שמעודכן במערכת (חייב להתאים) → מספר הפקס
-// → השובר נשלח מחשבון הפקס של טכנוליין.
-// 🔴 הטלפון הוא האימות: בלעדיו כל מי שיודע ת"ז היה מקבל שובר של משפחה אחרת.
+// שובר בפקס (מקש 5): ת"ז → תאריך לידה תואם (של הבעל או של האשה) → בדיקת רישום
+// ומוקד (עם הסיבה אם חסר) → "שלום משפחת …" → מספר פקס (כל מספר) → השובר נשלח
+// מחשבון הפקס של טכנוליין.
+// 🔴 תאריך הלידה הוא האימות: בלעדיו כל מי שיודע ת"ז היה מקבל שובר של משפחה אחרת.
+// 🔴 מגבלות ליום (לפי שעון ישראל): עד 5 כשלונות לכל ת"ז, ושובר אחד לכל משפחה.
+// ⚠️ המונים נשמרים ב-app_settings (לא בזיכרון): השלוחה חסרת-מצב ורצה על כמה
+// אינסטנסים. מפתח כשל כולל callId וסוג כשל, כדי שהשמעה חוזרת של אותה פנייה
+// לא תספור פעמיים.
 // ─────────────────────────────────────────────────────────────────────────────
-export const FAX_VARS = { id: tries6('f_id'), phone: tries6('f_ph'), fax: tries6('f_fx') } as const
+export const FAX_VARS = { id: tries6('f_id'), birth: tries6('f_bd'), fax: tries6('f_fx') } as const
+export const FAX_MAX_FAILS_PER_DAY = 5
+
+const israelDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })
+/** ת"ז מוסתרת ללוג: שלוש ספרות אחרונות בלבד. */
+const maskedId = (id: string) => `***${id.slice(-3)}`
 
 /** מספר פקס בארץ: 9 או 10 ספרות שמתחילות ב-0. */
 export const validFaxNumber = (n: string) => /^0\d{8,9}$/.test(n)
@@ -314,46 +325,106 @@ export async function phoneFaxVoucher(k: RegKit, distId: string): Promise<TlResu
   const idStage = stage(k, FAX_VARS.id, (name, lead) =>
     askDigits(name, ID_DIGITS, [...lead, ...k.files('reg_ask_id_full')], { min: 1, maskLog: true, post: true }))
   if ('reply' in idStage) return idStage.reply
-  const ben = await lookupTyped(idStage.value)
-  if (ben === 'invalid') return idStage.retry('id_invalid')
-  if (!ben) return idStage.retry('not_found')
-
-  const phStage = stage(k, FAX_VARS.phone, (name, lead) =>
-    askDigits(name, 10, [...lead, ...k.files('fax_ask_phone')], { min: 1, maskLog: true, post: true }))
-  if ('reply' in phStage) return phStage.reply
-  if (!phoneMatches(phStage.value, ben)) {
-    console.log(`${LOG} callId=${callId} ben=${ben.id} fax: phone mismatch (attempt ${phStage.attempt + 1})`)
-    return phStage.retry('fax_phone_mismatch')
-  }
-
-  const fxStage = stage(k, FAX_VARS.fax, (name, lead) =>
-    askDigits(name, 10, [...lead, ...k.files('fax_ask_number')], { min: 1, post: true }))
-  if ('reply' in fxStage) return fxStage.reply
-  if (!validFaxNumber(fxStage.value)) return fxStage.retry('fax_invalid_number')
 
   const db = getServiceClient()
   if (!db) return k.end('fax_failed')
-  const v = await holidayVoucherFor(db, distId, ben.id)
-  if (!v.ok) return k.end(v.reason === 'no_center' ? 'fax_no_center' : 'phase_not_registered')
-
-  // מרכזיה עלולה לשלוח את אותה פנייה פעמיים — פקס אחד לכל שיחה.
-  // ⚠️ insert ולא upsert: ההתנגשות על המפתח היא הנעילה עצמה.
-  const lockKey = callId ? `holiday_fax:${callId}` : ''
-  if (lockKey) {
+  const day = israelDay()
+  const idKey = digitsOnly(idStage.value).replace(/^0+/, '')
+  const masked = maskedId(idKey)
+  const failPrefix = `fax_fail:${idKey}:${day}:`
+  const countFails = async () => {
+    const { count } = await db.from('app_settings').select('key', { count: 'exact', head: true }).like('key', `${failPrefix}%`)
+    return count ?? 0
+  }
+  /** כשל שנספר לת"ז הזו. אם הגענו למכסה — חסימה מיידית, אחרת ניסיון חוזר רגיל. */
+  const fail = async (event: string, why: string, retry: () => TlResult): Promise<TlResult> => {
     const now = new Date().toISOString()
-    const { error } = await db.from('app_settings').insert({ key: lockKey, value: now, updated_at: now })
-    if (error) {
-      console.log(`${LOG} callId=${callId} fax already sent in this call`)
-      return k.end('fax_sent')
-    }
+    await db.from('app_settings').insert({ key: `${failPrefix}${callId || 'nocall'}:${event}`, value: now, updated_at: now })
+    const n = await countFails()
+    console.log(`${LOG} callId=${callId} fax id=${masked} fail=${why} today=${n}`)
+    return n >= FAX_MAX_FAILS_PER_DAY ? k.end('fax_blocked') : retry()
+  }
+
+  if (await countFails() >= FAX_MAX_FAILS_PER_DAY) {
+    console.log(`${LOG} callId=${callId} fax id=${masked} blocked`)
+    return k.end('fax_blocked')
+  }
+
+  const ben = await lookupTyped(idStage.value)
+  if (ben === 'invalid') return idStage.retry('id_invalid')
+  if (!ben) return fail(`id${idStage.attempt}`, 'id not found', () => idStage.retry('fax_not_found'))
+
+  // ── תאריך לידה: נשואים — של הבעל או של האשה; אחרים — של בעל הת"ז ──
+  const birthPrompt = asksParentBirth(ben) ? 'reg_ask_birth_couple' : 'reg_ask_birth'
+  const bdStage = stage(k, FAX_VARS.birth, (name, lead) =>
+    askDigits(name, 8, [...lead, ...k.files(birthPrompt)], { min: 1, maskLog: true, post: true }))
+  if ('reply' in bdStage) return bdStage.reply
+  const bd = checkRegistrantBirth(bdStage.value, idStage.value, ben)
+  // ⚠️ בלי תאריך שמור אין אימות, והת"ז לבדה אינה מספיקה לשלוח שובר של משפחה.
+  if (bd === 'unknown') {
+    console.log(`${LOG} callId=${callId} ben=${ben.id} fax: no stored birth date`)
+    return k.end('fax_birth_unknown')
+  }
+  if (bd === 'mismatch') return fail(`bd${bdStage.attempt}`, 'birth mismatch', () => bdStage.retry('fax_birth_mismatch'))
+
+  // ── רשום ובחר מוקד? אם לא — אומרים למה, לפני שמבקשים מספר פקס ──
+  const rec = await getRecipient(distId, ben.id, 'id, center_id, approval_status')
+  if (!rec || rec.approval_status === 'rejected') {
+    console.log(`${LOG} callId=${callId} ben=${ben.id} fax: not registered`)
+    return k.end('fax_not_registered')
+  }
+  if (!rec.center_id) {
+    console.log(`${LOG} callId=${callId} ben=${ben.id} fax: no center`)
+    return k.end('fax_no_center')
+  }
+
+  // ── שובר אחד לכל משפחה ביום ──
+  // ⚠️ הערך הוא callId: המרכזיה עלולה לשלוח את אותה פנייה פעמיים, ואז זו אותה
+  // שיחה ששלחה כבר ("נשלח"), לא שיחה אחרת ("כבר נשלח היום").
+  const dayKey = `holiday_fax_day:${ben.id}:${day}`
+  const owner = callId || 'nocall'
+  const { data: prior } = await db.from('app_settings').select('key, value').eq('key', dayKey).maybeSingle()
+  if (prior) {
+    const same = (prior as { value?: string }).value === owner
+    console.log(`${LOG} callId=${callId} ben=${ben.id} fax already sent today (same call: ${same})`)
+    return k.end(same ? 'fax_sent' : 'fax_already_today')
+  }
+
+  const fxStage = stage(k, FAX_VARS.fax, (name, lead) =>
+    askDigits(name, 10, [...lead, ...k.files('fax_ask_number')], { min: 1, post: true }),
+  [...k.files('fax_greeting', { name: nameFile(readableName(ben)) }), ...k.files('fax_warning')])
+  if ('reply' in fxStage) return fxStage.reply
+  if (!validFaxNumber(fxStage.value)) return fail(`fx${fxStage.attempt}`, 'invalid fax number', () => fxStage.retry('fax_invalid_number'))
+
+  const v = await holidayVoucherFor(db, distId, ben.id, { fax: true })
+  if (!v.ok) return k.end(v.reason === 'no_center' ? 'fax_no_center' : 'fax_not_registered')
+
+  // הבקשה נשמרת לטיפול המשרד כשהפקס לא נשלח (כשל, או מתג "רישום בקשה בלבד").
+  // ת"ז לא נשמרת: רק שלוש ספרות אחרונות.
+  const queueRequest = async (reason: 'register_only' | 'send_failed'): Promise<TlResult> => {
+    const saved = await saveFaxRequest(db, {
+      distributionId: distId, beneficiaryId: ben.id, recipientId: v.recipientId, familyName: v.familyName,
+      idLast3: idKey.slice(-3), fax: fxStage.value, center: v.centerLabel, reason,
+    })
+    console.log(`${LOG} callId=${callId} ben=${ben.id} fax request ${saved ? 'saved' : 'SAVE FAILED'} reason=${reason}`)
+    return k.end(saved ? 'fax_queued' : 'fax_failed')
+  }
+  if (await getFaxMode(db, distId) === 'register') return queueRequest('register_only')
+
+  // ⚠️ insert ולא upsert: ההתנגשות על המפתח היא הנעילה עצמה (גם מול שתי שיחות במקביל).
+  const now = new Date().toISOString()
+  const { error } = await db.from('app_settings').insert({ key: dayKey, value: owner, updated_at: now })
+  if (error) {
+    console.log(`${LOG} callId=${callId} ben=${ben.id} fax lock lost`)
+    return k.end('fax_already_today')
   }
   const res = await sendFax({
     to: fxStage.value, pdfBase64: Buffer.from(v.pdf).toString('base64'), fileName: 'voucher.pdf', ref: v.recipientId,
   })
   if (!res.ok) {
     console.error(`${LOG} callId=${callId} ben=${ben.id} fax failed: ${res.code ?? res.error}`)
-    if (lockKey) await db.from('app_settings').delete().eq('key', lockKey)
-    return k.end('fax_failed')
+    await db.from('app_settings').delete().eq('key', dayKey)
+    return queueRequest('send_failed')
   }
   console.log(`${LOG} callId=${callId} ben=${ben.id} fax queued`)
   return k.end('fax_sent')
