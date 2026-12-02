@@ -4,30 +4,27 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { syncChildrenOfBeneficiary } from '@/lib/lineageFamilyChildren'
 import { invalidateLineageCache } from '@/lib/lineageSync'
-import { fetchAllRows } from '@/lib/fetchAllRows'
 import { guardDowngrade } from '@/lib/lineageStatusGuard'
-import { planApproveChain, type ApproveChainNode } from '@/lib/lineageApproveChain'
+import { planSmartApproval } from '@/lib/lineageSmartApprove'
+import { loadSmartInputs, runSmartApproval } from '@/lib/lineageSmartApproveRun'
+import { logActivity } from '@/lib/activityLog'
+import { ACTION_APPROVED } from '@/lib/lineageNewTree'
 
 export const dynamic = 'force-dynamic'
 
 /**
- * טוען את הצמתים ומחזיר את מה שיאושר אם יאושר הנרשם.
+ * טוען את העץ ומחזיר את "האישור החכם": מה יאושר ומה יאוחד אם יאושר הנרשם.
  *
- * 🔴 משמש גם את התצוגה המקדימה וגם את הביצוע, דרך אותה planApproveChain.
- * שתי הגדרות מקבילות של "מה עומד להתאשר" נפרדות בתיקון הבא, ואז האזהרה
- * מבטיחה דבר אחד והשרת עושה אחר.
+ * 🔴 אותה planSmartApproval משמשת את התצוגה המקדימה ואת הביצוע
+ * (runSmartApproval מחשב אותה מחדש) — מה שהמנהל רואה הוא מה שקורה.
  */
-async function loadPlan(admin: NonNullable<ReturnType<typeof getServiceClient>>, beneficiaryId: string) {
+async function loadPlan(admin: NonNullable<ReturnType<typeof getServiceClient>>, beneficiaryId: string, isAdmin: boolean) {
   const { data: ben } = await admin.from('beneficiaries')
     .select('lineage_node_id').eq('id', beneficiaryId).maybeSingle()
   const nodeId = (ben as { lineage_node_id?: string | null } | null)?.lineage_node_id ?? null
-  if (!nodeId) return { nodeId: null, plan: [] }
-
-  // ⚠️ שליפה בדפים: תקרת 1000 של PostgREST הייתה קוטעת את העץ בשקט, והשרשרת
-  // הייתה נעצרת באמצע — האזהרה הייתה מציגה פחות דורות ממה שבאמת ישתנו.
-  const { rows } = await fetchAllRows<ApproveChainNode>((from, to) =>
-    admin.from('lineage_nodes').select('id, name, parent_id, generation, status').range(from, to))
-  return { nodeId, plan: planApproveChain(new Map(rows.map(n => [n.id, n])), nodeId) }
+  if (!nodeId) return { nodeId: null, plan: null }
+  const { nodes, notDup } = await loadSmartInputs(admin)
+  return { nodeId, plan: planSmartApproval(nodes, nodeId, notDup, { isAdmin }) }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -38,25 +35,31 @@ async function loadPlan(admin: NonNullable<ReturnType<typeof getServiceClient>>,
 // הלחיצה — ולא לגלות בדיעבד שצבע חצי ענף.
 // ─────────────────────────────────────────────────────────────────────────────
 export async function GET(request: NextRequest) {
-  if (!(await requirePermission('lineage', 'edit'))) return forbidden()
+  const staff = await requirePermission('lineage', 'edit')
+  if (!staff) return forbidden()
   const beneficiaryId = request.nextUrl.searchParams.get('beneficiaryId') ?? ''
   if (!beneficiaryId) return NextResponse.json({ error: 'חסר מזהה' }, { status: 400 })
 
   const admin = getServiceClient()
   if (!admin) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
 
-  const { nodeId, plan } = await loadPlan(admin, beneficiaryId)
+  const { nodeId, plan } = await loadPlan(admin, beneficiaryId, staff.role === 'admin')
+  const chain = plan?.steps ?? []
   return NextResponse.json({
     hasNode: !!nodeId,
-    chain: plan,
+    chain,
     // כמה מהם אבות ולא הנרשם עצמו — זה המספר שמפתיע, ולכן הוא מוחזר בנפרד.
-    ancestors: plan.filter(s => !s.isSelf).length,
+    ancestors: chain.filter(s => !s.isSelf).length,
+    // כפילויות על השרשרת: auto מתאחדות לבד, השאר מחכות לסימון בחלונית.
+    merges: plan?.merges ?? [],
+    mergedTotal: plan?.mergedTotal ?? 0,
   })
 }
 
 export async function POST(request: NextRequest) {
-  if (!(await requirePermission('lineage', 'edit'))) return forbidden()
-  let body: { beneficiaryId?: string; approved?: boolean }
+  const staff = await requirePermission('lineage', 'edit')
+  if (!staff) return forbidden()
+  let body: { beneficiaryId?: string; approved?: boolean; acceptMerges?: unknown }
   try { body = await request.json() } catch { return NextResponse.json({ error: 'בקשה לא תקינה' }, { status: 400 }) }
   const beneficiaryId = String(body.beneficiaryId ?? '')
   const approved = !!body.approved
@@ -84,21 +87,26 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, updated: 1 })
   }
 
-  // אישור: מאמתים את הצומת של הנרשם וכל שרשרת האבות ה"ממתינים" מעליו עד הצומת
-  // המאומת הראשון.
-  //
-  // ⚠️ אותה planApproveChain שמזינה את התצוגה המקדימה — כדי שמה שהמנהל אישר
-  // באזהרה יהיה בדיוק מה שקורה. בעבר זה היה לולאת while נפרדת כאן, ואילו
-  // האזהרה הייתה מחשבת לבד, שתי ההגדרות היו נפרדות בתיקון הראשון.
-  const { plan } = await loadPlan(admin, beneficiaryId)
-  let updated = 0
-  if (plan.length) {
-    const ids = plan.map(s => s.id)
-    const { error } = await admin.from('lineage_nodes').update({ status: 'verified' }).in('id', ids)
-    if (!error) updated = ids.length
-    else console.error('[approve-lineage] update failed:', error.message)
+  // אישור: "האישור החכם" — מאחדים כפילויות על השרשרת (רמה A לבד, השאר רק
+  // כשסומנו בחלונית), ואז מאמתים את הצומת של הנרשם וכל אבותיו הממתינים.
+  // ⚠️ allowRejected: מכרטסת המשפחה גם צומת שנדחה בעבר מתאשר — כך היה תמיד.
+  const accept = Array.isArray(body.acceptMerges) ? body.acceptMerges.filter((x): x is string => typeof x === 'string') : []
+  const run = await runSmartApproval(admin, {
+    startNodeId: nodeId, userId: staff.userId, isAdmin: staff.role === 'admin', accept, source: 'staff', allowRejected: true,
+  })
+  if (!run.ok) console.error('[approve-lineage] smart approval failed:', run.error)
+  const updated = run.approved.length
+  if (updated || run.merged) {
+    const { data: who } = await admin.from('beneficiaries').select('full_name, family_name').eq('id', beneficiaryId).maybeSingle()
+    const w = who as { full_name?: string | null; family_name?: string | null } | null
+    await logActivity(admin, {
+      userId: staff.userId, action: ACTION_APPROVED, entityType: 'lineage_node', entityId: run.plan.selfId ?? nodeId,
+      details: {
+        batchId: run.batchId, selfId: run.plan.selfId ?? nodeId, selfName: `${w?.full_name ?? ''} ${w?.family_name ?? ''}`.trim(),
+        ids: run.approved, count: updated, merged: run.merged, movedFamilies: run.movedFamilies, beneficiaryId, from: 'beneficiary',
+      },
+    })
   }
-  if (updated) invalidateLineageCache()
 
   // ── הילדים שהמשפחה הזינה נכנסים לעץ כמאושרים ──
   // ⚠️ החיסכון האמיתי: היחוס של הילדים *הוא* היחוס של המשפחה שאושרה כעת, ואין
@@ -117,5 +125,5 @@ export async function POST(request: NextRequest) {
     console.error('[approve-lineage] children sync failed:', e)
   }
 
-  return NextResponse.json({ ok: true, updated, children })
+  return NextResponse.json({ ok: true, updated, merged: run.merged, batchId: run.batchId, children })
 }

@@ -9,6 +9,7 @@ import { approvalEmail, docsPendingEmail } from '@/lib/emailTemplates'
 import { useDocTypes } from '@/lib/useDocTypes'
 import { useToast } from '@/components/ui/Toast'
 import { NOTES_CHANGED_EVENT } from './BeneficiaryNotesChat'
+import { SmartMergeList, type SmartMergeView } from '@/components/lineage/SmartMergeList'
 
 const PENDING_SET: EligibilityStatus[] = ['pending']
 
@@ -148,7 +149,7 @@ export default function StatusControl({ id, status, advance, readOnly }: {
       }).catch(() => {})
       void fetch('/api/admin/approve-lineage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ beneficiaryId: id, approved: next === 'approved' }),
+        body: JSON.stringify({ beneficiaryId: id, approved: next === 'approved', acceptMerges: [...acceptRef.current] }),
       }).catch(() => {})
 
       // טיפול בצאצא ממתין מתוך הכרטסת → קפיצה לצאצא הממתין הבא.
@@ -177,6 +178,16 @@ export default function StatusControl({ id, status, advance, readOnly }: {
   // דבר אחד בזמן שהשרת עושה אחר.
   const [chainWarn, setChainWarn] = useState<{ id: string; name: string; generation: number; isSelf: boolean }[] | null>(null)
   const [loadingChain, setLoadingChain] = useState(false)
+  // 🔗 האישור החכם: כפילויות על השרשרת שיתאחדו (auto) או שמחכות לסימון.
+  const [merges, setMerges] = useState<SmartMergeView[]>([])
+  const [accept, setAccept] = useState<Set<string>>(new Set())
+  const acceptRef = useRef<Set<string>>(new Set())
+  const toggleAccept = (key: string) => setAccept(prev => {
+    const nx = new Set(prev)
+    if (nx.has(key)) nx.delete(key); else nx.add(key)
+    acceptRef.current = nx
+    return nx
+  })
 
   const handleOptionClick = async (next: EligibilityStatus) => {
     setOpen(false)
@@ -192,7 +203,10 @@ export default function StatusControl({ id, status, advance, readOnly }: {
         setLoadingChain(false)
         // ⚠️ רק כשיש *אבות* שיושפעו. אישור שנוגע בנרשם בלבד אינו מפתיע איש,
         // ואזהרה עליו הייתה הופכת לרעש שלומדים ללחוץ עליו בלי לקרוא.
-        if (res.ok && (d.ancestors ?? 0) > 0) { setChainWarn(d.chain); return }
+        // 🔗 ונפתחת גם כשיש כפילות בשרשרת — האיחוד הוא פעולה שהמנהל צריך לראות.
+        const ms = (res.ok && Array.isArray(d.merges) ? d.merges : []) as SmartMergeView[]
+        acceptRef.current = new Set(); setAccept(new Set()); setMerges(ms)
+        if (res.ok && ((d.ancestors ?? 0) > 0 || ms.length > 0)) { setChainWarn(d.chain ?? []); return }
       } catch {
         setLoadingChain(false)
         // ⚠️ כשל בתצוגה המקדימה אינו חוסם אישור — הוא רק מוותר על האזהרה.
@@ -419,13 +433,15 @@ export default function StatusControl({ id, status, advance, readOnly }: {
             <div className="mb-3 flex items-start gap-2.5">
               <AlertTriangle size={20} className="mt-0.5 shrink-0 text-amber-500" />
               <div>
-                <h2 className="text-sm font-bold text-slate-900">שים לב — האישור לא נעצר בו</h2>
+                <h2 className="text-sm font-bold text-slate-900">{chainWarn.some(s => !s.isSelf) ? 'שים לב — האישור לא נעצר בו' : 'אישור יחוס'}</h2>
                 <p className="mt-1 text-[12.5px] leading-relaxed text-slate-600">
                   יחוס אינו מוכח אם חוליה אחת בשרשרת אינה מאומתת. לכן אישור הצאצא הזה יאשר
                   גם את <strong>{chainWarn.filter(s => !s.isSelf).length} הדורות שמעליו</strong> שעדיין ממתינים לאימות.
                 </p>
               </div>
             </div>
+
+            <SmartMergeList merges={merges} accept={accept} onToggle={toggleAccept} disabled={saving} />
 
             <p className="mb-1.5 text-[11px] font-bold text-slate-500">כל מי שיאושר, לפי הסדר:</p>
             <ol className="mb-4 overflow-hidden rounded-xl border border-slate-200">
@@ -449,7 +465,8 @@ export default function StatusControl({ id, status, advance, readOnly }: {
                 disabled={saving}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-green-700 disabled:opacity-50">
                 {saving && <Loader2 size={13} className="animate-spin" />}
-                אשר את כל {chainWarn.length} הדורות
+                {chainWarn.length > 1 ? `אשר את כל ${chainWarn.length} הדורות` : 'אשר'}
+                {merges.some(m => m.allowed && (m.auto || accept.has(m.key))) && ' ואחד כפילויות'}
               </button>
             </div>
           </div>

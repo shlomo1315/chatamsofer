@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { fetchAllRows } from '@/lib/fetchAllRows'
@@ -9,9 +8,13 @@ import {
   ACTION_BULK_REJECTED, ACTION_BULK_REJECT_UNDONE, MAX_BULK_ROOTS, cleanRootIds, type BulkBatch,
 } from '@/lib/lineageBulkReject'
 import {
-  ACTION_APPROVED, ACTION_REJECTED, ACTION_UNDONE, batchNote, buildLog, checkUndo, generationStats, isBlocked,
-  planNewTreeApproval, planNewTreeRejection, cleanRejectReason, registrantsToReject, type NewTreeNode,
+  ACTION_APPROVED, ACTION_REJECTED, ACTION_UNDONE, UNDO_WINDOW_MS, buildLog, checkUndo, generationStats, 
+  planNewTreeRejection, planNewTreePending, ACTION_PENDING, cleanRejectReason, registrantsToReject, type NewTreeNode,
 } from '@/lib/lineageNewTree'
+import { runSmartApproval, undoSmartMerges } from '@/lib/lineageSmartApproveRun'
+import { findConnectCandidates, type CandBen } from '@/lib/lineageConnectCandidates'
+import { lineageIdentityKey } from '@/lib/lineageNameFormat'
+import { coupleKey } from '@/lib/lineageApprovedRef'
 
 export const dynamic = 'force-dynamic'
 
@@ -81,7 +84,13 @@ export async function GET() {
   const now = new Date()
   const isAdmin = auth.role === 'admin'
   const log = buildLog(rows, staff).slice(0, 30)
-    .map(l => ({ ...l, canUndo: !l.undone && checkUndo(nodes.rows, l.batchId, now, isAdmin).ok }))
+    .map(l => {
+      const c = checkUndo(nodes.rows, l.batchId, now, isAdmin)
+      // אצווה של איחודים בלבד: ניתנת לביטול באותו חלון זמן (5 דקות, אחר כך מנהל).
+      const mergeOnly = !c.ok && c.reason === 'gone' && (l.merged ?? 0) > 0
+        && (isAdmin || now.getTime() - Date.parse(l.at) <= UNDO_WINDOW_MS)
+      return { ...l, canUndo: !l.undone && (c.ok || mergeOnly) }
+    })
 
   return NextResponse.json({
     nodes: nodes.rows.map(n => ({ id: n.id, name: n.name, parent_id: n.parent_id, generation: n.generation, status: n.status, relation: n.relation, rejection_reason: n.rejection_reason ?? null })),
@@ -89,6 +98,7 @@ export async function GET() {
     notDup: [...notDup.set],
     log,
     rejectBatches,
+    isAdmin,
     generatedAt: now.toISOString(),
   }, { headers: { 'Cache-Control': 'no-store' } })
 }
@@ -151,7 +161,7 @@ export async function POST(req: NextRequest) {
   const admin = getServiceClient()
   if (!admin) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
 
-  const body = await req.json().catch(() => null) as { action?: string; nodeId?: string; batchId?: string; reason?: unknown } | null
+  const body = await req.json().catch(() => null) as { action?: string; nodeId?: string; batchId?: string; reason?: unknown; acceptMerges?: unknown; parentId?: unknown; name?: unknown; relation?: unknown } | null
   if (!body) return NextResponse.json({ error: 'בקשה לא תקינה' }, { status: 400 })
 
   if (body.action === 'bulk-preview' || body.action === 'bulk-reject' || body.action === 'bulk-undo') {
@@ -167,34 +177,23 @@ export async function POST(req: NextRequest) {
     const self = nodes.find(n => n.id === nodeId)
     if (!self) return NextResponse.json({ error: 'האדם לא נמצא בעץ' }, { status: 404 })
 
-    const notDup = await loadNotDup(admin)
-    if (notDup.error) return NextResponse.json({ error: 'שגיאה בטעינת הכפילויות' }, { status: 500 })
-
-    const plan = planNewTreeApproval(nodes, nodeId, notDup.set)
-    if (!plan.steps.length) return NextResponse.json({ error: 'האדם כבר מאושר' }, { status: 409 })
-    if (isBlocked(plan)) return NextResponse.json({ error: 'יש בעיה בשרשרת. אי אפשר לאשר', blocked: plan.blocked }, { status: 409 })
-
-    const ids = plan.steps.map(s => s.id)
-    const batchId = randomUUID()
-    const at = new Date().toISOString()
-    const patch = {
-      status: 'verified', approval_source: 'staff', approved_at: at, approved_by: staff.userId,
-      approval_note: batchNote(batchId, nodeId), updated_at: at,
-    }
-    let changed = 0
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      // ⚠️ .eq('status','pending') — לא דורסים מי שאושר בינתיים ע"י אחר
-      const { data, error } = await admin.from('lineage_nodes').update(patch)
-        .in('id', ids.slice(i, i + CHUNK)).eq('status', 'pending').select('id')
-      if (error) return NextResponse.json({ error: error.message, changed }, { status: 500 })
-      changed += data?.length ?? 0
-    }
-    invalidateLineageCache()
-    await logActivity(admin, {
-      userId: staff.userId, action: ACTION_APPROVED, entityType: 'lineage_node', entityId: nodeId,
-      details: { batchId, selfId: nodeId, selfName: self.name, ids, count: ids.length },
+    // 🔴 (02.12) "אישור חכם": כפילות על השרשרת כבר לא חוסמת — היא מתאחדת
+    // (רמה A לבד, השאר כשסומנו), ואז השרשרת מתאשרת. ראו lib/lineageSmartApprove.
+    const accept = Array.isArray(body.acceptMerges) ? body.acceptMerges.filter((x): x is string => typeof x === 'string') : []
+    const run = await runSmartApproval(admin, {
+      startNodeId: nodeId, userId: staff.userId, isAdmin: staff.role === 'admin', accept, source: 'staff',
     })
-    return NextResponse.json({ ok: true, batchId, changed, ids })
+    if (!run.ok) return NextResponse.json({ error: run.error ?? 'האישור נכשל', rejected: run.plan.rejected }, { status: 409 })
+    if (!run.approved.length && !run.merged) return NextResponse.json({ error: 'האדם כבר מאושר' }, { status: 409 })
+    const selfId = run.plan.selfId ?? nodeId
+    await logActivity(admin, {
+      userId: staff.userId, action: ACTION_APPROVED, entityType: 'lineage_node', entityId: selfId,
+      details: {
+        batchId: run.batchId, selfId, selfName: self.name, ids: run.approved, count: run.approved.length,
+        merged: run.merged, movedFamilies: run.movedFamilies,
+      },
+    })
+    return NextResponse.json({ ok: true, batchId: run.batchId, changed: run.approved.length, ids: run.approved, selfId, merged: run.merged, movedFamilies: run.movedFamilies })
   }
 
   if (body.action === 'reject') {
@@ -249,10 +248,112 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, changed, ids, registrants: regIds.length })
   }
 
+  // ── "הוסף דור מתחתיו" (קליק ימני) ──
+  // דור חדש ומאושר תחת אב מאושר. ⚠️ דורות 2–5 נקבעים בקובץ המאושר בלבד.
+  // שם שכבר קיים תחת אותו אב — לא נוצר כפיל: מחזירים את הקיים, והמסך מציע לאשר אותו.
+  if (body.action === 'add-child') {
+    const parentId = typeof body.parentId === 'string' ? body.parentId : ''
+    const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : ''
+    const relation = body.relation === 'חתן' ? 'חתן' : 'בן'
+    const parent = nodes.find(n => n.id === parentId)
+    if (!parent) return NextResponse.json({ error: 'האב לא נמצא בעץ' }, { status: 404 })
+    if (parent.status !== 'verified') return NextResponse.json({ error: 'מוסיפים דור רק מתחת לדור מאושר' }, { status: 409 })
+    if (name.length < 2 || name.length > 150) return NextResponse.json({ error: 'שם חובה (2–150 תווים)' }, { status: 400 })
+    const generation = parent.generation + 1
+    if (generation <= 5) return NextResponse.json({ error: 'דורות 2–5 נקבעים בקובץ המאושר. מוסיפים אותם במסך "המאושרים בעץ"' }, { status: 409 })
+
+    const idKey = lineageIdentityKey(name), cKey = coupleKey(name)
+    const twin = nodes.find(n => n.parent_id === parentId && n.status !== 'rejected'
+      && ((idKey && lineageIdentityKey(n.name) === idKey) || (cKey && coupleKey(n.name) === cKey)))
+    if (twin) return NextResponse.json({ error: 'כבר קיים תחתיו דור בשם הזה', existing: { id: twin.id, name: twin.name, status: twin.status } }, { status: 409 })
+
+    const at = new Date().toISOString()
+    const { data, error } = await admin.from('lineage_nodes').insert({
+      name, parent_id: parentId, generation, relation, status: 'verified',
+      approval_source: 'staff', approved_at: at, approved_by: staff.userId, updated_at: at,
+    }).select('id').single()
+    if (error || !data) return NextResponse.json({ error: error?.message ?? 'יצירת הדור נכשלה' }, { status: 500 })
+    invalidateLineageCache()
+    await logActivity(admin, {
+      userId: staff.userId, action: 'lineage_node_added', entityType: 'lineage_node', entityId: data.id,
+      details: { name, parentId, parentName: parent.name, generation, relation, from: 'new-tree' },
+    })
+    return NextResponse.json({ ok: true, id: data.id, generation })
+  }
+
+  // ── "מי כתב את השם הזה?" — משפחות לחיבור לדור (הצעה בלבד) ──
+  if (body.action === 'candidates') {
+    const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+    const target = nodes.find(n => n.id === nodeId)
+    if (!target) return NextResponse.json({ error: 'האדם לא נמצא בעץ' }, { status: 404 })
+    const bens = await fetchAllRows<CandBen>((f, t) => admin.from('beneficiaries')
+      .select('id, full_name, family_name, lineage_node_id, lineage_chain, eligibility_status').order('id').range(f, t))
+    if (bens.error) return NextResponse.json({ error: 'שגיאה בטעינת המשפחות' }, { status: 500 })
+    return NextResponse.json({ candidates: findConnectCandidates(target, nodes, bens.rows) }, { headers: { 'Cache-Control': 'no-store' } })
+  }
+
+  // ── "החזר לממתין" (קליק ימני) ──
+  // הדור וכל המאושרים שמתחתיו (אין מאושר מתחת לממתין). דור שנדחה — חוזר עם הענף
+  // שנדחה איתו, והנרשמים שנפסלו באותה דחייה (אותה סיבה) חוזרים לממתין.
+  if (body.action === 'pending') {
+    const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+    const self = nodes.find(n => n.id === nodeId)
+    if (!self) return NextResponse.json({ error: 'האדם לא נמצא בעץ' }, { status: 404 })
+    const ids = planNewTreePending(nodes, nodeId)
+    if (!ids.length) return NextResponse.json({ error: 'כבר ממתין' }, { status: 409 })
+
+    // 🔴 (02.12) אב משותף מהקובץ המאושר לא יורד לממתין — זה מנתק ענף שלם מהבורר.
+    const guard = await guardDowngrade(admin, ids, 'pending', nodes as unknown as GuardNode[])
+    const skip = new Set(guard.filter(k => k.reason !== 'verified_below').map(k => k.id))
+    if (skip.has(nodeId)) return NextResponse.json({ error: protectedMessage(guard), protected: guard }, { status: 409 })
+    const todo = ids.filter(id => !skip.has(id))
+
+    const wasRejected = self.status === 'rejected'
+    const reason = self.rejection_reason ?? null
+    const at = new Date().toISOString()
+    let changed = 0
+    for (let i = 0; i < todo.length; i += CHUNK) {
+      const { data, error } = await admin.from('lineage_nodes').update({
+        status: 'pending', approval_source: null, approved_at: null, approved_by: null, approval_note: null,
+        rejection_reason: null, rejected_at: null, rejected_by: null, updated_at: at,
+      }).in('id', todo.slice(i, i + CHUNK)).select('id')
+      if (error) return NextResponse.json({ error: error.message, changed }, { status: 500 })
+      changed += data?.length ?? 0
+    }
+
+    let registrants = 0
+    if (wasRejected) {
+      for (let i = 0; i < todo.length; i += CHUNK) {
+        let q = admin.from('beneficiaries').update({ eligibility_status: 'pending', rejection_reason: null, rejected_at: null, rejected_by: null })
+          .in('lineage_node_id', todo.slice(i, i + CHUNK)).eq('eligibility_status', 'rejected')
+        q = reason ? q.eq('rejection_reason', reason) : q.is('rejection_reason', null)
+        const { data, error } = await q.select('id')
+        if (error) console.error('[new-tree pending] registrants:', error.message)
+        registrants += data?.length ?? 0
+      }
+    }
+    invalidateLineageCache()
+    await logActivity(admin, {
+      userId: staff.userId, action: ACTION_PENDING, entityType: 'lineage_node', entityId: nodeId,
+      details: { selfId: nodeId, selfName: self.name, ids: todo, count: changed, wasRejected, registrants, keptProtected: [...skip] },
+    })
+    return NextResponse.json({ ok: true, changed, ids: todo, registrants, keptProtected: skip.size })
+  }
+
   if (body.action === 'undo') {
     const batchId = typeof body.batchId === 'string' ? body.batchId : ''
     if (!batchId) return NextResponse.json({ error: 'חסר מזהה אישור' }, { status: 400 })
     const check = checkUndo(nodes, batchId, new Date(), staff.role === 'admin')
+    // אצווה שכולה איחודים (כל השרשרת כבר הייתה מאושרת) — אין צמתים להחזיר, רק איחודים.
+    if (!check.ok && check.reason === 'gone') {
+      const restored = await undoSmartMerges(admin, batchId)
+      if (!restored) return NextResponse.json({ error: check.error, reason: check.reason }, { status: 409 })
+      await logActivity(admin, {
+        userId: staff.userId, action: ACTION_UNDONE, entityType: 'lineage_node', entityId: null,
+        details: { batchId, ids: [], count: 0, unmerged: restored },
+      })
+      return NextResponse.json({ ok: true, changed: 0, unmerged: restored })
+    }
     if (!check.ok) return NextResponse.json({ error: check.error, reason: check.reason }, { status: 409 })
 
     // 🔴 (02.12) ביטול אצווה אינו מוריד אב מהקובץ המאושר שנכלל בה — הוא נשאר
@@ -273,12 +374,14 @@ export async function POST(req: NextRequest) {
       if (error) return NextResponse.json({ error: error.message, changed }, { status: 500 })
       changed += data?.length ?? 0
     }
+    // והאיחודים של אותה אצווה חוזרים למקומם (אם היו).
+    const unmerged = await undoSmartMerges(admin, batchId)
     invalidateLineageCache()
     await logActivity(admin, {
       userId: staff.userId, action: ACTION_UNDONE, entityType: 'lineage_node', entityId: check.ids[0],
-      details: { batchId, ids: check.ids, count: changed },
+      details: { batchId, ids: check.ids, count: changed, unmerged },
     })
-    return NextResponse.json({ ok: true, changed })
+    return NextResponse.json({ ok: true, changed, unmerged })
   }
 
   return NextResponse.json({ error: 'פעולה לא מוכרת' }, { status: 400 })

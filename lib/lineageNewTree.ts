@@ -141,6 +141,8 @@ export interface LogEntry {
   at: string
   by: string
   undone: boolean
+  /** כמה כפילויות אוחדו באותו אישור (האישור החכם). */
+  merged?: number
 }
 
 interface LogRow { action: string; user_id: string | null; created_at: string; details: Record<string, unknown> | null }
@@ -158,6 +160,7 @@ export function buildLog(rows: LogRow[], staff: Map<string, string>): LogEntry[]
       at: r.created_at,
       by: (r.user_id && staff.get(r.user_id)) || 'משתמש',
       undone: undone.has(String(r.details?.batchId ?? '')),
+      merged: Number(r.details?.merged ?? 0),
     }))
     .sort((a, b) => b.at.localeCompare(a.at))
 }
@@ -214,4 +217,36 @@ export function effectiveEligibility(
 ): { status: string | null; reason: string | null } {
   if (linkedNode?.status === 'rejected') return { status: 'rejected', reason: linkedNode.rejection_reason ?? null }
   return { status: eligibility, reason: null }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// "החזר לממתין" מהקליק הימני (02.12).
+//
+// הכלל: אין מאושר מתחת לממתין. לכן החזרת דור לממתין מחזירה גם את כל המאושרים
+// שמתחתיו. ודור שנדחה — חוזר יחד עם הענף שנדחה *איתו* (אותה סיבת דחייה);
+// צאצא שנדחה בנפרד, מסיבה אחרת, נשאר נדחה.
+// ─────────────────────────────────────────────────────────────────────────────
+export const ACTION_PENDING = 'lineage_chain_pending'
+
+export function planNewTreePending(
+  nodes: Pick<NewTreeNode, 'id' | 'parent_id' | 'status' | 'rejection_reason'>[], nodeId: string,
+): string[] {
+  const self = nodes.find(n => n.id === nodeId)
+  if (!self) return []
+  const kids = new Map<string, string[]>()
+  for (const n of nodes) if (n.parent_id) kids.set(n.parent_id, [...(kids.get(n.parent_id) ?? []), n.id])
+  const byId = new Map(nodes.map(n => [n.id, n]))
+  const seen = new Set<string>([nodeId])
+  const stack = [nodeId]
+  while (stack.length) {
+    for (const k of kids.get(stack.pop()!) ?? []) if (!seen.has(k)) { seen.add(k); stack.push(k) }
+  }
+  const selfReason = self.status === 'rejected' ? (self.rejection_reason ?? null) : undefined
+  return [...seen].filter(id => {
+    const n = byId.get(id)
+    if (!n) return false
+    if (id === nodeId) return n.status !== 'pending'
+    if (n.status === 'verified') return true
+    return n.status === 'rejected' && selfReason !== undefined && (n.rejection_reason ?? null) === selfReason
+  })
 }
