@@ -1,5 +1,5 @@
 'use client'
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState, useEffect, useTransition } from 'react'
 import { toRegistrationRow } from '@/lib/distributionRow'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -26,6 +26,7 @@ import Pagination from '@/components/ui/Pagination'
 import { useTablePagination } from '@/lib/useTablePagination'
 import CityBreakdown from './CityBreakdown'
 import CenterLiveBreakdown from './CenterLiveBreakdown'
+import { centerCountsFrom, type CenterCounts } from '@/lib/centerLiveCounts'
 import HolidayToolsTabs from './HolidayToolsTabs'
 import GatesPanel from './GatesPanel'
 
@@ -185,10 +186,19 @@ export default function HolidayRegistrations({
 
   // ── המוקדים הפתוחים בחלוקה — לבורר השיוך הידני שבתא ──
   // ⚠️ נטענים פעם אחת ברמת המסך ומועברים לטבלה, ולא לכל שורה בנפרד.
+  // 🔴 אותה בקשה מביאה גם את הספירה לפי מוקד לפילוח החי: ספירה ב-SQL
+  // מגיעה מיד, בלי לחכות ל-6,000 השורות שנטענות ברקע.
   const [centerOptions, setCenterOptions] = useState<CenterOption[]>([])
+  const [centerCounts, setCenterCounts] = useState<CenterCounts | null>(null)
+  // ⚠️ מונה רענון: כל העלאה טוענת מחדש. statsFor = המונה שנטען בפועל,
+  // וההפרש ביניהם הוא "בטעינה" — בלי setState סינכרוני בגוף ה-effect.
+  const [statsTick, setStatsTick] = useState(0)
+  const [statsFor, setStatsFor] = useState(-1)
+  // ⚠️ שיוך ידני משנה ספירה — טוענים שוב גם בלי Realtime.
+  const overridesKey = Object.keys(centerOverrides).length
   useEffect(() => {
-    if (!canEdit) return
     let alive = true
+    const tick = statsTick
     void fetch(`/api/admin/holiday-centers?distribution_id=${encodeURIComponent(distributionId)}`,
       { cache: 'no-store' })
       .then(r => r.json())
@@ -198,6 +208,9 @@ export default function HolidayRegistrations({
         openIds?: string[]
       }) => {
         if (!alive) return
+        setStatsFor(tick)
+        if (d.counts) setCenterCounts(centerCountsFrom(d.centers ?? [], d.counts))
+        if (!canEdit) return
         // ⚠️ רק המוקדים שנפתחו *בחלוקה הזו*: שיוך למוקד שאינו פתוח בה
         // היה שולח משפחה למקום שלא מחלק בחג הנוכחי.
         const open = new Set(d.openIds ?? [])
@@ -208,9 +221,10 @@ export default function HolidayRegistrations({
             full: c.capacity != null && (d.counts?.[c.id] ?? 0) >= c.capacity,
           })))
       })
-      .catch(() => {})
+      // ⚠️ כישלון: הפילוח נופל לשורות כשכולן כאן — לא נתקע בטעינה.
+      .catch(() => { if (alive) setStatsFor(tick) })
     return () => { alive = false }
-  }, [canEdit, distributionId])
+  }, [canEdit, distributionId, statsTick, overridesKey])
 
   const allRows = useMemo(() => {
     const base = extraRows.length
@@ -224,6 +238,9 @@ export default function HolidayRegistrations({
     return base.map(r => (centerOverrides[r.id] ? { ...r, ...centerOverrides[r.id] } : r))
   }, [rows, extraRows, centerOverrides])
 
+  // ⚠️ מונה לרענון ידני: router.refresh לבדו מחדש רק את 250 הראשונות,
+  // ושינוי בשורה ישנה יותר אינו משנה את rowsKey ולכן לא נטען מחדש.
+  const [restTick, setRestTick] = useState(0)
   useEffect(() => {
     // ⚠️ פחות מ-250 = כל הרשימה כבר כאן, אין מה להשלים.
     if (rows.length < 250) return
@@ -262,7 +279,19 @@ export default function HolidayRegistrations({
     // 🔴 rowsKey ולא rows — ראו ההערה למעלה. תלות במערך עצמו היא
     // הלולאה שהפילה את המסך.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [distributionId, rowsKey])
+  }, [distributionId, rowsKey, restTick])
+
+  // ── רענון נתונים ידני ──
+  // ⚠️ שלושת המקורות יחד: העמוד הראשון (שרת), השלמת הרקע והספירה לפי
+  // מוקד. הכפתור נעול עד שכולם חזרו, כך שלחיצות חוזרות לא מצטברות.
+  const [routerRefreshing, startRefresh] = useTransition()
+  const refreshing = routerRefreshing || loadingRest || statsFor !== statsTick
+  const refreshAll = () => {
+    if (refreshing) return
+    setStatsTick(t => t + 1)
+    setRestTick(t => t + 1)
+    startRefresh(() => router.refresh())
+  }
 
   // ── רענון חי ──
   //
@@ -277,7 +306,11 @@ export default function HolidayRegistrations({
   useEffect(() => {
     const supabase = createClient()
     let t: ReturnType<typeof setTimeout> | null = null
-    const debounced = () => { if (t) clearTimeout(t); t = setTimeout(() => router.refresh(), 800) }
+    // ⚠️ גם הספירה לפי מוקד — היא אינה חלק מ-router.refresh.
+    const debounced = () => {
+      if (t) clearTimeout(t)
+      t = setTimeout(() => { router.refresh(); setStatsTick(n => n + 1) }, 800)
+    }
     const ch = supabase
       .channel(`distribution-live-${distributionId}`)
       .on('postgres_changes',
@@ -888,7 +921,14 @@ export default function HolidayRegistrations({
       {/* ── פילוח לפי עיר ── */}
       {/* 🔴 פילוח המוקדים — השאלה המרכזית בשלב הבחירה: לאן המשפחות
           הולכות ואיפה צפוי עומס. מוצג רק כשמישהו כבר בחר. */}
-      <CenterLiveBreakdown rows={allRows} total={totalCount ?? allRows.length} />
+      <CenterLiveBreakdown
+        counts={centerCounts}
+        rows={allRows}
+        complete={!loadingRest && allRows.length >= (totalCount ?? allRows.length)}
+        total={totalCount ?? allRows.length}
+        onRefresh={refreshAll}
+        refreshing={refreshing}
+      />
 
       <CityBreakdown cities={cities} selected={city} onSelect={setCity} />
 
