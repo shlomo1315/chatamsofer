@@ -12,6 +12,9 @@ import { AlertTriangle, ChevronLeft, GitBranch, Loader2 } from 'lucide-react'
 import { LineageBuilder, type LineageResult } from '@/components/lineage/LineageBuilder'
 import { useFailedGeneration } from '@/components/portal/useFailedGeneration'
 import { registrantGeneration, tooFewGenerations, tooFewMessage } from '@/lib/minGenerations'
+import { displayChain } from '@/lib/lineageDisplayChain'
+import { prefillForBuilder } from '@/lib/lineageBuilderChain'
+import { rel } from '@/lib/lineageChainEdit'
 
 export type PortalChain = { generation: number; name: string; relation: 'son' | 'son_in_law' | null }[]
 
@@ -26,7 +29,10 @@ export function LineageCheckCard({ chain, selfName, onChainUpdated }: {
   const [err, setErr] = useState('')
   const [sent, setSent] = useState(false)
 
-  const names = Array.isArray(chain) ? chain.filter(c => c?.name?.trim()) : []
+  // 🔴 אותה שרשרת כמו בכל המסכים (displayChain): ממוינת, בלי שמות ריקים ובלי מספרי דור כפולים
+  const names = displayChain(chain, null)
+  // ⚠️ לבורר נטענים רק האבות, בלי הנרשם (האחרון): אחרת הוא נטען כ"אב" ומוסיף את עצמו שוב
+  const prefill = prefillForBuilder(names).map(c => ({ name: c.name, relation: rel(c.relation) }))
   // רק הדור שהבדיקה קבעה כשגוי מסומן באדום, כל השאר בלי צבע
   const failedGen = useFailedGeneration(true, names.map(c => c.name).join('|'))
   const generation = registrantGeneration(chain)
@@ -38,10 +44,13 @@ export function LineageCheckCard({ chain, selfName, onChainUpdated }: {
     try {
       const anc = (result?.ancestors ?? []).filter(a => a.name?.trim())
       const selfRel = result?.selfRelation ?? null
+      // ⚠️ כשהנרשם סימן "זה אני" הדור האחרון באבות הוא הוא, ולכן לא מוסיפים אותו שוב
+      // (כמו בהרשמה). הוספה כפולה הזיזה אותו דור אחד למטה ושיבשה את כל הספירה.
+      const selfExisting = !!result?.selfIsExisting
       const next = [
         { generation: 1, name: 'רבינו החתם סופר', relation: null as 'son' | 'son_in_law' | null },
         ...anc.map((a, i) => ({ generation: i + 2, name: a.name, relation: a.relation })),
-        ...(selfRel && selfName.trim() ? [{ generation: anc.length + 2, name: selfName, relation: selfRel }] : []),
+        ...(!selfExisting && selfRel && selfName.trim() ? [{ generation: anc.length + 2, name: selfName, relation: selfRel }] : []),
       ]
       if (anc.length === 0) { setErr('יש להשלים את שרשרת הדורות לפני השליחה'); return }
       const res = await fetch('/api/portal/lineage-fix', {
@@ -109,7 +118,7 @@ export function LineageCheckCard({ chain, selfName, onChainUpdated }: {
       ) : (
         <div className="mt-4 bg-white rounded-xl border border-slate-200 p-3">
           <p className="text-sm font-semibold text-slate-800 mb-2">בנו מחדש את שרשרת הדורות המתוקנת:</p>
-          <LineageBuilder selfName={selfName} onChange={setResult} prefillChain={names.length ? names : null} />
+          <LineageBuilder selfName={selfName} onChange={setResult} prefillChain={prefill.length ? prefill : null} />
           {err && <div className="mt-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2">{err}</div>}
           <div className="mt-3 flex gap-2">
             <button type="button" onClick={send} disabled={sending}

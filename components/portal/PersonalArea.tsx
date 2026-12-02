@@ -5,6 +5,7 @@
 // כל הערכים מנתוני המשתמש; המחלקות הפתוחות מגיעות מהאב (אותם שערים כמו בטפסים).
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { buildLineageFixText } from '@/lib/lineageFixText'
+import { displayChain } from '@/lib/lineageDisplayChain'
 import { DELETE_CONFIRM_WORD } from '@/lib/portalDeletion'
 import {
   Baby, Landmark, HeartPulse, Gift, Plus, Pencil, FileText, GitBranch, LayoutGrid, List, Users, Trash2,
@@ -37,6 +38,8 @@ export interface PersonalAreaBeneficiary {
   spouse_birth_date?: string | null
   children?: unknown[]
   lineage_chain?: { generation: number; name: string; relation?: 'son' | 'son_in_law' | null }[]
+  /** אבות שהוזנו ידנית — מצורפים לשרשרת כמו בכרטסת בניהול (displayChain). */
+  lineage_manual?: string[] | null
   lineage_fix_required?: boolean
   lineage_fixed_at?: string | null
 }
@@ -147,7 +150,9 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newOpen, delOpen, delBusy, delDone, bdWho, bdBusy])
 
-  const chain = useMemo(() => [...(b.lineage_chain ?? [])].sort((x, y) => x.generation - y.generation), [b.lineage_chain])
+  // 🔴 אותה שרשרת כמו בכרטסת בניהול ובכל המסכים (displayChain): ממוינת, בלי כפילויות דור,
+  // ועם האבות הידניים. ⚠️ עד כה כאן מוינה השרשרת הגולמית לבד, והמשפחה ראתה סדר אחר מהמשרד.
+  const chain = useMemo(() => displayChain(b.lineage_chain, null, b.lineage_manual), [b.lineage_chain, b.lineage_manual])
   const hasChildren = (b.children?.length ?? 0) > 0
 
   // מד השלמה: כל פריט הוא שדה שחסר או מסמך שלא הועלה
@@ -364,7 +369,7 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
                 {treeRows.map((g, i) => {
                   const a = ans[g.generation]
                   return (
-                    <li key={g.generation} className={`g${i % 5}${g.gap ? ' gap' : i === 0 ? ' root' : ''}${i === treeRows.length - 1 && !g.gap ? ' me' : ''}`} style={{ ['--d' as string]: i }}>
+                    <li key={g.generation} className={`${g.gap ? 'gap' : i === 0 ? 'root' : ''}${i === treeRows.length - 1 && !g.gap ? ' me' : ''}`}>
                       <div className="node">
                         <span className="av">{i === 0 && !g.gap ? 'א' : g.generation}</span>
                         <span className="tx"><small>דור {g.generation}</small><b>{g.gap ? 'חסר דור' : g.name || '[להשלים]'}{g.rel && !g.gap && <span className="rel">{g.rel}</span>}</b></span>
@@ -722,7 +727,6 @@ const CSS = `
   .pa .md-h,.pa .md-b{padding-inline:var(--s4)}
   .pa .md-f{padding:0 var(--s4) var(--s5)}
   .pa .md-f .btn{min-width:0}
-  .pa .tree li{padding-inline-start:calc(var(--d) * 12px)}
   .pa .tree.editing .node{flex-wrap:wrap}
   .pa .tree.editing .edit{width:100%;padding-inline-start:52px}
   .pa .fx{padding-inline-start:0}
@@ -731,9 +735,10 @@ const CSS = `
 /* אילן היוחסין */
 .pa .warn{font-size:12.5px;color:#8A5200;background:var(--amb-50);border-radius:12px;padding:8px 12px;margin:10px 0 8px}
 .pa .tree{list-style:none;margin:0;padding:0}
-.pa .tree li{position:relative;padding-inline-start:calc(var(--d) * 26px)}
-.pa .tree .node{position:relative;display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:16px;margin-bottom:6px;border:1px solid transparent;transition:background .15s}
-.pa .tree li:not(:first-child) .node::before{content:"";position:absolute;inset-inline-start:-12px;top:-14px;width:12px;height:36px;border-inline-start:2px solid #D8D6CF;border-bottom:2px solid #D8D6CF;border-end-start-radius:12px}
+/* 🔴 עמודה אחת ישרה: כל הדורות באותו רוחב, בלי הזחה מדורגת, וקו אנכי ישר בין המספרים */
+.pa .tree li{position:relative}
+.pa .tree .node{position:relative;display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:16px;margin-bottom:6px;border:1px solid rgba(23,21,59,.08);background:#F6F5F1;transition:background .15s}
+.pa .tree li:not(:first-child)::before{content:"";position:absolute;inset-inline-start:30px;top:-7px;width:2px;height:8px;background:#D8D6CF}
 .pa .tree .node:hover{filter:brightness(.97)}
 .pa .av{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-weight:800;font-size:13px;background:#fff;color:var(--teal);flex-shrink:0;transition:transform .2s cubic-bezier(.2,.7,.2,1)}
 .pa .tree .node:hover .av{transform:scale(1.06)}
@@ -743,12 +748,8 @@ const CSS = `
 .pa .tree small{display:block;font-size:11.5px;color:var(--soft);font-weight:600}
 .pa .tree b{font-size:15px;line-height:1.35}
 .pa .tree li.gap b{color:#8A5200;font-weight:600}
-.pa .tree li.g0 .node{background:#E9E6F7}
-.pa .tree li.g1 .node{background:#E3EEF4}
-.pa .tree li.g2 .node{background:#E4F1EA}
-.pa .tree li.g3 .node{background:#F6EEDC}
-.pa .tree li.g4 .node{background:#EDE6F2}
-.pa .tree .node{border-color:rgba(23,21,59,.06)}
+.pa .tree li.gap .node{background:var(--amb-50);border:1.5px dashed #E8BE6E}
+.pa .tree li.me .node{background:var(--ind-50);border-color:rgba(47,40,150,.18)}
 .pa .tree li.me .av{background:var(--ind);color:#fff}
 .pa .tree .rel{display:inline-block;font-size:11.5px;font-weight:700;border-radius:99px;padding:1px 10px;margin-inline-start:8px;background:#fff;color:var(--navy);border:1px solid rgba(23,21,59,.15);vertical-align:middle}
 .pa .tree .edit{display:flex;gap:6px}

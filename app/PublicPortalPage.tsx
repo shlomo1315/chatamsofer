@@ -27,6 +27,9 @@ import { composeLineageName } from '@/lib/lineageNameFormat'
 // ⚠️ מקור אמת יחיד לסף הטקסט החופשי — אותה פונקציה שהשרת מאמת בה,
 // כדי שהכפתור לא ייפתח על טקסט שהשרת ידחה (ולהפך).
 import { cleanFixText } from '@/lib/lineageFixRequest'
+import { displayChain } from '@/lib/lineageDisplayChain'
+import { prefillForBuilder } from '@/lib/lineageBuilderChain'
+import { rel } from '@/lib/lineageChainEdit'
 import { resolveDeepLinkAction } from '@/lib/deepLinkAction'
 import EditableText, { EditProvider } from './EditableText'
 import PersonalArea from '@/components/portal/PersonalArea'
@@ -3537,16 +3540,25 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
     return [given, beneficiary.family_name].filter(Boolean).join(' ').trim()
   })()
 
+  // 🔴 הטעינה מראש של בורר התיקון: השרשרת הממוינת (displayChain, כמו בכל המסכים) בלי
+  // הנרשם עצמו — כמו בקישור התיקון (prefillForBuilder). ⚠️ השרשרת השמורה מסתיימת בנרשם,
+  // וטעינתו כ"אב" גרמה לו להוסיף את עצמו שוב: נרשם פעמיים ודור אחד למטה מדי.
+  const fixPrefill = prefillForBuilder(displayChain(beneficiary?.lineage_chain ?? null, null))
+    .map(c => ({ name: c.name, relation: rel(c.relation) }))
+
   const handleFixLineageSubmit = async () => {
     if (!beneficiary) return
     if (!fixLineageResult.valid) { setError('יש להשלים את שרשרת הדורות — כולל הוספת עצמך כדור האחרון וסימון בן/חתן.'); return }
     setError(''); setFixLineageSubmitting(true)
     try {
       const anc = fixLineageResult.ancestors
+      // ⚠️ כמו בהרשמה: כשהנרשם סימן "זה אני" הצומת האחרון הוא הוא — לא מוסיפים דור
+      // ולא צומת חדש, אחרת הוא נרשם פעמיים ומוזז דור אחד למטה.
+      const selfExisting = fixLineageResult.selfIsExisting
       const chain = [
         { generation: 1, name: 'רבינו החתם סופר', relation: null as 'son' | 'son_in_law' | null },
         ...anc.map((a, i) => ({ generation: i + 2, name: a.name, relation: a.relation })),
-        { generation: anc.length + 2, name: fixSelfName, relation: fixLineageResult.selfRelation },
+        ...(selfExisting ? [] : [{ generation: anc.length + 2, name: fixSelfName, relation: fixLineageResult.selfRelation }]),
       ]
       const res = await fetch('/api/portal/fix-lineage', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -3557,7 +3569,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
           lineage_chain: chain,
           lineage_new_nodes: [
             ...anc.filter(a => a.isNew).map(a => ({ name: a.name, relation: a.relation })),
-            { name: fixSelfName, relation: fixLineageResult.selfRelation },
+            ...(selfExisting ? [] : [{ name: fixSelfName, relation: fixLineageResult.selfRelation }]),
           ],
         }),
       })
@@ -3907,10 +3919,12 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
       // ─────────────────────────────────────────────────────────────────
       const anc = (portalFixLineage?.ancestors ?? []).filter(a => a.name?.trim())
       const selfRel = portalFixLineage?.selfRelation as string | null
+      // ⚠️ "זה אני": הדור האחרון באבות הוא המבקש עצמו — לא מוסיפים אותו שוב
+      const selfExisting = !!portalFixLineage?.selfIsExisting
       const chain = anc.length ? [
         { generation: 1, name: 'רבינו החתם סופר', relation: null as string | null },
         ...anc.map((a, i) => ({ generation: i + 2, name: a.name, relation: a.relation as string | null })),
-        ...(selfRel && fixSelfName?.trim()
+        ...(!selfExisting && selfRel && fixSelfName?.trim()
           ? [{ generation: anc.length + 2, name: fixSelfName, relation: selfRel }]
           : []),
       ] : null
@@ -6053,7 +6067,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
 
                     <p className="text-sm font-semibold text-slate-800 mb-2">בנו מחדש את שרשרת הדורות המתוקנת:</p>
                     <LineageBuilder selfName={fixSelfName} onChange={setFixLineageResult}
-                      prefillChain={Array.isArray(beneficiary.lineage_chain) ? beneficiary.lineage_chain : null} />
+                      prefillChain={fixPrefill.length ? fixPrefill : null} />
 
                     {error && <div className="mt-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{error}</div>}
 
