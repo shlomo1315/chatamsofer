@@ -40,6 +40,7 @@ import {
 } from 'lucide-react'
 import NameChangeRequest from '@/components/portal/NameChangeRequest'
 import { LineageCheckCard } from '@/components/portal/LineageCheckCard'
+import { useFailedGeneration } from '@/components/portal/useFailedGeneration'
 import { RequestShell,RequestSection, UploadBox, CenterAlert, ChoiceTile, type FamilyInfo, type SummaryRow } from '@/components/portal/RequestShell'
 import { displayPurpose } from '@/lib/emailRequestForms'
 
@@ -3523,6 +3524,8 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
   // המזכירות סימנה שהדורות דורשים תיקון; הצאצא בונה מחדש את השרשרת באותו מבורר
   // כמו בהרשמה, והתיקון נשלח לשרת (השרשרת הישנה נשמרת שם להשוואה).
   const lineageFixNeeded = !!beneficiary?.lineage_fix_required && !beneficiary?.lineage_fixed_at
+  // רק הדור שהבדיקה קבעה כשגוי מסומן באדום, כל השאר בלי צבע
+  const failedLineageGen = useFailedGeneration(lineageFixNeeded, JSON.stringify(beneficiary?.lineage_chain ?? null))
 
   // שם הצאצא לדור האחרון בשרשרת — כמו בהרשמה: "שלמה ושרה ניימאן"
   const fixSelfName = (() => {
@@ -6041,7 +6044,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
                           {beneficiary.lineage_chain.map((c, i) => (
                             <span key={i} className="flex items-center gap-1">
                               {i > 0 && <ChevronLeft size={11} className="text-slate-300" />}
-                              <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">{c.name}</span>
+                              <span className={`text-xs px-2 py-0.5 rounded-full border ${failedLineageGen != null && (c as { generation?: number }).generation === failedLineageGen ? 'bg-red-100 text-red-700 border-red-400 font-semibold' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>{c.name}</span>
                             </span>
                           ))}
                         </div>

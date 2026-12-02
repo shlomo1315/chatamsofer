@@ -46,6 +46,8 @@ export default function LineageReviewClient({ token }: { token: string }) {
   const [mode, setMode] = useState<'full' | 'order'>('full')
   // ── עורך סדר הדורות (קישור order) — הבורר של הרישום ──
   const [orderEditing, setOrderEditing] = useState(false)
+  // הדור שהבדיקה קבעה כשגוי: רק הוא באדום, כל השאר בלי צבע. null = לא מסמנים.
+  const [failedGeneration, setFailedGeneration] = useState<number | null>(null)
   // 🔴 הסדר השמור בכרטסת — לבנייה מחדש כשהמשפחה לא משויכת לעץ (chain ריק).
   const [savedChain, setSavedChain] = useState<{ generation?: number; name?: string; relation?: unknown }[]>([])
   const [applyResult, setApplyResult] = useState<{ applied: boolean; reason?: string } | null>(null)
@@ -83,6 +85,7 @@ export default function LineageReviewClient({ token }: { token: string }) {
       setSelfNodeId(data.selfNodeId ?? null)
       setSavedChain(Array.isArray(data.savedChain) ? data.savedChain : [])
       setMode(data.mode === 'order' ? 'order' : 'full')
+      setFailedGeneration(Number.isInteger(data.failedGeneration) ? data.failedGeneration : null)
     } catch { setError('שגיאת רשת') }
     finally { setLoading(false) }
   }, [token])
@@ -284,6 +287,7 @@ export default function LineageReviewClient({ token }: { token: string }) {
                 אין selfNodeId, ואז האחרון הוא באמת האב. */}
             <LineageStairs gens={chain.map((g, i) => ({
               generation: g.generation, name: g.name, relation: g.relation,
+              color: failedGeneration != null && g.generation === failedGeneration ? 'red' as const : undefined,
               badge: g.id === selfNodeId ? 'זה אתם' : i === chain.length - (selfNodeId ? 2 : 1) ? 'האב שלכם' : undefined,
             }))} />
             {mode === 'order' && !applyResult && (
