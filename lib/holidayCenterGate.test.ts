@@ -82,7 +82,7 @@ describe('הודעות', () => {
   })
 
   it('אחרי המועד — אומר שהמועד חלף', () => {
-    expect(pickMessage('deadline')).toContain('הסתיים')
+    expect(pickMessage('deadline')).toContain('סגורה כעת')
   })
 
   it('⚠️ אין ב{center} בהודעות החדשות — הן אינן תלויות במוקד', () => {

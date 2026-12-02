@@ -6829,7 +6829,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
                       : centerData.closedReason === 'not_approved'
                       ? 'בקשתכם לחלוקה עדיין בבדיקה. בחירת מוקד תתאפשר לאחר אישור הבקשה.'
                       : centerData.closedReason === 'deadline'
-                        ? 'המועד לבחירת מוקד החלוקה הסתיים.'
+                        ? 'שימו לב, המערכת סגורה כעת לבחירת מוקדים. מי שבחר מוקד יקבל בימים הקרובים במייל ובטלפון עדכון מסודר לגבי השוברים, המועד והמיקום של החלוקה. אין צורך לפנות למשרד.'
                         : 'בחירת מוקד החלוקה אינה פתוחה כעת.'}
                   </p>
                 ) : !centerData.regions.length ? (
