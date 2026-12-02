@@ -3,6 +3,7 @@ import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { buildApprovedRefTree } from '@/lib/lineageApprovedRef'
 import type { GapNode } from '@/lib/deepReviewGaps'
+import { planRefHeal } from '@/lib/lineageRefHeal'
 import { buildLineageSystemStatus, type StatusBen, type InviteRow, type FixNoteRow } from '@/lib/lineageSystemStatus'
 
 export const dynamic = 'force-dynamic'
@@ -62,8 +63,26 @@ export async function GET() {
     }
   }
 
+  // 🔴 (02.12) שלמות הענף המאושר: צומת מאושר שאחד מאבותיו אינו מאושר אינו
+  // נגיש בבורר. הכתב סופר נותק כך עם 220 צאצאים מאושרים ואיש לא ראה.
+  const approvedTree = buildApprovedRefTree(ref.rows)
+  const guardNodes = nodes.rows.map(n => ({ ...n, status: n.status ?? null }))
+  const toHeal = planRefHeal(guardNodes, approvedTree).map(s => ({ id: s.id, name: s.name, generation: s.generation, status: s.from }))
+  const byId = new Map(guardNodes.map(n => [n.id, n]))
+  const cutCount = new Map<string, number>()
+  let cutOff = 0
+  for (const n of guardNodes) {
+    if (n.status !== 'verified') continue
+    for (let p = n.parent_id ? byId.get(n.parent_id) : undefined; p; p = p.parent_id ? byId.get(p.parent_id) : undefined) {
+      if (p.status !== 'verified') { cutOff++; cutCount.set(p.id, (cutCount.get(p.id) ?? 0) + 1); break }
+    }
+  }
+  const breaks = [...cutCount].sort((a, b) => b[1] - a[1]).slice(0, 20)
+    .map(([id, count]) => ({ id, name: byId.get(id)?.name ?? id, generation: byId.get(id)?.generation ?? null, status: byId.get(id)?.status ?? null, count }))
+  const treeIntegrity = { cutOff, breaks, toHeal }
+
   return NextResponse.json(
-    { ...status, movedAt, generatedAt: new Date().toISOString() },
+    { ...status, movedAt, treeIntegrity, generatedAt: new Date().toISOString() },
     { headers: { 'Cache-Control': 'no-store' } },
   )
 }

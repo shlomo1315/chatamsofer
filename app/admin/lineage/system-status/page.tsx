@@ -7,7 +7,12 @@ import { FAULT_LABEL, STATUS_LABEL, type FaultRow, type LineageSystemStatus } fr
 // מסך "מצב סדר הדורות" — מסמך ההסבר שאושר (29.11), עם המספרים מהמסד בכל טעינה.
 // ⚠️ קריאה בלבד: אין כאן אף כפתור שמשנה סטטוס או שולח מייל.
 
-type Data = LineageSystemStatus & { movedAt: Record<string, string>; generatedAt: string }
+type TreeIntegrity = {
+  cutOff: number
+  breaks: { id: string; name: string; generation: number | null; status: string | null; count: number }[]
+  toHeal: { id: string; name: string; generation: number; status: string | null }[]
+}
+type Data = LineageSystemStatus & { movedAt: Record<string, string>; generatedAt: string; treeIntegrity?: TreeIntegrity }
 
 const API = '/api/admin/lineage/system-status'
 const n = (v: number) => v.toLocaleString('en-US')
@@ -65,6 +70,22 @@ export default function LineageSystemStatusPage() {
       <main>
         <h1>סדר הדורות: איך המערכת עובדת, ומה לא תקין</h1>
         <p className="sub">מצב ל-{stamp(data.generatedAt)}. כל מספר כאן נשלף מהמסד בכל טעינה של המסך (קריאה בלבד), וליד כל טענה כתוב איזה קובץ בקוד מגבה אותה. שום סטטוס לא משתנה ושום מייל לא נשלח מהמסך הזה.</p>
+
+        {data.treeIntegrity && (data.treeIntegrity.cutOff > 0 || data.treeIntegrity.toHeal.length > 0) ? (
+          <div className="box bad">
+            <b>🔴 הענף המאושר שבור:</b> {n(data.treeIntegrity.cutOff)} צמתים מאושרים לא מופיעים בבורר הדורות, כי אחד מהאבות שלהם אינו מאושר.
+            <ul>
+              {data.treeIntegrity.breaks.map(b => (
+                <li key={b.id}>{b.name} (דור {b.generation ?? '?'}, {b.status === 'rejected' ? 'נדחה' : 'ממתין'}) · {n(b.count)} מאושרים מתחתיו</li>
+              ))}
+            </ul>
+            {data.treeIntegrity.toHeal.length > 0
+              ? <>הריפוי האוטומטי (כל שעה, lib/lineageRefHeal) יחזיר לאישור: {data.treeIntegrity.toHeal.map(h => h.name).join(' · ')}.</>
+              : <>אלה אינם בקובץ המאושר, ולכן לא מתוקנים אוטומטית. יש לאשר אותם בעץ הדורות.</>}
+          </div>
+        ) : data.treeIntegrity ? (
+          <div className="box"><b>✅ הענף המאושר שלם:</b> כל הצמתים המאושרים נגישים בבורר.</div>
+        ) : null}
 
         <div className="box bad">
           <b>השורה התחתונה:</b> הבדיקה של חמשת הדורות הראשונים נכנסה לתוקף רק ב-24.11. רוב המשפחות נרשמו לפני כן (באוגוסט), ולכן <b>{n(pending)} תיקים שמסומנים &quot;ממתין לאישור&quot; לא עוברים את הבדיקה של חמשת הדורות</b>, ובנוסף {n(faults.total - pending)} תיקים בסטטוסים אחרים, כולל {n(count(faultCards, 'approved'))} תיקים מאושרים. אף אחד מהם לא נבדק מחדש אוטומטית, והמערכת לא החזירה אותם לבדיקה מעמיקה.

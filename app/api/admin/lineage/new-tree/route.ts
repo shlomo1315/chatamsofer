@@ -4,6 +4,7 @@ import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { invalidateLineageCache } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
+import { guardDowngrade, protectedMessage, type GuardNode } from '@/lib/lineageStatusGuard'
 import {
   ACTION_BULK_REJECTED, ACTION_BULK_REJECT_UNDONE, MAX_BULK_ROOTS, cleanRootIds, type BulkBatch,
 } from '@/lib/lineageBulkReject'
@@ -203,6 +204,10 @@ export async function POST(req: NextRequest) {
     const reason = cleanRejectReason(body.reason)
     if (!reason) return NextResponse.json({ error: 'חובה לכתוב סיבת דחייה (עד 500 תווים)' }, { status: 400 })
 
+    // 🔴 (02.12) אב משותף מהקובץ המאושר לא נדחה — דחייתו מפילה ענף שלם.
+    const blocked = await guardDowngrade(admin, [nodeId], 'rejected', nodes as unknown as GuardNode[])
+    if (blocked.length) return NextResponse.json({ error: protectedMessage(blocked), protected: blocked }, { status: 409 })
+
     // הצומת וכל צאצאיו. דחייה גוברת גם על מאושר, ולכן אין סינון לפי סטטוס.
     const ids = planNewTreeRejection(nodes, nodeId)
     if (!ids.length) return NextResponse.json({ error: 'האדם כבר נדחה' }, { status: 409 })
@@ -249,6 +254,15 @@ export async function POST(req: NextRequest) {
     if (!batchId) return NextResponse.json({ error: 'חסר מזהה אישור' }, { status: 400 })
     const check = checkUndo(nodes, batchId, new Date(), staff.role === 'admin')
     if (!check.ok) return NextResponse.json({ error: check.error, reason: check.reason }, { status: 409 })
+
+    // 🔴 (02.12) ביטול אצווה אינו מוריד אב מהקובץ המאושר שנכלל בה — הוא נשאר
+    // מאושר, ושאר האצווה מתבטלת כרגיל.
+    const keep = await guardDowngrade(admin, check.ids, 'pending', nodes as unknown as GuardNode[])
+    if (keep.length) {
+      const skip = new Set(keep.filter(k => k.reason !== 'verified_below').map(k => k.id))
+      check.ids = check.ids.filter(id => !skip.has(id))
+      if (!check.ids.length) return NextResponse.json({ error: protectedMessage(keep), protected: keep }, { status: 409 })
+    }
 
     const at = new Date().toISOString()
     let changed = 0

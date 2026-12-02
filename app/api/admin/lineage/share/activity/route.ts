@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
+import { guardDowngrade, protectedMessage } from '@/lib/lineageStatusGuard'
 import { NODE_SELECT, resyncSubtree, approveVerifiedBeneficiaries, invalidateLineageCache, type TreeNodeRow } from '@/lib/lineageSync'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 
@@ -82,6 +83,11 @@ export async function POST(request: NextRequest) {
     restore.name = d.previousName ?? null
   } else {
     restore.status = d.previousStatus ?? 'pending'
+    // 🔴 (02.12) שחזור ל"ממתין"/"נדחה" לא מנתק אב משותף — ראו lib/lineageStatusGuard.
+    if (restore.status !== 'verified') {
+      const blocked = await guardDowngrade(admin, [nodeId], restore.status === 'rejected' ? 'rejected' : 'pending')
+      if (blocked.length) return NextResponse.json({ error: protectedMessage(blocked), protected: blocked }, { status: 409 })
+    }
   }
 
   const { error } = await admin.from('lineage_nodes').update(restore).eq('id', nodeId)
