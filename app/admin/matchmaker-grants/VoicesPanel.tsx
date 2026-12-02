@@ -15,6 +15,7 @@ export default function VoicesPanel({ voices, tl, canEdit, onChanged }: { voices
   const inputs = useRef<Partial<Record<VoiceId, HTMLInputElement | null>>>({})
   const [syncing, setSyncing] = useState(false)
   const [note, setNote] = useState('')
+  const [ext, setExt] = useState('')
   const missing = VOICE_MESSAGES.filter(m => !voices[m.id]).length
   // מושמע בטלפון רק קובץ שכבר הועלה לטכנוליין; עד אז ההודעה מוקראת מהטקסט
   const onPhone = (id: VoiceId) => { const f = voices[id]; const n = f ? tlNameOf(f) : null; return !!n && !!tl?.uploaded.includes(n) }
@@ -23,7 +24,7 @@ export default function VoicesPanel({ voices, tl, canEdit, onChanged }: { voices
   async function sync() {
     setSyncing(true); setError(''); setNote('')
     try {
-      const res = await fetch(`${API}/sync`, { method: 'POST' })
+      const res = await fetch(`${API}/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ext }) })
       const j = await res.json().catch(() => null) as { error?: string; generated?: number; uploaded?: number } | null
       if (!res.ok) setError(j?.error ?? 'הפעולה נכשלה')
       else setNote(`נוצרו ${j?.generated ?? 0} הקלטות בקולך והועלו ${j?.uploaded ?? 0} למרכזיה`)
@@ -32,12 +33,14 @@ export default function VoicesPanel({ voices, tl, canEdit, onChanged }: { voices
   }
 
   async function upload(id: VoiceId, file: File) {
-    setBusy(id); setError('')
+    setBusy(id); setError(''); setNote('')
     try {
       const wav = await fileToWav8k(file).catch(() => null)
       if (!wav) { setError('לא הצלחנו לפענח את הקובץ. נסו קובץ שמע אחר (mp3, wav, m4a)'); return }
       const res = await fetch(`${API}/${id}`, { method: 'PUT', headers: { 'Content-Type': 'audio/wav' }, body: wav as BodyInit })
       if (!res.ok) { setError((await res.json().catch(() => null))?.error ?? 'ההעלאה נכשלה'); return }
+      const label = VOICE_MESSAGES.find(m => m.id === id)?.label ?? ''
+      setNote(tl?.ext ? `ההקלטה "${label}" נשמרה ונשלחת למרכזיה. רעננו בעוד כמה שניות` : `ההקלטה "${label}" נשמרה. כדי שתושמע בטלפון, הזינו את מזהה השלוחה ולחצו על הכפתור הזהוב`)
       await onChanged()
     } finally { setBusy(null) }
   }
@@ -63,9 +66,16 @@ export default function VoicesPanel({ voices, tl, canEdit, onChanged }: { voices
         </p>
       </div>
       {canEdit && (
-        <button type="button" disabled={syncing || busy !== null} onClick={sync} className={`${btnCls} bg-gold text-navy disabled:opacity-50`}>
-          <Mic className="w-4 h-4" />{syncing ? 'יוצר ומעלה... (עד דקה)' : 'הקלטת החסרות בקולי והעלאה למרכזיה'}
-        </button>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-sm text-ink-soft">
+            מזהה השלוחה בטכנוליין{tl?.ext ? ` (כעת: ${tl.ext})` : ' (לא ידוע עדיין)'}
+            <input dir="ltr" inputMode="numeric" value={ext} onChange={e => setExt(e.target.value.replace(/\D/g, ''))}
+              placeholder={tl?.ext || 'למשל 12345'} className="block mt-1 h-9 w-40 rounded-lg border border-line bg-white px-2 text-sm" />
+          </label>
+          <button type="button" disabled={syncing || busy !== null} onClick={sync} className={`${btnCls} bg-gold text-navy disabled:opacity-50`}>
+            <Mic className="w-4 h-4" />{syncing ? 'יוצר ומעלה... (עד דקה)' : 'הקלטת החסרות בקולי והעלאה למרכזיה'}
+          </button>
+        </div>
       )}
       {note && <div role="status" className="rounded-lg bg-green-50 text-green-700 px-3 py-2 text-sm">{note}</div>}
       {tl?.error && !error && <div role="alert" className="rounded-lg bg-amber-50 text-amber-800 px-3 py-2 text-sm">תקלה אחרונה: {tl.error}</div>}

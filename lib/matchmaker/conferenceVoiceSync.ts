@@ -116,7 +116,7 @@ export async function syncConferenceVoices(ext?: string): Promise<ConferenceVoic
     const gen = await generateMissing(db, state)
     let up: { uploaded: number; error?: string } = { uploaded: 0 }
     if (target) up = await uploadPending(db, state, target)
-    const error = gen.error ?? up.error ?? (target ? undefined : 'עוד לא התקבלה שיחה מטכנוליין, ולכן לא ידוע לאיזו שלוחה להעלות')
+    const error = gen.error ?? up.error ?? (target ? undefined : 'עוד לא ידוע לאיזו שלוחה בטכנוליין להעלות. הזינו את מזהה השלוחה למעלה, או התקשרו לקו פעם אחת')
     if (error) state.error = error
     await writeSetting(db, TL_SETTING_KEY, state)
     const map = parseVoiceMap(await readSetting(db, VOICES_SETTING_KEY))
