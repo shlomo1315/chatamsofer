@@ -327,7 +327,7 @@ export default function LineageReviewClient({ token }: { token: string }) {
               onSave={submitOrder}
               onCancel={() => { setOrderEditing(false); setError('') }}
             />
-            <p className="mt-2 text-[11px] text-slate-500">הדור האחרון ברשימה הוא אתם. סמנו בכל דור אם הוא בן או חתן.</p>
+            <p className="mt-2 text-[11px] text-slate-500">הדור האחרון ברשימה הוא אתם. סמנו בכל דור אם הוא בן או חתן. סימון שונה בדור שמשותף גם למשפחות אחרות לא משתנה מיד: הוא עובר לבדיקת המזכירות.</p>
           </div>
         )}
 

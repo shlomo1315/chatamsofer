@@ -155,6 +155,36 @@ describe('saveChainFromLink — קישור התיקון', () => {
     expect(inserts).toHaveLength(0)
   })
 
+  describe('תואר סותר בדור שבסוף המסלול', () => {
+    // n3 הוא "son" בעץ והמשפחה מסמנת "חתן" בדור 3 (האינדקס 2 בשרשרת)
+    const conflictChain = () => { const c = chain('א', 'ב', 'ג', 'ד', 'ה'); c[2].relation = 'son_in_law'; return c }
+
+    it('הצומת שייך למשפחה הזו בלבד — התואר נכתב ואין הערה בתור', async () => {
+      const { db, updates, inserts } = fakeDb(BEN)
+      const d = { ...deps(TREE, 'n6'), otherFamiliesAt: vi.fn(async () => false) }
+      await saveChainFromLink(db, d, inv, conflictChain(), approvedAll)
+      expect(updates).toContainEqual({ table: 'lineage_nodes', row: { relation: 'son_in_law' }, id: 'n3' })
+      expect(inserts).toHaveLength(0)
+    })
+
+    it('כרטסת אחרת משויכת לצומת — התואר לא נדרס ונכנס לתור', async () => {
+      const { db, updates, inserts } = fakeDb(BEN)
+      const d = { ...deps(TREE, 'n6'), otherFamiliesAt: vi.fn(async () => true) }
+      await saveChainFromLink(db, d, inv, conflictChain(), approvedAll)
+      expect(updates.some(u => u.table === 'lineage_nodes' && u.id === 'n3')).toBe(false)
+      expect(inserts).toHaveLength(1)
+    })
+
+    it('ענף צד בצומת (אח) — נחשב משותף, לא נדרס', async () => {
+      const { db, updates, inserts } = fakeDb(BEN)
+      const tree = [...TREE, { id: 'x', parent_id: 'n3', generation: 4, name: 'אח', relation: 'son' }]
+      const d = { ...deps(tree, 'n6'), otherFamiliesAt: vi.fn(async () => false) }
+      await saveChainFromLink(db, d, inv, conflictChain(), approvedAll)
+      expect(updates.some(u => u.table === 'lineage_nodes' && u.id === 'n3')).toBe(false)
+      expect(inserts).toHaveLength(1)
+    })
+  })
+
   it('דור מוקדם שאינו בקובץ המאושר — נכנס לתור הצוות עם השרשרת, בלי החלה', async () => {
     const { db, inserts } = fakeDb(BEN)
     const d = deps(TREE, 'n6')
