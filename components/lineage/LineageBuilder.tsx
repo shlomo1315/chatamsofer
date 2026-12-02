@@ -11,6 +11,7 @@ import TextInput from '@/components/ui/TextInput'
 import { composeLineageName, findTitles, lineageIdentityKey } from '@/lib/lineageNameFormat'
 import { genTone } from '@/lib/lineagePalette'
 import { EARLY_DEPTH } from '@/lib/lineageDeviation'
+import LineageStairs, { stairBtn } from './LineageStairs'
 
 export interface LineageNode { id: string; name: string; generation: number; parent_id: string | null; status?: string; relation?: 'son' | 'son_in_law' | null }
 
@@ -251,9 +252,6 @@ export function LineageBuilder({ selfName, onChange, prefillChain }: {
     else setOptions([])
   }
 
-  const relBadge = (r: 'son' | 'son_in_law' | null) => (r === 'son' || r === 'son_in_law') ? (
-    <span className={`text-[10px] font-semibold rounded-full px-2 py-0.5 flex-shrink-0 ${r === 'son' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'}`}>{r === 'son' ? 'בן' : 'חתן'}</span>
-  ) : null
 
   if (loading) return <div className="flex items-center gap-2 text-sm text-slate-400 py-3"><Loader2 size={14} className="animate-spin" /> טוען דורות…</div>
 
@@ -286,33 +284,39 @@ export function LineageBuilder({ selfName, onChange, prefillChain }: {
         </div>
       )}
 
-      {/* סיכום הדורות שנבחרו — דור 1 קבוע ואז השרשרת */}
-      {[{ name: root?.name ?? 'רבינו החתם סופר זיע״א', relation: null as 'son' | 'son_in_law' | null, fixed: true, isNew: false }, ...chain.map(c => ({ ...c, fixed: false }))].map((row, i) => {
-        const col = genStyle(i)
-        return (
-          <div key={i} className="flex items-stretch gap-3">
-            <div className="flex flex-col items-center w-5 flex-shrink-0">
-              <span className="w-3 h-3 rounded-full mt-2.5" style={col.dot} />
-              <span className="w-0.5 flex-1 bg-slate-200 my-0.5" />
-            </div>
-            <div className="flex-1 mb-2 rounded-xl border px-3 py-2 flex items-center gap-2" style={col.card}>
-              <span className="text-[10px] font-bold flex-shrink-0 opacity-70" style={col.text}>דור {i + 1}</span>
-              <span className="text-sm font-semibold flex-1 truncate" style={col.text}>{row.name}</span>
-              {row.fixed && <span className="text-[10px] font-semibold text-slate-400 bg-white border border-slate-200 rounded-full px-2 py-0.5 flex-shrink-0">קבוע</span>}
-              {!row.fixed && (row as { isNew: boolean }).isNew && <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5 flex-shrink-0">ממתין לאימות</span>}
-              {!row.fixed && (row as { id?: string | null }).id === selfExistingId && selfExistingId && (
-                <span className="text-[10px] font-semibold text-green-700 bg-green-50 border border-green-200 rounded-full px-2 py-0.5 flex-shrink-0">זה אני</span>
-              )}
-              {relBadge(row.relation)}
-              {!row.fixed && !selfAdded && (
-                <button type="button" onClick={() => removeAt(i - 1)}
-                  className="flex-shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-lg bg-red-100 text-red-600 border border-red-300 hover:bg-red-600 hover:text-white hover:border-red-600 shadow-sm transition-colors"
-                  title="מחיקת שם זה (וכל מה שאחריו)"><X size={17} strokeWidth={2.5} /></button>
-              )}
-            </div>
-          </div>
-        )
-      })}
+      {/* 🔴 (02.12) השרשרת שנבחרה — באותו רכיב תצוגה כמו בכל המסכים (LineageStairs).
+          עד היום הבורר צייר ציר צבעוני משלו, והמשפחה ראתה ברישום ובתיקון צורה
+          אחרת מזו שבאזור האישי ובכרטסת. דור 1 קבוע, ואז הדורות שנבחרו, ובסוף
+          הנרשם עצמו אחרי "הוסף אותי" (עם בחירת בן/חתן בשורה). */}
+      <LineageStairs gens={[
+        { generation: 1, name: root?.name ?? 'רבינו החתם סופר זיע״א', badge: 'קבוע', color: 'green' as const },
+        ...chain.map((c, k) => ({
+          generation: k + 2,
+          name: c.name,
+          relation: c.relation,
+          color: c.isNew ? 'orange' as const : undefined,
+          badge: c.id && c.id === selfExistingId ? 'זה אני' : c.isNew ? 'ממתין לאימות' : c.relation === 'son' ? 'בן' : undefined,
+          trailing: !selfAdded ? (
+            <button type="button" onClick={() => removeAt(k)} className={stairBtn.del}
+              title="מחיקת שם זה (וכל מה שאחריו)" aria-label={`מחיקת ${c.name} וכל מה שאחריו`}><X size={17} strokeWidth={2.5} /></button>
+          ) : undefined,
+        })),
+        ...(selfAdded ? [{
+          generation: chain.length + 2,
+          name: selfName || '(שמך)',
+          relation: selfRel,
+          color: 'green' as const,
+          badge: selfRel === null ? 'בחרו בן או חתן (חובה)' : 'זה אני',
+          trailing: (
+            <>
+              {(['son', 'son_in_law'] as const).map(r => (
+                <button key={r} type="button" onClick={() => setSelfRel(r)} className={stairBtn.pick(selfRel === r, selfRel === null)}>{r === 'son' ? 'בן' : 'חתן'}</button>
+              ))}
+              <button type="button" onClick={() => { setSelfAdded(false); setSelfRel(null) }} className={stairBtn.del} title="ביטול" aria-label="ביטול הוספת עצמי"><X size={15} /></button>
+            </>
+          ),
+        }] : []),
+      ]} />
 
       {/* ⚠️ אזהרה מודגשת באדום — מיד אחרי דור החתם סופר, לפני בחירת דור 2.
           הוספה ידנית של דור שכבר קיים מייצרת כפילות בעץ הדורות ומחייבת
@@ -362,22 +366,7 @@ export function LineageBuilder({ selfName, onChange, prefillChain }: {
         </div>
       )}
 
-      {/* שורת הנרשם — אחרי שלחץ "הוסף אותי" */}
-      {selfAdded && (
-        <div className="flex items-stretch gap-3">
-          <div className="flex flex-col items-center w-5 flex-shrink-0"><span className="w-3 h-3 rounded-full mt-2.5 bg-green-600 ring-2 ring-green-200" /></div>
-          <div className="flex-1 mb-2 rounded-xl border-2 border-green-300 bg-green-600 px-3 py-2 flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] font-bold text-green-100 flex-shrink-0">דור {chain.length + 2}</span>
-            <span className="text-sm font-semibold text-white flex-1 truncate">{selfName || '(שמך)'}</span>
-            <span className={`text-xs font-bold text-white ${selfRel === null ? 'animate-pulse' : ''}`}>{selfRel === null ? '← בחרו בן/חתן (חובה):' : 'בן/חתן:'}</span>
-            {(['son', 'son_in_law'] as const).map(r => (
-              <button key={r} type="button" onClick={() => setSelfRel(r)}
-                className={`text-sm font-bold rounded-lg px-4 py-1.5 border-2 transition-all duration-150 ${selfRel === r ? 'bg-white text-green-800 border-white shadow-md ring-2 ring-white/60' : selfRel === null ? 'bg-white/90 text-green-800 border-white animate-pulse ring-2 ring-yellow-300 shadow-lg' : 'bg-green-800/60 text-white border-white/80 hover:bg-green-800'}`}>{r === 'son' ? 'בן' : 'חתן'}</button>
-            ))}
-            <button type="button" onClick={() => { setSelfAdded(false); setSelfRel(null) }} className="text-green-100 hover:text-white flex-shrink-0" title="בטל"><X size={15} /></button>
-          </div>
-        </div>
-      )}
+      {/* שורת הנרשם — חלק מהמדרגות למעלה (LineageStairs), עם בחירת בן/חתן בשורה */}
 
       {/* בורר הדור הבא — כפתורים + "אחר" */}
       {!selfAdded && (

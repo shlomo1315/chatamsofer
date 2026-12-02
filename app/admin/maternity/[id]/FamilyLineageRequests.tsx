@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Inbox } from 'lucide-react'
 import LineageChainEditButton from '@/components/lineage/LineageChainEditButton'
+import LineageStairs from '@/components/lineage/LineageStairs'
 import type { FamilyLineageRequest } from '@/lib/familyLineageRequests'
 
 const fmt = (iso: string) => {
@@ -54,14 +55,10 @@ export default function FamilyLineageRequests({ beneficiaryId, requests, canAppr
           </p>
           {r.reason && <p className="mt-1 text-xs text-amber-800">לא הוחל אוטומטית: {r.reason}</p>}
           {r.chain.length > 0 && (
-            <ol className="mt-2 flex flex-wrap gap-1.5">
-              {r.chain.map(c => (
-                <li key={c.generation} className="rounded-full border border-amber-200 bg-white px-2 py-0.5 text-xs text-slate-800">
-                  <span className="text-slate-400">{c.generation}.</span> {c.name}
-                  {c.relation === 'son_in_law' ? ' (חתן)' : ''}
-                </li>
-              ))}
-            </ol>
+            <div className="mt-2">
+              {/* 🔴 (02.12) אותה תצוגה כמו בכל המסכים — LineageStairs */}
+              <LineageStairs gens={r.chain} />
+            </div>
           )}
           {canApprove ? (
             <div className="mt-2 flex flex-wrap items-center gap-2">
