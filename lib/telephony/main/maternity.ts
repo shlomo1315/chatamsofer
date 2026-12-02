@@ -198,7 +198,7 @@ async function doLink({ aid, family, familyName, card, caller, callId, end }: Li
       caller, callId, channel: CHANNEL, family_name: familyName, error: msg, card_number_last4: card.slice(-4), nedarim_id: nedarimId,
     })
     await saveLinkError(aid.id, `שיוך כרטיס בטלפון נכשל — תגובת נדרים: ${msg}`)
-    return goodbye(`הפעולה נכשלה הסיבה ${msg || 'שגיאה טכנית'}`)
+    return goodbye('הפעולה נכשלה הסיבה', msg || 'שגיאה טכנית')
   }
 
   const { centerName, firstTime } = await markPickedUp(aid, card)

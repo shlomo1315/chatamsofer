@@ -31,8 +31,9 @@ const lastAttempt = (p: Record<string, string>) => {
 }
 
 /** משפט היתרה להקראה; ריק כשאין יתרה ידועה (נדרים לא הגיב), כדי שהשיחה תמשיך בלעדיה. */
-export const balanceSentence = (agorot: number | null | undefined): string =>
-  agorot == null ? '' : `היתרה שלך בכרטיס היא ${amountSpoken(agorot)}`
+// שני קטעים נפרדים: הפתיח הקבוע מושמע מההקלטה, והסכום (משתנה) נשאר טקסט.
+export const balanceSentence = (agorot: number | null | undefined): string[] =>
+  agorot == null ? [] : ['היתרה שלך בכרטיס היא', amountSpoken(agorot)]
 
 const cardFiles = (pre: string, card: string, post: string): TlFile[] => fill(`${pre} {card} ${post}`, { card: digits(card) })
 
@@ -61,9 +62,9 @@ export function centerTurn(p: Record<string, string>, state: { cardNumber: strin
     link = typed
     lead = 'הכרטיס נשמר'
   }
-  if (state.loadedThisMonth) return { result: goodbye('שים לב, החודש הזה כבר הועברה לך הטעינה', balance), link }
+  if (state.loadedThisMonth) return { result: goodbye('שים לב, החודש הזה כבר הועברה לך הטעינה', ...balance), link }
   if ((p[CL_GO] ?? '').trim() !== '1') {
-    return { result: menu(CL_GO, ['1'], [...say(lead || hello(state.name), balance), ...cardFiles('מספר הכרטיס שלך הוא', card, 'לביצוע טעינה של החודש הנוכחי הקישו 1')], { timeout: 7 }), link }
+    return { result: menu(CL_GO, ['1'], [...say(lead || hello(state.name), ...balance), ...cardFiles('מספר הכרטיס שלך הוא', card, 'לביצוע טעינה של החודש הנוכחי הקישו 1')], { timeout: 7 }), link }
   }
   return { result: goodbye(), link, load: true }
 }
@@ -97,7 +98,7 @@ export const centerLoad: TlHandler = async ({ phone: raw, params, callId }) => {
   }
 
   const { result, error } = await runMonthlyLoad(db, acc)
-  if (result === 'loaded') return goodbye('הטעינה בוצעה בהצלחה', balanceSentence(await getCenterBalanceAgorot(acc)), 'תודה')
+  if (result === 'loaded') return goodbye('הטעינה בוצעה בהצלחה', ...balanceSentence(await getCenterBalanceAgorot(acc)), 'תודה')
   if (result === 'already') return goodbye('שים לב, החודש הזה כבר הועברה לך הטעינה')
   if (result === 'no_stock') return goodbye('אין כרגע מלאי במערכת, אין אפשרות להטעין את הכרטיס')
   if (result === 'busy') return goodbye('הטעינה שלך כבר בטיפול. נסו שוב בעוד כמה דקות')
