@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requireStaff, unauthorized, getServiceClient } from '@/lib/apiAuth'
-import { buildHolidayVoucher, HOLIDAY_VOUCHER_DEFAULTS, type HolidayVoucherData } from '@/lib/holidayVoucher'
+import { buildHolidayVoucher, holidayDistributionLabel, HOLIDAY_VOUCHER_DEFAULTS, type HolidayVoucherData } from '@/lib/holidayVoucher'
+import { getLiveDistribution } from '@/lib/holidayDistributions'
+import { isChanukahDistribution } from '@/lib/chanukahVoucher'
 import { loadHolidayVoucherTexts } from '@/lib/holidayVoucherTexts'
 import { scrambleBytes, DOC_CIPHER_ID } from '@/lib/docCipher'
 
@@ -38,6 +40,15 @@ export async function GET(request: NextRequest) {
     amount: 500,
     phones: ['0501234567', '0527654321'],
     texts,
+  }
+
+  // 🔴 שם החלוקה והסכום מהחלוקה החיה: לפי השם נבחר העיצוב (חנוכה ⇒ שובר
+  // שחור-לבן נפרד). דוגמה קבועה של "תשרי" הציגה עיצוב שאינו זה שנשלח.
+  const live = await getLiveDistribution().catch(() => null)
+  if (live) {
+    data.distributionName = holidayDistributionLabel(live.name, live.year) ?? data.distributionName
+    if (live.amount_per_family != null) data.amount = Number(live.amount_per_family)
+    if (isChanukahDistribution(data.distributionName)) data.centerHours = "יום א' כ״ז בכסלו · 17:00–21:00 (דוגמה)"
   }
 
   // ⚠️ עם recipient_id — שובר אמיתי של משפחה קיימת, כדי לראות נתונים

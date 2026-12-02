@@ -25,6 +25,7 @@ import {
   W, H, MX, INK, SUB, type Ctx,
   hebrewDate, loadLogo, logoBox, rightText, centerText, centerParagraph,
 } from './maternityVoucher'
+import { buildChanukahVoucher, isChanukahDistribution } from './chanukahVoucher'
 
 // ── הפלטה של החגים ──
 /** ירוק-אזמרגד עמוק. ⚠️ אינו כחול — זה מה שמבדיל משובר הלידה. */
@@ -331,6 +332,10 @@ export const BOTTOM_LIMIT = 30
 
 /** בונה שובר יחיד. */
 export async function buildHolidayVoucher(data: HolidayVoucherData): Promise<Uint8Array> {
+  // 🔴 חנוכה: עיצוב נפרד בשחור-לבן (lib/chanukahVoucher.ts). כל המסלולים —
+  // תצוגה מקדימה, מייל, פורטל ופקס — עוברים כאן, ולכן ההחלפה במקום אחד.
+  if (isChanukahDistribution(data.distributionName)) return buildChanukahVoucher(data)
+
   const doc = await PDFDocument.create()
   doc.registerFontkit(fontkit)
   const font = await doc.embedFont(Buffer.from(HEEBO_TTF_B64, 'base64'), { subset: true })
