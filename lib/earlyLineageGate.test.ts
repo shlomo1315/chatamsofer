@@ -38,6 +38,11 @@ const NODES = [
   // שם נכון ("אברהם", דור 5) תחת הורה שגוי — ומאומת בעץ
   { id: 'y5', name: 'אברהם', parent_id: 'x4', generation: 5, relation: null, status: 'verified' },
   { id: 'y6', name: 'דוד', parent_id: 'y5', generation: 6, relation: null, status: 'pending' },
+  // דור 7 — לשיוך הידני (כלל שבעת הדורות: פחות מ-7 נדחה)
+  { id: 'n7', name: 'אליהו', parent_id: 'n6', generation: 7, relation: null, status: 'pending' },
+  { id: 'x7', name: 'אליהו', parent_id: 'x6', generation: 6, relation: null, status: 'pending' },
+  { id: 'x8', name: 'נחום', parent_id: 'x7', generation: 7, relation: null, status: 'pending' },
+  { id: 'y7', name: 'אליהו', parent_id: 'y6', generation: 7, relation: null, status: 'pending' },
 ]
 
 type Row = Record<string, unknown>
@@ -156,26 +161,35 @@ describe('שיוך ידני (assign) — שחרור מבדיקה מעמיקה', 
   beforeEach(() => { mocks.db = null })
 
   it('המסלול כולו בקובץ המאושר — משתחרר ל"ממתין"', async () => {
-    const { body, upd } = await assign('n6')
+    const { body, upd } = await assign('n7')
     expect(body.statusReverted).toBe(true)
     expect(upd?.row.eligibility_status).toBe('pending')
   })
 
   it('שם ודור נכונים ומאומתים, אבל הורה שגוי — נשאר בבדיקה מעמיקה', async () => {
-    const { body, upd } = await assign('y6')
+    const { body, upd } = await assign('y7')
     expect(body.statusReverted).toBe(false)
     expect(upd?.row).not.toHaveProperty('eligibility_status')
   })
 
   it('ענף שאינו בקובץ — נשאר בבדיקה מעמיקה', async () => {
-    expect((await assign('x6')).upd?.row).not.toHaveProperty('eligibility_status')
+    expect((await assign('x8')).upd?.row).not.toHaveProperty('eligibility_status')
   })
 
   it('הקובץ המאושר לא נטען — לא משחרר', async () => {
-    expect((await assign('n6', 'deep_review', 'error')).upd?.row).not.toHaveProperty('eligibility_status')
+    expect((await assign('n7', 'deep_review', 'error')).upd?.row).not.toHaveProperty('eligibility_status')
+  })
+
+  it('שיוך לצומת רדוד (פחות משבעה דורות) — נדחה, גם מ"ממתין"', async () => {
+    for (const status of ['pending', 'deep_review']) {
+      const { body, upd } = await assign('n2', status)
+      expect(upd?.row.eligibility_status).toBe('rejected')
+      expect(String(upd?.row.deep_review_reason)).toContain('פחות משבעה דורות (דווח דור 2')
+      expect(body.rejectedTooFew).toBe(true)
+    }
   })
 
   it('סטטוס אחר (מאושר) — לא נוגעים בו', async () => {
-    expect((await assign('n6', 'approved')).upd?.row).not.toHaveProperty('eligibility_status')
+    expect((await assign('n7', 'approved')).upd?.row).not.toHaveProperty('eligibility_status')
   })
 })
