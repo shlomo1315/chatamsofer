@@ -46,6 +46,8 @@ export const dynamic = 'force-dynamic'
  * ⚠️ ההשוואה היא מול beneficiary_id שבסשן החתום — אותו דפוס בדיוק
  * שנעשה ב-holiday-voucher ובשאר נתיבי הפורטל.
  */
+export const REJECTED_ERROR = 'הרישום שלכם במערכת אינו מאושר, ולכן לא ניתן לבחור מוקד. לבירור ניתן לפנות למשרד.'
+
 async function loadOwnRecipient(
   db: NonNullable<ReturnType<typeof getServiceClient>>,
   request: NextRequest,
@@ -68,6 +70,11 @@ async function loadOwnRecipient(
   // הבחנה ביניהן הייתה הופכת את הנתיב לכלי לגילוי מזהים תקפים.
   if (!rec || rec.beneficiary_id !== sessionId) {
     return { error: 'הרשומה לא נמצאה', status: 404 as const, rec: null }
+  }
+  // 🔴 02.12: "נדחה" בצאצאים — אין בחירת מוקד, גם לא צפייה במוקד שנבחר.
+  const { data: ben } = await db.from('beneficiaries').select('eligibility_status').eq('id', sessionId).maybeSingle()
+  if ((ben as { eligibility_status?: string | null } | null)?.eligibility_status === 'rejected') {
+    return { error: REJECTED_ERROR, status: 403 as const, rec: null }
   }
   return { error: null, status: 200 as const, rec }
 }

@@ -42,7 +42,7 @@ export const PHONE_MAP: MapExt[] = [
     // 🔴 הסדר כאן = סדר ההשמעה בשלב הנוכחי (בחירת מוקדים, חנוכה תשפ"ז): מקש 1 בחירת מוקד, מקש 2 זכאות.
     stages: [
       { title: 'פתיחת השלוחה: עכשיו (שלב בחירת המוקדים)', when: 'זה מה שנשמע עכשיו: מקש 1 בחירת מוקד, מקש 2 זכאות. מקשים 3, 4 ו-5 פעילים אבל לא מוכרזים', keys: ['phase_menu_centers'] },
-      { title: 'מקש 1 · בחירת מוקד: זיהוי', when: 'הקשת ת״ז, ואז סירוב למי שאינו בסטטוס ממתין, מאושר או ממתין למסמכים', keys: ['centers_ask_id', 'id_invalid', 'not_found', 'phase_not_registered', 'centers_deep_review', 'centers_not_pending'] },
+      { title: 'מקש 1 · בחירת מוקד: זיהוי', when: 'הקשת ת״ז, ואז סירוב למי שאינו בסטטוס ממתין, מאושר או ממתין למסמכים', keys: ['centers_ask_id', 'id_invalid', 'not_found', 'phase_not_registered', 'centers_deep_review', 'centers_not_pending', 'family_rejected'] },
       { title: 'מקש 1 · בחירת מוקד: סירובים', when: 'בחירה סגורה, מועד שחלף, או מי שכבר בחר (ואז מוקראים פרטי המוקד שלו)', keys: ['centers_closed', 'pending_approval', 'centers_deadline_over', 'center_already', 'center_hours_later'] },
       { title: 'מקש 1 · בחירת מוקד: רשימת הערים', when: 'נשמע ברצף בסדר הזה. מיד אחריו המערכת מקריאה בעצמה "ל[עיר] הקישו [מספר]" לפי מספר העיר במסך המוקדים. בעיר עם כמה מוקדים מוקראת גם רשימת המוקדים', keys: ['identify', 'centers_intro', 'centers_countdown', 'ask_city_intro', 'ask_city_item'], cityList: true },
       { title: 'מקש 1 · בחירת מוקד: מוקדים בעיר', when: 'רק בעיר עם יותר ממוקד אחד: כל מוקד נקרא עם מספר לפי סדרו בעיר', keys: ['ask_center_item'] },

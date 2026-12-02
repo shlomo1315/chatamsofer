@@ -160,6 +160,11 @@ async function identifyById(k: Kit, vars: string[]): Promise<{ ben: Member; atte
     console.log(`${LOG} callId=${k.ctx.callId} id not found (attempt ${attempt + 1})`)
     return retry('not_found')
   }
+  // 🔴 02.12: "נדחה" בצאצאים — אין גישה לשלוחה כלל.
+  if (ben.eligibility_status === 'rejected') {
+    console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} blocked: rejected`)
+    return { reply: k.end('family_rejected') }
+  }
   return { ben, attempt }
 }
 

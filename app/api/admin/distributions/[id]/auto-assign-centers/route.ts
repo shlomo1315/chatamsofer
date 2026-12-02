@@ -27,7 +27,7 @@ interface RecRow {
   id: string
   source: string | null
   deadline_extended: boolean | null
-  beneficiary: { city: string | null } | { city: string | null }[] | null
+  beneficiary: { city: string | null; eligibility_status?: string | null } | { city: string | null; eligibility_status?: string | null }[] | null
 }
 
 /** שולף את מה שנדרש לתכנון, ובונה את התוכנית. */
@@ -65,11 +65,15 @@ async function loadPlan(
   // מי עדיין בלי מוקד
   const { rows: pending } = await fetchAllRows<RecRow>((from, to) =>
     db.from('distribution_recipients')
-      .select('id, source, deadline_extended, beneficiary:beneficiaries(city)')
+      .select('id, source, deadline_extended, beneficiary:beneficiaries(city, eligibility_status)')
       .eq('distribution_id', distributionId).is('center_id', null).range(from, to))
 
   // ⚠️ join של Supabase מחזיר מערך או אובייקט לפי ההקשר — מטפלים בשתי הצורות.
-  const recipients: AssignRecipient[] = pending.map(r => {
+  // 🔴 02.12: "נדחה" בצאצאים לא משובץ למוקד.
+  const recipients: AssignRecipient[] = pending.filter(r => {
+    const b = Array.isArray(r.beneficiary) ? r.beneficiary[0] : r.beneficiary
+    return b?.eligibility_status !== 'rejected'
+  }).map(r => {
     const b = Array.isArray(r.beneficiary) ? r.beneficiary[0] : r.beneficiary
     return {
       id: r.id, city: b?.city ?? null,

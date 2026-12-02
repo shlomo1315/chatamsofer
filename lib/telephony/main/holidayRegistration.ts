@@ -58,6 +58,14 @@ function lastAttempt(params: Record<string, string>, vars: readonly string[]): n
   for (let i = vars.length - 1; i >= 0; i--) if (tapped(params[vars[i]])) return i
   return -1
 }
+/**
+ * 🔴 02.12: "נדחה" בצאצאים = אין גישה לשלוחה כלל (רישום, מוקד, זכאות, שובר בפקס).
+ */
+export function rejectedFamily(k: RegKit, benId: string): TlResult {
+  console.log(`${LOG} callId=${k.ctx.callId} ben=${benId} blocked: rejected`)
+  return k.end('family_rejected')
+}
+
 /** ת"ז תקינה: בדיוק 9 ספרות וספרת ביקורת נכונה. */
 export const validPhoneId = (id: string) => id.length === ID_DIGITS && validateIsraeliId(id)
 
@@ -113,6 +121,7 @@ export async function phoneRegistration(k: RegKit, dist: ActiveDistribution): Pr
     console.log(`${LOG} callId=${callId} id not found`)
     return k.end('reg_id_not_found')
   }
+  if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
   if (!memberCanRegister(ben)) return k.end('not_eligible')
   if (blockedByDeepReview(rules, ben.eligibility_status)) {
     console.log(`${LOG} callId=${callId} ben=${ben.id} blocked: deep_review`)
@@ -209,6 +218,7 @@ export async function phoneEligibility(
   const ben = await lookupTyped(idStage.value)
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return idStage.retry('not_found')
+  if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
 
   const birthPrompt = asksParentBirth(ben) ? 'reg_ask_birth_couple' : 'reg_ask_birth'
   const bdStage = stage(k, ELIG_VARS.birth, (name, lead) =>
@@ -248,6 +258,7 @@ export async function phoneHearCenter(
   const ben = await lookupTyped(idStage.value)
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return idStage.retry('not_found')
+  if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
   const rec = await getRecipient(distId, ben.id, 'id, center_id')
   if (!rec) return k.end('phase_not_registered')
   if (!rec.center_id) return onNoCenter ? await onNoCenter(ben, k.files('center_none_redirect')) : k.end('center_none')
@@ -282,6 +293,7 @@ export async function phonePickCenter(
   const ben = await lookupTyped(idStage.value)
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return idStage.retry('not_found')
+  if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
   const rec = await getRecipient(distId, ben.id, 'id, center_id')
   if (!rec) {
     console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} pick center refused: not registered to distribution`)
@@ -353,6 +365,7 @@ export async function phoneFaxVoucher(k: RegKit, distId: string): Promise<TlResu
   const ben = await lookupTyped(idStage.value)
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return fail(`id${idStage.attempt}`, 'id not found', () => idStage.retry('fax_not_found'))
+  if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
 
   // ── תאריך לידה: נשואים — של הבעל או של האשה; אחרים — של בעל הת"ז ──
   const birthPrompt = asksParentBirth(ben) ? 'reg_ask_birth_couple' : 'reg_ask_birth'

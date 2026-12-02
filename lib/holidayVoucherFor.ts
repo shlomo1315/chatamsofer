@@ -10,14 +10,14 @@ import { loadHolidayVoucherTexts } from '@/lib/holidayVoucherTexts'
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface CenterRel { city: string; name: string; address: string | null; hours: string | null; phone: string | null }
-interface BenRel { family_name: string | null; full_name: string | null; email: string | null }
+interface BenRel { family_name: string | null; full_name: string | null; email: string | null; eligibility_status?: string | null }
 
 const one = <T,>(v: T | T[] | null | undefined): T | null =>
   Array.isArray(v) ? (v[0] ?? null) : (v ?? null)
 
 export type VoucherForResult =
   | { ok: true; pdf: Uint8Array; recipientId: string; centerLabel: string; center: CenterRel; familyName: string; email: string }
-  | { ok: false; reason: 'not_registered' | 'no_center' }
+  | { ok: false; reason: 'not_registered' | 'no_center' | 'rejected' }
 
 export const centerLabelOf = (c: { city: string; name: string }) =>
   c.city === c.name ? c.city : `${c.city} · ${c.name}`
@@ -29,7 +29,7 @@ export async function holidayVoucherFor(
   opts: { fax?: boolean } = {},
 ): Promise<VoucherForResult> {
   const { data } = await db.from('distribution_recipients')
-    .select('id, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, email)')
+    .select('id, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, email, eligibility_status)')
     .eq('distribution_id', distributionId)
     .eq('beneficiary_id', beneficiaryId)
     .maybeSingle()
@@ -38,6 +38,8 @@ export async function holidayVoucherFor(
   const c = one(row.center)
   if (!c) return { ok: false, reason: 'no_center' }
   const b = one(row.beneficiary)
+  // 🔴 02.12: "נדחה" בצאצאים לא מקבל שובר.
+  if (b?.eligibility_status === 'rejected') return { ok: false, reason: 'rejected' }
 
   const { data: distRow } = await db.from('distributions')
     .select('name, year, amount_per_family').eq('id', distributionId).maybeSingle()
