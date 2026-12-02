@@ -19,7 +19,7 @@ import { centerStatusKey } from '@/lib/holidayCenterStatusMessage'
 import { spokenCenterDetails } from '@/lib/holidayCenterSpeech'
 import { centerLabel } from '@/lib/holidayCenterPick'
 import { CENTER_VARS, buildChoiceList, nextCenterStep } from '@/lib/holidayCenterIvr'
-import { CENTER_ITEM_DEFAULT, CITY_ITEM_DEFAULT, cityMenuText, fillItem } from '@/lib/holidayCityMenu'
+import { CENTER_ITEM_DEFAULT, CITY_ITEM_DEFAULT, fillItem } from '@/lib/holidayCityMenu'
 import { getDistRules, isTestCaller, type DistRules } from '@/lib/holidayDistRules'
 import { spokenCenterName } from '@/lib/holidayCenterSpeech'
 import { phoneRegistration, phoneEligibility, phoneHearCenter, phonePickCenter, phoneFaxVoucher } from './holidayRegistration'
@@ -395,13 +395,14 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
       // המספר הוא של העיר (מתפרסם מראש), ולא מיקום ברשימה — ולכן יכול להיות דו-ספרתי.
       return choose(CENTER_VARS.city, step.options.map(o => o.number), [
         ...lead, ...k.files('identify', { name: nameFile(readableName(ben)) }), ...k.files('centers_intro'), ...countdown,
-        ...k.files('ask_city_intro'), ...say(cityMenuText(step.options, k.raw('ask_city_item') ?? CITY_ITEM_DEFAULT)),
+        // כל שורה קטע נפרד: משפט מוקלט לכל עיר (voiceFiles.collectCenterSegments), ולא רשימה מחוברת.
+        ...k.files('ask_city_intro'), ...say(...step.options.map(o => fillItem(k.raw('ask_city_item') ?? CITY_ITEM_DEFAULT, { city: o.city, number: o.number }))),
         ...(sameLength(step.options.map(o => o.number)) ? [] : say('ובסיום הקישו סולמית')),
       ])
     case 'ask_center': {
       const tpl = k.raw('ask_center_item') ?? CENTER_ITEM_DEFAULT
       return choose(CENTER_VARS.center, step.options.map((_, i) => i + 1),
-        say(step.options.map((o, i) => fillItem(tpl, { center: o.name, number: i + 1 })).join(' ')))
+        say(...step.options.map((o, i) => fillItem(tpl, { center: o.name, number: i + 1 }))))
     }
     case 'confirm':
       return menu(CENTER_VARS.confirm, ['1', '2'], k.files('center_confirm', { center: step.label }))

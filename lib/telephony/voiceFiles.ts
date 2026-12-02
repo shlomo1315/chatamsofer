@@ -9,6 +9,9 @@ import { generateSpeech, getElevenConfig, listVoices, saveElevenConfig } from '@
 import { getMainMenuMessages } from '@/lib/mainMenuPhone'
 import { getHolidayMessages } from '@/lib/holidayPhoneMessages'
 import { getMaternityMessages } from '@/lib/maternityPhoneMessages'
+import { CENTER_ITEM_DEFAULT, CITY_ITEM_DEFAULT, citiesByNumber, fillItem } from '@/lib/holidayCityMenu'
+import { centerLabel, type CenterRow } from '@/lib/holidayCenterPick'
+import { spokenCenterName } from '@/lib/holidayCenterSpeech'
 import { fill } from './modules'
 import type { TlFile, TlResult } from './types'
 
@@ -151,13 +154,46 @@ export async function resolveVoiceId(): Promise<string | null> {
   return v.voiceId
 }
 
-/** כל הטקסטים הקבועים של MAIN (תפריט, חגים, יולדות), בלי כפילויות. */
+/**
+ * משפטים שתלויים במוקד או בעיר (3.12): נוצרים פעם אחת כאן, ובשיחה רק מחפשים אותם באינדקס.
+ * חייבים להיות זהים תו בתו למה שהשלוחה שולחת: אותו fill ואותו fillItem.
+ */
+export async function collectCenterSegments(h: Record<string, { text?: string }>): Promise<string[]> {
+  const db = getServiceClient()
+  if (!db) return []
+  const { data } = await db.from('holiday_centers').select('id, city, name, region, sort_order')
+  const centers = (data ?? []) as CenterRow[]
+  const set = new Set<string>()
+  const add = (t: string) => { if (t && t.trim()) set.add(t) }
+  for (const c of centers) {
+    const label = centerLabel(c) ?? c.name
+    for (const key of ['center_confirm', 'center_success_lock', 'center_success']) {
+      const tpl = h[key]?.text
+      if (tpl) for (const f of fill(tpl, { center: label })) if ('text' in f) add(f.text)
+    }
+    add(spokenCenterName(c) || label)
+  }
+  const cityTpl = h.ask_city_item?.text || CITY_ITEM_DEFAULT
+  const centerTpl = h.ask_center_item?.text || CENTER_ITEM_DEFAULT
+  for (const city of citiesByNumber(centers)) {
+    add(fillItem(cityTpl, { city: city.city, number: city.number }))
+    if (city.centers.length < 2) continue
+    // מיקום המוקד ברשימת העיר משתנה לפי מה שפתוח, ולכן כל מוקד בכל מיקום אפשרי.
+    for (const c of city.centers) {
+      for (let i = 1; i <= city.centers.length; i++) add(fillItem(centerTpl, { center: c.name, number: i }))
+    }
+  }
+  return [...set]
+}
+
+/** כל הטקסטים הקבועים של MAIN (תפריט, חגים, יולדות) וגם משפטי המוקדים והערים, בלי כפילויות. */
 export async function collectMainSegments(): Promise<string[]> {
   const [m, h, y] = await Promise.all([getMainMenuMessages(), getHolidayMessages(), getMaternityMessages()])
   const set = new Set<string>()
   for (const group of [m, h, y]) {
     for (const v of Object.values(group)) for (const s of constantSegments(v?.text ?? '')) set.add(s)
   }
+  for (const s of await collectCenterSegments(h).catch(() => [])) set.add(s)
   return [...set]
 }
 
