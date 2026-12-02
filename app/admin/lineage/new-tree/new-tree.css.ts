@@ -135,4 +135,26 @@ export const NEW_TREE_CSS = `
   .nt .trow,.nt .stem{grid-template-columns:48px 1fr}
 }
 @media(prefers-reduced-motion:reduce){.nt *{transition:none!important;animation:none!important}}
+.nt .ctx{position:fixed;z-index:60;min-width:230px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(20,33,61,.18);padding:6px;display:flex;flex-direction:column;gap:2px}
+.nt .ctx-h{padding:6px 10px 8px;border-bottom:1px solid var(--line);margin-bottom:4px;font-weight:800;font-size:14px;display:flex;flex-direction:column}
+.nt .ctx-h small{font-weight:500;font-size:12px;color:#64748b}
+.nt .ctx button{all:unset;cursor:pointer;padding:9px 10px;border-radius:7px;font-size:14px;font-weight:700;text-align:start}
+.nt .ctx button:hover:not(:disabled){background:#f1f5f9}
+.nt .ctx button:disabled{opacity:.4;cursor:default}
+.nt .ctx .ok{color:#166534}.nt .ctx .no{color:#b91c1c}.nt .ctx .wait{color:#a16207}
+.nt .ctx .add{color:#14213D}.nt .ctx .find{color:#0369a1}
+.nt .addbox,.nt .cands{border:1px solid #bae6fd;background:#f0f9ff;border-radius:10px;padding:12px;margin:10px 0;display:flex;flex-direction:column;gap:8px}
+.nt .addbox input{border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:15px;background:#fff}
+.nt .addbox .rel{display:flex;gap:6px}
+.nt .addbox .rel button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 14px;font-weight:700}
+.nt .addbox .rel button.on{background:#14213D;color:#fff;border-color:#14213D}
+.nt .addbox .warn,.nt .cands .warn{color:#a16207;font-size:13px;margin:0}
+.nt .cands ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:360px;overflow-y:auto}
+.nt .cands li{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.nt .cands li.green{border-color:#86efac}.nt .cands li.yellow{border-color:#fcd34d}
+.nt .cands label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+.nt .cands label input{margin-top:3px;width:16px;height:16px}
+.nt .cands label span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.nt .cands label a{font-weight:800;color:#14213D}
+.nt .cands small{font-size:12px;color:#475569}
 `
