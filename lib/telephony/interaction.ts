@@ -3,6 +3,7 @@
 //
 // ⚠️ ה-IP היוצא של השרת חייב להיות מאושר ב"אבטחת API" (campaignApi/ivrFilesApi), אחרת errorCode -99.
 // ⚠️ מפתחות לא נרשמים בלוג ולא מוחזרים בשגיאות.
+import { ProxyAgent, fetch as undiciFetch } from 'undici'
 import { accountConfig, getSystem } from './systems'
 import type { TelephonySystemId } from './types'
 
@@ -19,9 +20,23 @@ function failFrom(json: Json | null, http: number): { ok: false; error: string; 
   return { ok: false, code, error: `${code ? `שגיאה ${code}` : 'שגיאה'}${note && note !== code ? `: ${note}` : ''}` }
 }
 
+// 🔴 2.12: השרת ב-ECS מקבל IP ציבורי חדש בכל פריסה, וטכנוליין דורשת IP מאושר (-99), ולכן שיחת הקוד
+// נכשלה מיד אחרי פריסה. כשמוגדר TECHNOLINE_PROXY_URL (http://user:pass@host:port), כל הקריאות
+// לטכנוליין יוצאות דרך פרוקסי עם IP קבוע (Elastic IP), ואותו IP מאשרים פעם אחת בטכנוליין.
+// בלי המשתנה: fetch רגיל, כמו קודם.
+let proxyAgent: ProxyAgent | null = null
+let proxyAgentFor = ''
+
+function technolineFetch(url: string, init: RequestInit): Promise<Response> {
+  const proxy = process.env.TECHNOLINE_PROXY_URL?.trim()
+  if (!proxy) return fetch(url, init)
+  if (!proxyAgent || proxyAgentFor !== proxy) { proxyAgent = new ProxyAgent(proxy); proxyAgentFor = proxy }
+  return undiciFetch(url, { ...(init as Record<string, unknown>), dispatcher: proxyAgent } as Parameters<typeof undiciFetch>[1]) as unknown as Promise<Response>
+}
+
 async function send(url: string, init: RequestInit, kind: 'status' | 'ok'): Promise<ApiResult<Json>> {
   try {
-    const res = await fetch(url, { ...init, cache: 'no-store', signal: AbortSignal.timeout(20_000) })
+    const res = await technolineFetch(url, { ...init, cache: 'no-store', signal: AbortSignal.timeout(20_000) })
     const json = await res.json().catch(() => null) as Json | null
     const good = kind === 'status' ? String(json?.status ?? '').toUpperCase() === 'OK' : json?.ok === true
     if (!json || !good) return failFrom(json, res.status)
