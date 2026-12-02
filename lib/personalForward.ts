@@ -1,18 +1,23 @@
-// תיבות שכל מייל אליהן מועבר ישירות למייל אישי, בלי שמירה במערכת.
-export const PERSONAL_FORWARD: Record<string, string> = { 't@chasamsofer.info': '4363773@gmail.com' }
-
-const SYSTEM_SENDER = /(^|[._-])(no-?reply|do-?not-?reply|donotreply|mailer-daemon|postmaster|bounce|bounces)@/i
-
-// מחזיר את התיבה שמחייבת הפניה (t@...), או null.
+// ─────────────────────────────────────────────────────────────────────────────
+// תיבות עם חשבון Google משלהן — המערכת מתעלמת מהעותק שמגיע אליה.
 //
-// 🔴 שולח מהדומיין שלנו (y@, office@) כן מועבר: עובדים מעבירים ל-t@ פניות
-// מהתיבות שלהם, וחסימת כל @chasamsofer.info השמיטה אותן בשקט (22.11).
-// ⚠️ חסומים רק t@ עצמו (ההפניה יוצאת ממנו, ומייל חוזר אליו היה לולאה)
-// וכתובות מערכת (החזרות ודיווחי כשל).
-export function personalForwardHit(directRecipients: string[], fromEmail: string): string | null {
-  const hit = directRecipients.map(a => a.toLowerCase().trim()).find(a => PERSONAL_FORWARD[a])
+// 🔴 02.12.2026: t@ קיבלה חשבון Google עצמאי, והמייל נקרא שם. ההפניה הקודמת
+// לג'ימייל האישי של המנהל בוטלה לבקשתו ("שלא יגיע יותר"). העותק שמגיע
+// למערכת דרך Resend אינו נשמר בדואר הנכנס ואינו מועבר לשום מקום.
+//
+// ⚠️ מייל שנשלח גם לתיבה אחרת שלנו (office@, y@ …) ממשיך לטיפול הרגיל —
+// ההתעלמות חלה רק כש-t@ היא התיבה היחידה שלנו בנמענים הישירים.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const OWN_GOOGLE_MAILBOXES = new Set(['t@chasamsofer.info'])
+
+const isOrg = (a: string) => /@(chasamsofer\.info|chasamsofer\.co\.il)$/i.test(a)
+
+/** מחזיר את התיבה (t@...) כשהמייל מיועד רק לה מבין התיבות שלנו, אחרת null. */
+export function ownMailboxOnlyHit(directRecipients: string[]): string | null {
+  const org = directRecipients.map(a => a.toLowerCase().trim()).filter(isOrg)
+  if (!org.length) return null
+  const hit = org.find(a => OWN_GOOGLE_MAILBOXES.has(a))
   if (!hit) return null
-  const from = (fromEmail || '').toLowerCase().trim()
-  if (!from || PERSONAL_FORWARD[from] || SYSTEM_SENDER.test(from)) return null
-  return hit
+  return org.every(a => OWN_GOOGLE_MAILBOXES.has(a)) ? hit : null
 }
