@@ -39,6 +39,32 @@ export interface SaveDeps {
   gate?: (admin: SupabaseClient, ben: GateInput, approved?: ApprovedRefTreeLookup | null) => Promise<GateResult>
   /** רענון השרשרת השמורה של משפחות תחת צומת ששמו תוקן. */
   resyncSubtree?: (admin: SupabaseClient, nodes: TreeNode[], nodeId: string) => Promise<unknown>
+  /** האם כרטסת אחרת (לא זו) משויכת לאחד מהצמתים האלה. חסר = מניחים שכן (שמרני). */
+  otherFamiliesAt?: (admin: SupabaseClient, nodeIds: string[], benId: string) => Promise<boolean>
+}
+
+/**
+ * האינדקס הראשון במסלול שממנו והלאה אף צומת אינו משותף: אין לו ענף צד, ואף
+ * כרטסת אחרת אינה משויכת אליו. תיקון תואר בצמתים האלה נוגע במשפחה הזו בלבד.
+ * Infinity = אין כאלה.
+ */
+export async function exclusiveSuffixStart(
+  admin: SupabaseClient, deps: SaveDeps, nodes: { id: string; parent_id: string | null }[],
+  path: { id: string }[], benId: string,
+): Promise<number> {
+  if (!deps.otherFamiliesAt || !path.length) return Infinity
+  const kids = new Map<string, number>()
+  for (const n of nodes) if (n.parent_id) kids.set(n.parent_id, (kids.get(n.parent_id) ?? 0) + 1)
+  // הולכים מהסוף: נעצרים בצומת הראשון שיש לו ענף צד (יותר מילד אחד, או ילד שאינו הבא במסלול)
+  let start = path.length
+  for (let i = path.length - 1; i >= 1; i--) {
+    const limit = i === path.length - 1 ? 0 : 1
+    if ((kids.get(path[i].id) ?? 0) > limit) break
+    start = i
+  }
+  if (start >= path.length) return Infinity
+  const shared = await deps.otherFamiliesAt(admin, path.slice(start).map(n => n.id), benId).catch(() => true)
+  return shared ? Infinity : start
 }
 
 export type SaveResult =
@@ -94,6 +120,8 @@ export async function syncPathRelations(
   path: { id: string; name: string; relation?: string | null }[],
   chain: ChainStep[],
   mode: 'all' | 'fill' | 'none',
+  /** ⚠️ מהאינדקס הזה ועד סוף המסלול הצמתים שייכים למשפחה הזו בלבד — תואר סותר נכתב בהם (מצב fill). */
+  exclusiveFrom: number = Infinity,
 ) {
   const conflicts: { generation: number; name: string; relation: string; current: string }[] = []
   let updated = false
@@ -101,7 +129,7 @@ export async function syncPathRelations(
   for (let i = 1; i < path.length && i < chain.length; i++) {
     const want = chain[i].relation
     if (!want || path[i].relation === want) continue
-    const own = i === path.length - 1 && i === chain.length - 1
+    const own = (i === path.length - 1 && i === chain.length - 1) || i >= exclusiveFrom
     if (mode === 'fill' && path[i].relation && !own) {
       conflicts.push({ generation: chain[i].generation, name: path[i].name, relation: want, current: path[i].relation! })
       continue
@@ -129,7 +157,10 @@ async function applyAndRefresh(
   //          סימון שסותר סימון קיים בצומת משותף לא נדרס; הוא חוזר ב-conflicts
   //          ונכנס לתור המזכירות. (הבאג של גולדשטיין 25.11: קודם הסימון נזרק
   //          בשקט, המשפחה קיבלה "התקבל" ובכניסה חוזרת הסימון היה חסר.)
-  const { conflicts } = await syncPathRelations(admin, path, chain, opts.relations)
+  //          צמתים שייכים למשפחה הזו בלבד (אין ענף צד ואין כרטסת אחרת) — גם
+  //          סימון סותר נכתב בהם, כי אין משפחה אחרת שייפגע.
+  const exclusiveFrom = opts.relations === 'fill' ? await exclusiveSuffixStart(admin, deps, nodes, path, ben.id) : Infinity
+  const { conflicts } = await syncPathRelations(admin, path, chain, opts.relations, exclusiveFrom)
 
   // 🔴 תיקון שם בדור קיים (הבאג של 25.11): applyChain מתאימה גם לפי שם הבעל
   // בלבד, ולכן "רבי עזרא ומרת gyhk rcev זלצמן" ← "רבי עזרא ומרת רחל זלצמן"

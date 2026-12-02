@@ -15,6 +15,11 @@ export const lineageSaveDeps: SaveDeps = {
     admin.from('lineage_nodes').select(NODE_SELECT).range(from, to))).rows as never,
   logActivity: (admin, entry) => logActivity(admin, entry as never),
   invalidate: invalidateLineageCache,
+  otherFamiliesAt: async (admin, nodeIds, benId) => {
+    const { data, error } = await admin.from('beneficiaries').select('id').in('lineage_node_id', nodeIds).neq('id', benId).limit(1)
+    if (error) throw error
+    return (data?.length ?? 0) > 0
+  },
   gate: (admin, ben, approved) => earlyLineageGate(admin, ben, approved),
   resyncSubtree: (admin, nodes, nodeId) => resyncSubtree(admin, nodes as TreeNodeRow[], nodeId),
 }
