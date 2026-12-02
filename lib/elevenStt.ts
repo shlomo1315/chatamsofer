@@ -15,7 +15,7 @@ const STT_MODEL = 'scribe_v1'
 
 export async function transcribeHebrew(
   audio: ArrayBuffer,
-  opts: { timeoutMs?: number; filename?: string } = {},
+  opts: { timeoutMs?: number; filename?: string; mimeType?: string } = {},
 ): Promise<string | null> {
   const timeoutMs = opts.timeoutMs ?? 6000
   try {
@@ -26,7 +26,7 @@ export async function transcribeHebrew(
     fd.append('model_id', STT_MODEL)
     fd.append('language_code', 'heb')
     fd.append('tag_audio_events', 'false')
-    fd.append('file', new Blob([audio], { type: 'audio/wav' }), opts.filename ?? 'recording.wav')
+    fd.append('file', new Blob([audio], { type: opts.mimeType ?? 'audio/wav' }), opts.filename ?? 'recording.wav')
 
     const res = await fetch(STT_URL, {
       method: 'POST',
