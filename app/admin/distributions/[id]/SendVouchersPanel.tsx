@@ -14,6 +14,8 @@ import { Loader2, FileText, Send, Check, X, Eye, Mail } from 'lucide-react'
 
 interface Stats {
   total: number
+  registered?: number
+  released?: boolean
   withCenter: number
   sendable: number
   alreadySent: number
@@ -39,6 +41,7 @@ export default function SendVouchersPanel({ distributionId }: { distributionId: 
   const [report, setReport] = useState<Report | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [testMsg, setTestMsg] = useState('')
   // 🔴 הגנה מלחיצה כפולה: ref מתעדכן מיד, בניגוד ל-state שמתעדכן ברינדור הבא.
   const sending = useRef(false)
 
@@ -60,8 +63,24 @@ export default function SendVouchersPanel({ distributionId }: { distributionId: 
     setBusy(true); setErr(''); setReport(null)
     try {
       const s = await loadStats()
-      if (s) { setStats(s); setConfirmOpen(true) }
+      if (s) { setStats(s); setTestMsg(''); setConfirmOpen(true) }
     } catch { setErr('שגיאת רשת') } finally { setBusy(false) }
+  }
+
+  /** שובר לדוגמה לכתובת של המנהל עצמו. לא מסמן ולא משחרר. */
+  async function sendTest() {
+    if (sending.current) return
+    sending.current = true
+    setBusy(true); setErr(''); setTestMsg('')
+    try {
+      const res = await fetch('/api/admin/holiday-voucher/send', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ distribution_id: distributionId, confirm: true, test_me: true }),
+      })
+      const d = await res.json()
+      if (!res.ok) { setTestMsg(''); setErr(d.error ?? 'מייל הבדיקה נכשל'); return }
+      setTestMsg(`מייל בדיקה נשלח אל ${d.testSentTo}`)
+    } catch { setErr('שגיאת רשת') } finally { sending.current = false; setBusy(false) }
   }
 
   async function send() {
@@ -180,25 +199,40 @@ export default function SendVouchersPanel({ distributionId }: { distributionId: 
         <div className="dlg-backdrop" onClick={() => { if (!busy) setConfirmOpen(false) }}>
           <div role="dialog" aria-modal="true" aria-label="אישור שליחת שוברים"
             className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onClick={e => e.stopPropagation()}>
-            <h4 className="mb-2 text-base font-extrabold text-slate-800">לשלוח שוברים במייל?</h4>
-            {stats.sendable > 0 ? (
-              <p className="mb-4 text-sm text-slate-700">
-                השוברים יישלחו ל-<strong className="text-navy-dark">{fmt(stats.sendable)}</strong> משפחות.
-                {' '}אי אפשר לבטל שליחה שיצאה.
-                {stats.noCenter > 0 && <> {fmt(stats.noCenter)} שלא בחרו מוקד לא יקבלו.</>}
-                {stats.noEmail > 0 && <> {fmt(stats.noEmail)} בלי מייל לא יקבלו.</>}
-              </p>
-            ) : (
-              <p className="mb-4 text-sm font-semibold text-slate-600">אין שוברים לשליחה.</p>
-            )}
-            <div className="flex items-center gap-2">
+            <h4 className="mb-3 text-base font-extrabold text-slate-800">
+              {stats.sendable > 0 ? `לשלוח עכשיו ${fmt(stats.sendable)} שוברים במייל?` : 'אין שוברים לשליחה'}
+            </h4>
+            <dl className="mb-3 grid grid-cols-2 overflow-hidden rounded-xl border border-line text-center sm:grid-cols-4">
+              {[
+                { n: stats.registered ?? stats.total, l: 'רשומים', hl: false },
+                { n: stats.withCenter, l: 'בחרו מוקד', hl: false },
+                { n: stats.sendable, l: 'יקבלו מייל', hl: true },
+                { n: stats.noEmail, l: 'בלי מייל, רק באזור האישי', hl: false },
+              ].map(c => (
+                <div key={c.l} className="border-line px-2 py-2.5 [&:not(:first-child)]:border-s">
+                  <dd className={`text-xl font-black tabular-nums ${c.hl ? 'text-emerald-800' : 'text-slate-800'}`}>{fmt(c.n)}</dd>
+                  <dt className="text-[11px] text-slate-500">{c.l}</dt>
+                </div>
+              ))}
+            </dl>
+            <ul className="mb-4 flex list-disc flex-col gap-0.5 ps-5 text-xs text-slate-600">
+              <li>באותו רגע השובר נפתח באזור האישי של {fmt(stats.withCenter)} המשפחות שבחרו מוקד.</li>
+              {stats.noCenter > 0 && <li>{fmt(stats.noCenter)} משפחות שלא בחרו מוקד לא יקבלו כלום.</li>}
+              <li>אי אפשר לבטל שליחת מייל. מי שכבר קיבל לא יקבל פעמיים.</li>
+            </ul>
+            {testMsg && <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">{testMsg}</p>}
+            <div className="flex flex-wrap items-center gap-2">
               {stats.sendable > 0 && (
                 <button type="button" onClick={send} disabled={busy}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-4 py-2 text-sm font-extrabold text-white hover:bg-navy-dark disabled:opacity-40">
                   {busy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                  {busy ? 'שולח…' : `כן, שלח ${fmt(stats.sendable)} שוברים`}
+                  {busy ? 'שולח…' : `שליחת ${fmt(stats.sendable)} שוברים`}
                 </button>
               )}
+              <button type="button" onClick={sendTest} disabled={busy}
+                className="rounded-xl border border-line-strong bg-white px-3 py-2 text-sm font-bold text-navy-dark hover:bg-sand disabled:opacity-40">
+                שליחת מייל בדיקה אליי
+              </button>
               <button type="button" onClick={() => setConfirmOpen(false)} disabled={busy}
                 className="text-sm font-bold text-slate-500 hover:text-slate-700 disabled:opacity-40">ביטול</button>
             </div>

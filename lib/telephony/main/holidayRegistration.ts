@@ -28,6 +28,7 @@ import { holidayVoucherFor } from '@/lib/holidayVoucherFor'
 import { askDigits, menu, say, hangup } from '../modules'
 import { sendFax } from '../interaction'
 import { nameFile } from '../voiceFiles'
+import { getFaxMode, saveFaxRequest } from '@/lib/holidayFaxRequests'
 import type { TlContext, TlFile, TlResponse, TlResult } from '../types'
 import { findRegistrantById, findRegistrantByPassportDigits, type Registrant, getRecipient, getSpokenCenter, memberCanRegister, readableName } from './holidaysData'
 
@@ -391,12 +392,24 @@ export async function phoneFaxVoucher(k: RegKit, distId: string): Promise<TlResu
 
   const fxStage = stage(k, FAX_VARS.fax, (name, lead) =>
     askDigits(name, 10, [...lead, ...k.files('fax_ask_number')], { min: 1, post: true }),
-  k.files('fax_greeting', { name: nameFile(readableName(ben)) }))
+  [...k.files('fax_greeting', { name: nameFile(readableName(ben)) }), ...k.files('fax_warning')])
   if ('reply' in fxStage) return fxStage.reply
   if (!validFaxNumber(fxStage.value)) return fail(`fx${fxStage.attempt}`, 'invalid fax number', () => fxStage.retry('fax_invalid_number'))
 
   const v = await holidayVoucherFor(db, distId, ben.id, { fax: true })
   if (!v.ok) return k.end(v.reason === 'no_center' ? 'fax_no_center' : 'fax_not_registered')
+
+  // הבקשה נשמרת לטיפול המשרד כשהפקס לא נשלח (כשל, או מתג "רישום בקשה בלבד").
+  // ת"ז לא נשמרת: רק שלוש ספרות אחרונות.
+  const queueRequest = async (reason: 'register_only' | 'send_failed'): Promise<TlResult> => {
+    const saved = await saveFaxRequest(db, {
+      distributionId: distId, beneficiaryId: ben.id, recipientId: v.recipientId, familyName: v.familyName,
+      idLast3: idKey.slice(-3), fax: fxStage.value, center: v.centerLabel, reason,
+    })
+    console.log(`${LOG} callId=${callId} ben=${ben.id} fax request ${saved ? 'saved' : 'SAVE FAILED'} reason=${reason}`)
+    return k.end(saved ? 'fax_queued' : 'fax_failed')
+  }
+  if (await getFaxMode(db, distId) === 'register') return queueRequest('register_only')
 
   // ⚠️ insert ולא upsert: ההתנגשות על המפתח היא הנעילה עצמה (גם מול שתי שיחות במקביל).
   const now = new Date().toISOString()
@@ -411,7 +424,7 @@ export async function phoneFaxVoucher(k: RegKit, distId: string): Promise<TlResu
   if (!res.ok) {
     console.error(`${LOG} callId=${callId} ben=${ben.id} fax failed: ${res.code ?? res.error}`)
     await db.from('app_settings').delete().eq('key', dayKey)
-    return k.end('fax_failed')
+    return queueRequest('send_failed')
   }
   console.log(`${LOG} callId=${callId} ben=${ben.id} fax queued`)
   return k.end('fax_sent')

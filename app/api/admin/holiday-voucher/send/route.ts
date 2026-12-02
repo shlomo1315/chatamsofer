@@ -8,6 +8,7 @@ import { buildHolidayVoucher } from '@/lib/holidayVoucher'
 import { loadHolidayVoucherTexts } from '@/lib/holidayVoucherTexts'
 import { holidayDistributionLabel } from '@/lib/holidayVoucher'
 import { resolveTestMode, recipientForTestMail } from '@/lib/holidayTestMode'
+import { isVoucherReleased, markVoucherReleased } from '@/lib/holidayVoucherRelease'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -39,6 +40,17 @@ interface Row {
 /** Supabase מחזיר יחסי join כמערך גם כשהם יחידים. */
 const one = <T,>(v: T | T[] | null | undefined): T | null =>
   Array.isArray(v) ? (v[0] ?? null) : (v ?? null)
+
+const voucherMailHtml = (c: CenterRel) => `<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="UTF-8"/></head>
+<body style="direction:rtl;text-align:right;font-family:'Heebo',Arial,sans-serif;font-size:14px;line-height:1.7;color:#1e293b;">
+<p>שלום וברכה,</p>
+<p>מצורף שובר חלוקת החגים שלכם.</p>
+<p><strong>מוקד החלוקה:</strong> ${c.city === c.name ? c.city : `${c.city} · ${c.name}`}
+${c.hours ? `<br/><strong>ימים ושעות:</strong> ${c.hours}` : ''}
+${c.address ? `<br/><strong>כתובת:</strong> ${c.address}` : ''}</p>
+<p>יש להדפיס את השובר המצורף ולהביאו למוקד. לא ניתן לקבל את הכרטיס במוקד אחר.</p>
+<p>בברכת חג כשר ושמח,<br/>איגוד הצאצאים · היכל החתם סופר</p>
+</body></html>`
 
 async function loadRows(
   db: NonNullable<ReturnType<typeof getServiceClient>>,
@@ -80,6 +92,8 @@ export async function GET(request: NextRequest) {
   const withCenter = rows.filter(r => r.center)
   return NextResponse.json({
     total: rows.length,
+    registered: rows.length,
+    released: await isVoucherReleased(db, distributionId),
     withCenter: withCenter.length,
     sendable: sendable.length,
     alreadySent: withCenter.filter(r => r.alreadySent).length,
@@ -100,6 +114,8 @@ export async function POST(request: NextRequest) {
     distribution_id?: string; confirm?: boolean; ids?: string[]; resend?: boolean
     /** ⚠️ דריסת כתובת לשורה *אחת* בלבד — ראו הבדיקה למטה. */
     email?: string
+    /** מייל בדיקה למנהל עצמו: שובר לדוגמה, בלי סימון ובלי שחרור. */
+    test_me?: boolean
   }
   // 🔴 שער האישור.
   if (!body.confirm) return NextResponse.json({ error: 'נדרש אישור מפורש לשליחה' }, { status: 400 })
@@ -110,6 +126,36 @@ export async function POST(request: NextRequest) {
   if (off) return NextResponse.json({ error: off }, { status: 409 })
 
   const all = await loadRows(db, distributionId)
+
+  // ── מייל בדיקה למנהל ──
+  // 🔴 נשלח רק לכתובת של המנהל המחובר, לא מסמן email_sent_at ולא משחרר.
+  if (body.test_me) {
+    const to = (staff.email ?? '').trim()
+    if (!to) return NextResponse.json({ error: 'אין כתובת מייל למשתמש המחובר' }, { status: 400 })
+    const sample = all.find(r => r.center)
+    if (!sample) return NextResponse.json({ error: 'אין משפחה עם מוקד, אין ממה לבנות שובר לדוגמה' }, { status: 409 })
+    const { data: dRow } = await db.from('distributions')
+      .select('name, year, amount_per_family').eq('id', distributionId).maybeSingle()
+    const d = dRow as { name?: string | null; year?: string | null; amount_per_family?: number | string | null } | null
+    const amt = d?.amount_per_family != null ? Number(d.amount_per_family) : null
+    const c = sample.center!
+    const pdf = await buildHolidayVoucher({
+      familyName: sample.familyName,
+      centerLabel: c.city === c.name ? c.city : `${c.city} · ${c.name}`,
+      centerAddress: c.address, centerHours: c.hours, centerPhone: c.phone,
+      distributionName: holidayDistributionLabel(d?.name, d?.year),
+      amount: Number.isFinite(amt) ? amt : null,
+      texts: await loadHolidayVoucherTexts(db),
+    })
+    const res = await deliverMail(
+      to, `[בדיקה · ${sample.familyName}] שובר חלוקת חגים — היכל החתם סופר`, voucherMailHtml(c),
+      [{ filename: 'שובר-חלוקת-חגים.pdf', mimeType: 'application/pdf', contentB64: Buffer.from(pdf).toString('base64') }],
+      mailFor('holidays'),
+    )
+    if (!res.ok) return NextResponse.json({ error: res.error ?? 'שליחת הבדיקה נכשלה' }, { status: 502 })
+    return NextResponse.json({ ok: true, testSentTo: to })
+  }
+
   const scoped = body.ids?.length ? all.filter(r => body.ids!.includes(r.id)) : all
 
   // ── דריסת כתובת מחלונית השובר ──
@@ -193,6 +239,10 @@ export async function POST(request: NextRequest) {
   // ⚠️ numeric מגיע כמחרוזת מ-PostgREST — Number() ולא שימוש ישיר.
   const amount = dist?.amount_per_family != null ? Number(dist.amount_per_family) : null
 
+  // 🔴 השובר נפתח באזור האישי באותו רגע: רק בשליחה אמיתית לכולם (בלי ids),
+  // ולא במצב בדיקה. משפחה בלי מייל רואה אותו באזור האישי גם כן.
+  if (!testMode.active && !body.ids?.length) await markVoucherReleased(db, distributionId)
+
   let sent = 0, failed = 0
   const failures: { id: string; email: string; error: string }[] = []
 
@@ -210,16 +260,7 @@ export async function POST(request: NextRequest) {
         texts,
       })
 
-      const html = `<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="UTF-8"/></head>
-<body style="direction:rtl;text-align:right;font-family:'Heebo',Arial,sans-serif;font-size:14px;line-height:1.7;color:#1e293b;">
-<p>שלום וברכה,</p>
-<p>מצורף שובר חלוקת החגים שלכם.</p>
-<p><strong>מוקד החלוקה:</strong> ${c.city === c.name ? c.city : `${c.city} · ${c.name}`}
-${c.hours ? `<br/><strong>ימים ושעות:</strong> ${c.hours}` : ''}
-${c.address ? `<br/><strong>כתובת:</strong> ${c.address}` : ''}</p>
-<p>יש להדפיס את השובר המצורף ולהביאו למוקד. לא ניתן לקבל את הכרטיס במוקד אחר.</p>
-<p>בברכת חג כשר ושמח,<br/>איגוד הצאצאים · היכל החתם סופר</p>
-</body></html>`
+      const html = voucherMailHtml(c)
 
       // 🔴 הנמען האמיתי — במצב בדיקה זו כתובת הבדיקה ולעולם לא המשפחה.
       const to = recipientForTestMail(testMode, t.email)

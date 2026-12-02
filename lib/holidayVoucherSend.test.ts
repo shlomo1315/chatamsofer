@@ -63,7 +63,7 @@ beforeEach(() => {
 
 describe('שליחת שוברים במייל', () => {
   it('GET: סטטיסטיקה לחלון האישור', async () => {
-    expect(await (await get()).json()).toEqual({ total: 5, withCenter: 4, sendable: 2, alreadySent: 1, noCenter: 1, noEmail: 1 })
+    expect(await (await get()).json()).toEqual({ total: 5, registered: 5, released: false, withCenter: 4, sendable: 2, alreadySent: 1, noCenter: 1, noEmail: 1 })
   })
 
   it('בלי confirm → 400 ולא נשלח דבר', async () => {
@@ -76,7 +76,8 @@ describe('שליחת שוברים במייל', () => {
     const d = await (await post({ distribution_id: 'd1', confirm: true })).json()
     expect(d).toMatchObject({ sent: 1, failed: 1, skippedNoCenter: 1, skippedNoEmail: 1, skippedAlreadySent: 1 })
     expect(d.failures).toHaveLength(1)
-    expect(m.db.settings.size).toBe(0) // הנעילה שוחררה
+    // הנעילה שוחררה, ונשאר רק סימון "השוברים שוחררו" לאזור האישי
+    expect([...m.db.settings.keys()]).toEqual(['holiday_voucher_released:d1'])
   })
 
   it('שליחה שנייה בזמן שהראשונה רצה → 409, בלי מיילים', async () => {
@@ -84,6 +85,20 @@ describe('שליחת שוברים במייל', () => {
     const r = await post({ distribution_id: 'd1', confirm: true })
     expect(r.status).toBe(409)
     expect(m.deliverMail).not.toHaveBeenCalled()
+  })
+
+  it('מייל בדיקה: נשלח רק לצוות, לא משחרר ולא מסמן אף משפחה', async () => {
+    const d = await (await post({ distribution_id: 'd1', confirm: true, test_me: true })).json()
+    expect(d).toMatchObject({ ok: true, testSentTo: 'admin@test' })
+    expect(m.deliverMail).toHaveBeenCalledTimes(1)
+    expect(m.deliverMail.mock.calls[0][0]).toBe('admin@test')
+    expect(m.db.settings.has('holiday_voucher_released:d1')).toBe(false)
+    expect(m.db.updates).toHaveLength(0)
+  })
+
+  it('שליחה לשורות נבחרות לא משחררת את השוברים באזור האישי', async () => {
+    await post({ distribution_id: 'd1', confirm: true, ids: ['a'] })
+    expect(m.db.settings.has('holiday_voucher_released:d1')).toBe(false)
   })
 
   it('נעילה תקועה מלפני שעה לא חוסמת', async () => {

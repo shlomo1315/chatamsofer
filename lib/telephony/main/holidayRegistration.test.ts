@@ -26,6 +26,7 @@ const fx = vi.hoisted(() => {
         if (store.has(row.key)) return { error: { code: '23505' } }
         store.set(row.key, row.value ?? ''); return { error: null }
       },
+      upsert: async (row: { key: string; value?: string }) => { store.set(row.key, row.value ?? ''); return { error: null } },
       delete: () => ({ eq: async (_c: string, key: string) => { store.delete(key); return { error: null } } }),
       select: () => ({
         eq: (_c: string, key: string) => ({
@@ -67,7 +68,7 @@ vi.mock('@/lib/holidayPhoneMessages', () => ({
     centers_not_pending: 'לא ניתן לבחור מוקד בשלב זה', centers_deep_review: 'הרישום שלכם לא הוסדר במערכת לתיקון נא לפנות למשרד',
     fax_birth_mismatch: 'תאריך הלידה אינו תואם', fax_birth_unknown: 'אין תאריך לידה שמור', fax_not_found: 'הזהות אינה במערכת',
     fax_not_registered: 'אינכם רשומים לחלוקה', fax_greeting: 'שלום משפחת {name}', fax_blocked: 'נחסמתם להיום',
-    fax_already_today: 'השובר כבר נשלח היום', fax_ask_number: 'הקישו מספר פקס',
+    fax_already_today: 'השובר כבר נשלח היום', fax_warning: 'פקסים לא תמיד מגיעים ברורים', fax_queued: 'בקשתכם נרשמה ונחזור אליכם', fax_ask_number: 'הקישו מספר פקס',
     fax_invalid_number: 'מספר פקס שגוי', fax_sent: 'השובר נשלח לפקס', fax_failed: 'שליחת הפקס נכשלה', fax_no_center: 'לא בחרתם מוקד לשובר',
   }).map(([k, text]) => [k, { text }])),
 }))
@@ -628,7 +629,7 @@ describe('מקש 5: שובר בפקס', () => {
     dist.getLiveDistribution.mockResolvedValue(LIVE)
     rules.getDistRules.mockResolvedValue({ ...RULES, phase: 'closed', testPhones: [] })
     fx.sendFax.mockReset().mockResolvedValue({ ok: true, data: {} })
-    fx.holidayVoucherFor.mockReset().mockResolvedValue({ ok: true, pdf: new Uint8Array([1, 2]), recipientId: 'r1' })
+    fx.holidayVoucherFor.mockReset().mockResolvedValue({ ok: true, pdf: new Uint8Array([1, 2]), recipientId: 'r1', familyName: 'כהן אברהם', centerLabel: 'ירושלים' })
     fx.db.store.clear()
     data.getRecipient.mockResolvedValue(REC)
   })
@@ -706,8 +707,32 @@ describe('מקש 5: שובר בפקס', () => {
     expect(fx.sendFax).toHaveBeenCalledTimes(1)
     fx.db.store.clear()
     fx.sendFax.mockResolvedValueOnce({ ok: false, error: 'x', code: 'api_writes_disabled' })
-    expect(text(await call({ menu_pick: '5', ...fax }, 'fail-call'))).toContain('שליחת הפקס נכשלה')
+    expect(text(await call({ menu_pick: '5', ...fax }, 'fail-call'))).toContain('בקשתכם נרשמה')
     expect(text(await call({ menu_pick: '5', ...fax }, 'fail-call'))).toContain('השובר נשלח לפקס')
     expect(fx.sendFax).toHaveBeenCalledTimes(3)
+  })
+
+  it('האזהרה מושמעת יחד עם הברכה, לפני בקשת המספר', async () => {
+    const ask = text(await call({ menu_pick: '5', f_id: ID, f_bd: fax.f_bd }))
+    expect(ask).toContain('פקסים לא תמיד מגיעים ברורים')
+  })
+
+  it('שליחה נכשלה → הבקשה נשמרת (בלי ת"ז), המתקשר שומע "נרשמה", ואין נעילת יום', async () => {
+    fx.sendFax.mockResolvedValueOnce({ ok: false, error: 'x', code: 'api_writes_disabled' })
+    const r = text(await call({ menu_pick: '5', ...fax }, 'q1'))
+    expect(r).toContain('בקשתכם נרשמה ונחזור אליכם')
+    const saved = [...fx.db.store.entries()].find(([k]) => k.startsWith('holiday_fax_req:d1:b1'))
+    expect(saved).toBeTruthy()
+    const req = JSON.parse(saved![1])
+    expect(req).toMatchObject({ status: 'pending', reason: 'send_failed', fax: '036123456', familyName: 'כהן אברהם', center: 'ירושלים' })
+    expect(JSON.stringify(req)).not.toContain(ID)
+    expect([...fx.db.store.keys()].some(k => k.startsWith('holiday_fax_day:'))).toBe(false)
+  })
+
+  it('מתג "רישום בקשה בלבד" → לא נשלח פקס, הבקשה נשמרת', async () => {
+    fx.db.store.set('holiday_fax_mode:d1', 'register')
+    expect(text(await call({ menu_pick: '5', ...fax }, 'q2'))).toContain('בקשתכם נרשמה')
+    expect(fx.sendFax).not.toHaveBeenCalled()
+    expect(JSON.parse(fx.db.store.get('holiday_fax_req:d1:b1')!)).toMatchObject({ reason: 'register_only' })
   })
 })
