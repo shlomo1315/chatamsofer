@@ -318,6 +318,8 @@ type CentersDist = { id: string; centers_open: boolean | null; centers_deadline:
 /** פרטי המוקד להקראה: כתובת ושעות, ואם אין — שם המוקד בלבד. */
 const spoken = (s: SpokenCenter | null, fallback: string) => say(spokenCenterDetails(s) || fallback)
 
+const CITY_VARS = [CENTER_VARS.city, 'c_city2', 'c_city3']
+
 /**
  * known — המשפחה כבר זוהתה (מקש 3 בקו השלבים, למי שעוד לא בחר): בלי שאלת ת"ז
  * נוספת, ו-lead מושמע לפני רשימת הערים.
@@ -357,7 +359,11 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
   }
 
   // לא התקבלה בחירה אחרי כל החזרות בתפריט — מסיימים במקום לחזור על השאלה בלי סוף.
-  if (Object.values(CENTER_VARS).some(v => tapped(params[v]) === 'ERROR')) return k.end('cancelled')
+  if ([...Object.values(CENTER_VARS), ...CITY_VARS].some(v => tapped(params[v]) === 'ERROR')) return k.end('cancelled')
+  // 🔴 שאלת העיר: כל ניסיון בשם משתנה חדש. ערך ישן ב-REQUEST (למשל SKIP מסולמית
+  // שנשארה מהקשת הת"ז) נשלח שוב בכל בקשה, ושאלה חוזרת באותו שם "נתקעת".
+  const cityTry = lastAttempt(params, CITY_VARS)
+  const cityTapped = cityTry >= 0 ? params[CITY_VARS[cityTry]] : undefined
 
   const dl = recipientDeadlineState(dist.centers_deadline ?? null, dist.centers_deadline_extended ?? null, rec)
   // skipApproval: בשלב בחירת המוקדים הקריטריון הוא סטטוס "ממתין" של הכרטסת (נבדק לפני), לא אישור הרישום.
@@ -370,7 +376,7 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
   const step = nextCenterStep({
     centers: list, taken, capacities: await centerCapacities(), currentCenterId: rec.center_id, centersOpen: gateOpen,
     tapped: {
-      region: params[CENTER_VARS.region], city: params[CENTER_VARS.city],
+      region: params[CENTER_VARS.region], city: cityTapped,
       center: params[CENTER_VARS.center], confirm: params[CENTER_VARS.confirm],
     },
   })
@@ -393,14 +399,25 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
       return choose(CENTER_VARS.region, step.options.map((_, i) => i + 1), [
         ...lead, ...k.files('centers_intro'), ...countdown, ...k.files('ask_region'), ...say(buildChoiceList(step.options)),
       ])
-    case 'ask_city':
+    case 'ask_city': {
+      const retry = cityTry + 1
+      if (retry >= CITY_VARS.length) {
+        console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} city not recognized after ${CITY_VARS.length} tries`)
+        return k.end('cancelled')
+      }
+      if (retry > 0) console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} city retry=${retry} tapped=${tapped(cityTapped) || 'empty'}`)
+      // ניסיון חוזר: ישר לרשימת הערים, בלי הזיהוי וההקדמה.
+      const opening = retry > 0
+        ? say('לא זוהתה עיר, נא להקיש שוב')
+        : [...lead, ...k.files('identify', { name: nameFile(readableName(ben)) }), ...k.files('centers_intro'), ...countdown]
       // המספר הוא של העיר (מתפרסם מראש), ולא מיקום ברשימה — ולכן יכול להיות דו-ספרתי.
-      return choose(CENTER_VARS.city, step.options.map(o => o.number), [
-        ...lead, ...k.files('identify', { name: nameFile(readableName(ben)) }), ...k.files('centers_intro'), ...countdown,
+      return choose(CITY_VARS[retry], step.options.map(o => o.number), [
+        ...opening,
         // כל שורה קטע נפרד: משפט מוקלט לכל עיר (voiceFiles.collectCenterSegments), ולא רשימה מחוברת.
         ...k.files('ask_city_intro'), ...say(...step.options.map(o => fillItem(k.raw('ask_city_item') ?? CITY_ITEM_DEFAULT, { city: o.city, number: o.number }))),
         ...(sameLength(step.options.map(o => o.number)) ? [] : say('ובסיום הקישו סולמית')),
       ])
+    }
     case 'ask_center': {
       const tpl = k.raw('ask_center_item') ?? CENTER_ITEM_DEFAULT
       return choose(CENTER_VARS.center, step.options.map((_, i) => i + 1),

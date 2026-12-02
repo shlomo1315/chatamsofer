@@ -31,6 +31,10 @@ const tail = (v?: string) => (v ?? '').replace(/\D/g, '').slice(-3) || '?'
 /** הקלטות בקול שלמה רק במערכת הראשית; בשאר המערכות הטקסט נשאר כמות שהוא. */
 const withVoice = (system: TelephonySystemId, body: TlResult) => (system === 'main' ? applyVoice(body) : body)
 
+/** תקציר התשובה ללוג: סוג ושם המשתנה בלבד (בלי ערכים ובלי טקסט). */
+const describeReply = (body: TlResult) =>
+  (Array.isArray(body) ? body : [body]).map(r => ('name' in r ? `${r.type}:${r.name}` : r.type)).join(',')
+
 const NOT_FOUND:DispatchResult = { status: 404, body: hangup() }
 
 export async function dispatch(
@@ -52,12 +56,15 @@ export async function dispatch(
     console.warn(`[telephony:${system}] שלוחה לא מוכרת: ${ext}`)
     return { status: 200, body: await withVoice(system, goodbye("השלוחה אינה זמינה")) }
   }
+  const started = Date.now()
   try {
     const body = await handler({
       system, ext, params,
       phone: params.PBXphone ?? '',
       callId: params.PBXcallId ?? '',
     })
+    // זמן תגובה לכל בקשה + מה הוחזר (סוג:שם) — כדי לראות בלוג איפה שיחה נתקעת ואם השרת איטי.
+    console.log(`[telephony:${system}/${ext}] callId=${params.PBXcallId ?? ''} ms=${Date.now() - started} reply=${describeReply(body)}`)
     const v = validateResult(body)
     if (!v.ok) {
       console.error(`[telephony:${system}/${ext}] תשובה לא תקינה: ${v.error}`)
@@ -65,7 +72,7 @@ export async function dispatch(
     }
     return { status: 200, body: await withVoice(system, body) }
   } catch (e) {
-    console.error(`[telephony:${system}/${ext}]`, e instanceof Error ? e.message : e)
+    console.error(`[telephony:${system}/${ext}] ms=${Date.now() - started}`, e instanceof Error ? e.message : e)
     return { status: 200, body: await withVoice(system, goodbye("אירעה שגיאה אנא נסו שוב מאוחר יותר")) }
   }
 }
