@@ -100,3 +100,15 @@ describe('planRefHeal — ריפוי הענף', () => {
     expect([...s].sort()).toEqual(['gk', 'ksav', 'shevet'])
   })
 })
+
+// 🔴 (02.12) הריפוי הראשון נכשל: approval_source='ref_heal' נדחה ב-check constraint של המסד
+// (legacy|staff|bulk|family|import — supabase/migrations/20260906_lineage_approval_provenance.sql).
+describe('runRefHeal — ערך approval_source מותר במסד', () => {
+  it('כותב רק ערך מהרשימה שהמסד מתיר', async () => {
+    const fs = await import('fs')
+    const src = fs.readFileSync('lib/lineageRefHeal.ts', 'utf8')
+    const used = [...src.matchAll(/approval_source:\s*'([a-z_]+)'/g)].map(m => m[1])
+    expect(used.length).toBeGreaterThan(0)
+    for (const v of used) expect(['legacy', 'staff', 'bulk', 'family', 'import']).toContain(v)
+  })
+})

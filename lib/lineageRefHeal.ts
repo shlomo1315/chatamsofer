@@ -111,7 +111,9 @@ export async function runRefHeal(db: SupabaseClient): Promise<{ healed: HealStep
     const healed: HealStep[] = []
     for (const s of steps) {
       const { data, error: upErr } = await db.from('lineage_nodes').update({
-        status: 'verified', approval_source: 'ref_heal', approved_at: at, approved_by: null,
+        // ⚠️ approval_source מוגבל במסד (legacy|staff|bulk|family|import). 'import' = מקור האישור הוא
+        // הקובץ המאושר. 'ref_heal' נדחה ב-check constraint והריפוי נכשל בשקט בריצה הראשונה (02.12).
+        status: 'verified', approval_source: 'import', approved_at: at, approved_by: null,
         approval_note: 'ריפוי אוטומטי: צומת מהקובץ המאושר שאיבד את האישור בזמן שצאצאיו מאושרים',
         rejection_reason: null, rejected_at: null, rejected_by: null, updated_at: at,
       }).eq('id', s.id).neq('status', 'verified').select('id')
