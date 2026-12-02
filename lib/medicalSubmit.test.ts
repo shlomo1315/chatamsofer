@@ -20,6 +20,7 @@ const NO_ANSWERS = JSON.stringify({ hechal: 'no', extra: 'no', medKind: 'ongoing
 const RABBI_DOC = 'המלצה מרב המכיר את המשפחה ואת המקרה (לא חובה)'
 const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3])
 const contactsJson = (o: Record<string, string> = {}) => JSON.stringify({ rabbiName: '', rabbiRole: '', rabbiPhone: '', askanName: '', askanPhone: '', ...o })
+const BANK = JSON.stringify({ bankCode: '12', branchCode: '532', branchName: '', account: '123456' })
 const RABBI = { rabbiName: 'הרב דוגמה', rabbiPhone: '0501234567' }
 const ASKAN = { askanName: 'עסקן דוגמה', askanPhone: '0527654321' }
 // המלצת רב כמסמך מתויג (חובה בסיוע רפואי)
@@ -42,6 +43,7 @@ describe('הגשת בקשה ציבורית', () => {
     form.append('medical', new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3])], 'a.pdf'))
     form.set('answers', NO_ANSWERS)
     form.set('contacts', contactsJson(RABBI))
+    form.set('bank', BANK)
     addRecommendation(form)
     form.set('privacy_consent', '1')
     form.append('signature', new File([PNG], 'signature.png'))
@@ -61,6 +63,7 @@ describe('הגשת בקשה ציבורית', () => {
     f.set('phone', '0501234567')
     f.set('answers', NO_ANSWERS)
     f.set('contacts', contactsJson(RABBI))
+    f.set('bank', BANK)
     return f
   }
 
@@ -299,6 +302,24 @@ describe('הגשת בקשה ציבורית', () => {
       const res = await post(full(MED_ANSWERS), '4.4.4.5')
       expect(res.status).toBe(500)
     })
+  })
+
+  it('בלי פרטי חשבון בנק, או עם פרטים לא תקינים, הבקשה נדחית', async () => {
+    const MEDA = { hechal: 'no', extra: 'no', ...MED }
+    const noBank = full(MEDA)
+    noBank.delete('bank')
+    expect((await post(noBank, '6.9.1.1')).status).toBe(400)
+    const bad = [
+      { bankCode: '77', branchCode: '532', account: '123456' },
+      { bankCode: '12', branchCode: '', account: '123456' },
+      { bankCode: '12', branchCode: '5321', account: '123456' },
+      { bankCode: '12', branchCode: '532', account: '12' },
+    ]
+    for (const [i, b] of bad.entries()) {
+      expect((await post(full(MEDA, { bank: JSON.stringify(b) }), `6.9.2.${i}`)).status, JSON.stringify(b)).toBe(400)
+    }
+    // בנק הדואר אינו במאגר הסניפים: מספר סניף מוקלד מתקבל
+    expect((await post(full(MEDA, { bank: JSON.stringify({ bankCode: '9', branchCode: '1', account: '12345678' }) }), '6.9.3.1')).status).toBe(500)
   })
 })
 

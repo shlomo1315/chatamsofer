@@ -24,12 +24,15 @@ export const ID_CARD_DOC = 'צילום תעודת זהות עם ספח'
 
 export const RABBI_RECOMMENDATION_DOC = 'המלצה מרב המכיר את המשפחה ואת המקרה (לא חובה)'
 
+export const TREATMENT_INVOICE_DOC = 'הצעת מחיר או חשבונית לטיפול (לא חובה)'
+
+// דפי הבנק הוסרו מהטופס הציבורי (02.12.2026): פרטי חשבון הבנק נאספים בשלב השליחה
 export const NEED: Record<AidReason, string[]> = {
-  medical: [ID_CARD_DOC, 'סיכום רפואי או מכתב רופא', 'הצעת מחיר או חשבונית לטיפול', RABBI_RECOMMENDATION_DOC, 'דפי בנק של 3 חודשים'],
-  widow: [ID_CARD_DOC, 'תעודת פטירה', 'אישור קצבת שארים (לא חובה)', 'דפי בנק של 3 חודשים (לא חובה)'],
-  orphans: [ID_CARD_DOC, 'תעודת פטירה', 'אישור קצבת שארים (לא חובה)', 'דפי בנק של 3 חודשים (לא חובה)'],
+  medical: [ID_CARD_DOC, 'סיכום רפואי או מכתב רופא', TREATMENT_INVOICE_DOC, RABBI_RECOMMENDATION_DOC],
+  widow: [ID_CARD_DOC, 'תעודת פטירה', 'אישור קצבת שארים (לא חובה)'],
+  orphans: [ID_CARD_DOC, 'תעודת פטירה', 'אישור קצבת שארים (לא חובה)'],
   econ: [ID_CARD_DOC, 'תלושי שכר או אישור הכנסה', 'דפי בנק של 3 חודשים', 'מכתב רב או ממליץ (לא חובה)'],
-  other: [ID_CARD_DOC, 'מסמך שמסביר את הצורך', 'דפי בנק של 3 חודשים'],
+  other: [ID_CARD_DOC, 'מסמך שמסביר את הצורך'],
 }
 
 export const isOptionalDoc = (label: string) => label.includes('(לא חובה)')
