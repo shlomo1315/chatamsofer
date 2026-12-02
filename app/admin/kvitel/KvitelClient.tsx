@@ -556,7 +556,7 @@ export default function KvitelClient({ allRows, filters, canEdit, tabs, onReload
             }}
             rowClass={rowTone}
             expandedRow={r => recordingId === r.id && r.recording_url ? (
-              <KvitelRecordingPanel key={r.id} requestId={r.id} recordingUrl={r.recording_url} transcript={r.raw_text} needsReview={!!r.needsReview}
+              <KvitelRecordingPanel key={r.id} requestId={r.id} recordingUrl={r.recording_url} channel={r.channel} rawText={r.raw_text} needsReview={!!r.needsReview}
                 editable={canEdit} onSaved={m => { setMessage(m); router.refresh() }} />
             ) : openId === r.id ? details(r) : null}
             actions={r => (

@@ -148,3 +148,21 @@ export function cleanTranscript(v: unknown): string | null | undefined {
   const t = v.replace(/\r\n/g, '\n').trim()
   return t.length > MAX_TRANSCRIPT ? undefined : t || null
 }
+
+// בבקשת מייל raw_text הוא גוף המייל המקורי, ולכן התמלול נשמר אחריו תחת סימן ולא דורס אותו.
+// בבקשת טלפון raw_text הוא התמלול עצמו.
+export const TRANSCRIPT_MARK = '[תמלול ההקלטה]'
+
+export function transcriptOf(raw: string | null | undefined, channel: string): string {
+  const r = raw ?? ''
+  if (channel !== 'email') return r
+  const i = r.indexOf(TRANSCRIPT_MARK)
+  return i < 0 ? '' : r.slice(i + TRANSCRIPT_MARK.length).trim()
+}
+
+export function withTranscript(raw: string | null | undefined, channel: string, text: string | null): string | null {
+  if (channel !== 'email') return text
+  const base = (raw ?? '').split(TRANSCRIPT_MARK)[0].trimEnd()
+  if (!text) return base || null
+  return base ? `${base}\n\n${TRANSCRIPT_MARK}\n${text}` : `${TRANSCRIPT_MARK}\n${text}`
+}
