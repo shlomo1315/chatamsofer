@@ -8,6 +8,7 @@
 // הלוגיקה זהה לשלוחה הקודמת, שהוסרה.
 // ההודעות נערכות באותו מסך ניהול (getHolidayMessages). בשלב זה TTS בלבד — הקלטות בהמשך.
 import { getHolidayMessages, type HolidayMessages } from '@/lib/holidayPhoneMessages'
+import { ACTIVATION_MESSAGES, cardActivationEnabled, matchFamilyByPhoneAndId } from '@/lib/holidayCardActivation'
 import { getOpenDistribution, getLiveDistribution, isRegistrationDeadlinePassed, registerToOpenDistribution, testDistributionFor, type LiveDistribution } from '@/lib/holidayDistributions'
 import { linkHolidayCard } from '@/lib/holidayCards'
 import { resolveCardFamily } from '@/lib/cardIdentity'
@@ -100,7 +101,8 @@ function choose(name: string, numbers: number[], files: TlFile[]): TlResponse {
 }
 
 export async function holidays(ctx: TlContext): Promise<TlResult> {
-  const k = kit(ctx, await messages())
+  const M = await messages()
+  const k = kit(ctx, cardActivationEnabled() ? { ...ACTIVATION_MESSAGES, ...M } : M)
   try {
     // 🔴 חלוקה שמוגדרת "רישום בטלפון בלבד": מקש 5 (וגם 4 והטיימאאוט) עוברים
     // למסלול הרישום המלא: ת"ז, תאריך לידה, טלפון, הצהרות, ומשם לבחירת מוקד.
@@ -442,14 +444,17 @@ async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Pro
   // 🔴 מועד הסגירה (הגדרות → שיתוף חלוקות חגים) סוגר את הרישום גם בשלב "רישום פתוח"
   const deadline = phase === 'registration' && await isRegistrationDeadlinePassed()
   const regOpen = (phase === 'registration' && (!deadline || test)) || (phase === 'setup' && test)
+  // 🔴 דגל כבוי (ברירת מחדל) = אין שום שינוי. דלוק: בשלב "החלוקה פתוחה" מקש 1 מפעיל כרטיס.
+  const activation = cardActivationEnabled() && phase === 'distribution'
   if (!choice) {
     const distName = `${live.name}${live.year ? ` ${live.year}` : ''}`
     // 🔴 "הרישום נסגר" = שלב בחירת המוקדים: מקש 1 בחירת מוקד, מקש 2 זכאות (המקשים האחרים נשארים פעילים, לא מוכרזים).
     if (phase === 'closed') return menu(MENU_VAR, ['1', '2'], k.files('phase_menu_centers', { distribution: distName }), { timeout: 7 })
-    const intro = regOpen ? 'phase_menu_open' : phase === 'setup' ? 'phase_menu_setup' : 'phase_menu'
+    const intro = activation ? 'phase_menu_activation' : regOpen ? 'phase_menu_open' : phase === 'setup' ? 'phase_menu_setup' : 'phase_menu'
     return menu(MENU_VAR, ['1', '2', '3', '4', '5'], k.files(intro, { distribution: distName }), { timeout: 7 })
   }
   console.log(`${LOG} callId=${k.ctx.callId} phase=${phase} key=${choice}${test ? ' TEST' : ''} caller=...${String(k.ctx.phone ?? '').replace(/\D/g, '').slice(-4) || 'חסוי'}`)
+  if (activation && choice === '1') return await activateCard(k, live)
   if (choice === '2') return await phoneEligibility(k, live.id, rules, regOpen)
   if (choice === '3') {
     if (phase === 'distribution') return await distributionInfo(k, live)
@@ -465,6 +470,38 @@ async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Pro
   if (phase === 'setup') return k.end('phase_not_open')
   // אחרי הרישום, מקש 1 הוא שיוך הכרטיס (זיהוי לפי מספר המתקשר; "האיסוף טרם נפתח" עד שנפתח).
   return await cardRoute(k)
+}
+
+const ACT_ID_VARS = ['act_id', 'act_id2', 'act_id3']
+
+/**
+ * הפעלת כרטיס וטעינתו: טלפון רשום + ת"ז תואמת, ורק אז בקשת כרטיס נדרשים, שיוך וטעינה
+ * (cardForMember). הסכום הוא amount_per_family של החלוקה, לא קבוע בקוד.
+ */
+async function activateCard(k: Kit, live: LiveDistribution): Promise<TlResult> {
+  const { params, callId, phone } = k.ctx
+  const dist = await latestDistribution<CardDist>('id, amount_per_family, card_expiry, test_mode, pickup_open')
+  if (!dist || dist.id !== live.id) return k.end('failed')
+  if (!dist.pickup_open) return k.end('card_pickup_closed')
+
+  const candidates = await findMembersByPhone(phone)
+  if (!candidates.length) {
+    console.log(`${LOG} callId=${callId} activation: phone not registered`)
+    return k.end('card_phone_unknown')
+  }
+  const attempt = lastAttempt(params, ACT_ID_VARS)
+  const ask = (name: string, lead: TlFile[]) =>
+    askDigits(name, ID_DIGITS, [...lead, ...k.files('activation_ask_id')], { min: 1, maskLog: true, post: true })
+  if (attempt < 0) return ask(ACT_ID_VARS[0], [])
+
+  const match = matchFamilyByPhoneAndId(candidates, digitsOnly(params[ACT_ID_VARS[attempt]]))
+  if (!match.ok) {
+    console.log(`${LOG} callId=${callId} activation: id not on phone (attempt ${attempt + 1})`)
+    return attempt + 1 < ACT_ID_VARS.length ? ask(ACT_ID_VARS[attempt + 1], k.files('card_id_not_on_phone')) : k.end('card_id_not_on_phone')
+  }
+  const ben = candidates.find(c => c.id === match.familyId)
+  if (!ben) return k.end('failed')
+  return await cardForMember(k, dist, ben, k.files('identify', { name: nameFile(readableName(ben)) }))
 }
 
 async function distributionInfo(k: Kit, live: LiveDistribution): Promise<TlResult> {

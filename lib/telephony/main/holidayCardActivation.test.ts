@@ -1,0 +1,119 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { matchFamilyByPhoneAndId } from '@/lib/holidayCardActivation'
+
+// הפעלת כרטיס בקו השלבים: הכול דמה (בלי מסד ובלי נדרים), והדגל נבדק דלוק וכבוי.
+const { data, dist, cards, rules } = vi.hoisted(() => ({
+  data: {
+    findMembersByPhone: vi.fn(), latestDistribution: vi.fn(), getRecipient: vi.fn(),
+    centerOpening: vi.fn(), loadCard: vi.fn(), clearFailedCard: vi.fn(),
+  },
+  dist: {
+    getOpenDistribution: vi.fn(), isRegistrationDeadlinePassed: vi.fn().mockResolvedValue(false),
+    registerToOpenDistribution: vi.fn(), testDistributionFor: vi.fn(),
+    getLiveDistribution: vi.fn(),
+  },
+  cards: { linkHolidayCard: vi.fn() },
+  rules: { getDistRules: vi.fn() },
+}))
+vi.mock('./holidaysData', async (orig) => ({ ...(await orig<typeof import('./holidaysData')>()), ...data }))
+vi.mock('@/lib/holidayDistributions', () => dist)
+vi.mock('@/lib/holidayCards', () => cards)
+vi.mock('@/lib/holidayDistRules', async (orig) => ({ ...(await orig<typeof import('@/lib/holidayDistRules')>()), ...rules }))
+vi.mock('@/lib/holidayPhoneMessages', () => ({
+  getHolidayMessages: async () => Object.fromEntries(Object.entries({
+    phase_menu: 'תפריט רגיל', identify: 'שלום {name}', failed: 'תקלה',
+    card_phone_unknown: 'המספר אינו רשום', card_id_not_on_phone: 'הזהות אינה על המספר',
+    card_pickup_closed: 'האיסוף טרם נפתח', card_ask: 'הקישו את מספר הכרטיס', card_readback: 'הקשתם {card}, לאישור 1',
+    card_success: 'הכרטיס חובר ונטען', card_failed: 'החיבור נכשל {reason}', card_invalid: 'מספר כרטיס שגוי',
+    pending_approval: 'ממתין לאישור', card_no_center: 'לא נבחר מוקד', card_center_not_open: 'המוקד טרם נפתח',
+    card_already: 'כבר חובר כרטיס',
+  }).map(([k, text]) => [k, { text }])),
+}))
+
+import { dispatch } from '../index'
+
+const ID = '123456782'
+const CARD = '1234567812345678'
+const ben = {
+  id: 'b1', family_name: 'כהן', full_name: 'משה', spouse_name: null, id_number: ID, spouse_id_number: null,
+  is_active: true, eligibility_status: 'approved', nedarimIdHoliday: null,
+}
+const cd = { id: 'd1', amount_per_family: 250, card_expiry: '2027-05-01', test_mode: false, pickup_open: true }
+const rec = { id: 'r1', center_id: 'c1', approval_status: 'approved', card_number: null, load_status: 'pending' }
+
+let n = 0
+const call = (p: Record<string, string> = {}) =>
+  dispatch('main', 'main-secret-1', 'holidays', { PBXphone: '0501234567', PBXcallId: `act-${n++}`, ...p })
+const text = (r: { body: unknown }) => JSON.stringify(r.body)
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  process.env.TECHNOLINE_MAIN_SECRET = 'main-secret-1'
+  dist.getLiveDistribution.mockResolvedValue({ id: 'd1', name: 'חנוכה', year: 'תשפ"ז' })
+  dist.isRegistrationDeadlinePassed.mockResolvedValue(false)
+  rules.getDistRules.mockResolvedValue({ phase: 'distribution', phoneOnly: false, hoursPublished: true, phoneNumber: '', testPhones: [] })
+  data.latestDistribution.mockResolvedValue(cd)
+  data.getRecipient.mockResolvedValue(rec)
+  data.centerOpening.mockResolvedValue({ pickup_open_at: '2027-04-01', pickup_ended_at: null })
+  data.findMembersByPhone.mockResolvedValue([ben])
+})
+afterEach(() => { delete process.env.HOLIDAY_CARD_ACTIVATION })
+
+describe('matchFamilyByPhoneAndId', () => {
+  it('ת"ז תואמת (גם של בן/בת הזוג, גם בלי אפס מוביל)', () => {
+    expect(matchFamilyByPhoneAndId([{ id: 'a', id_number: '012345678' }], '12345678')).toEqual({ ok: true, familyId: 'a' })
+    expect(matchFamilyByPhoneAndId([{ id: 'a', id_number: '1', spouse_id_number: ID }], ID)).toEqual({ ok: true, familyId: 'a' })
+  })
+  it('טלפון לא רשום / ת"ז לא תואמת / ת"ז ריקה — נחסם', () => {
+    expect(matchFamilyByPhoneAndId([], ID)).toEqual({ ok: false, reason: 'phone_unknown' })
+    expect(matchFamilyByPhoneAndId([{ id: 'a', id_number: ID }], '999999998')).toEqual({ ok: false, reason: 'id_not_on_phone' })
+    expect(matchFamilyByPhoneAndId([{ id: 'a', id_number: ID }], '')).toEqual({ ok: false, reason: 'id_not_on_phone' })
+    expect(matchFamilyByPhoneAndId([{ id: 'a', id_number: null }], '000000000')).toEqual({ ok: false, reason: 'id_not_on_phone' })
+  })
+})
+
+describe('הפעלת כרטיס בקו החגים', () => {
+  it('דגל כבוי: התפריט הרגיל, ומקש 1 לא מבקש ת"ז להפעלה', async () => {
+    expect(text(await call())).toContain('תפריט רגיל')
+    expect(text(await call({ menu_pick: '1' }))).not.toContain('act_id')
+  })
+
+  it('דגל דלוק: תפריט עם "להפעלת הכרטיס" ובקשת ת"ז', async () => {
+    process.env.HOLIDAY_CARD_ACTIVATION = '1'
+    expect(text(await call())).toContain('להפעלת הכרטיס שלכם הקישו 1')
+    expect(text(await call({ menu_pick: '1' }))).toContain('act_id')
+  })
+
+  it('טלפון לא רשום — הודעה, בלי בקשת כרטיס', async () => {
+    process.env.HOLIDAY_CARD_ACTIVATION = '1'
+    data.findMembersByPhone.mockResolvedValue([])
+    const r = await call({ menu_pick: '1' })
+    expect(text(r)).toContain('המספר אינו רשום')
+    expect(text(r)).not.toContain('crd_num')
+  })
+
+  it('ת"ז לא תואמת — בקשה חוזרת, ואחרי 3 ניסיונות ניתוק בלי חיבור', async () => {
+    process.env.HOLIDAY_CARD_ACTIVATION = '1'
+    expect(text(await call({ menu_pick: '1', act_id: '999999998' }))).toContain('act_id2')
+    const r = await call({ menu_pick: '1', act_id: '999999998', act_id2: '999999998', act_id3: '999999998' })
+    expect(text(r)).toContain('הזהות אינה על המספר')
+    expect(text(r)).not.toContain('crd_num')
+    expect(cards.linkHolidayCard).not.toHaveBeenCalled()
+  })
+
+  it('טלפון רשום + ת"ז תואמת — מבקש כרטיס, ואז שיוך וטעינה של סכום החלוקה (דמה)', async () => {
+    process.env.HOLIDAY_CARD_ACTIVATION = '1'
+    expect(text(await call({ menu_pick: '1', act_id: ID }))).toContain('crd_num')
+    cards.linkHolidayCard.mockResolvedValue({ ok: true })
+    data.loadCard.mockResolvedValue({ outcomes: [{ ok: true }] })
+    const r = await call({ menu_pick: '1', act_id: ID, crd_num: CARD, crd_ok: '1' })
+    expect(text(r)).toContain('הכרטיס חובר ונטען')
+    expect(data.loadCard).toHaveBeenCalledWith([expect.objectContaining({ recipientId: 'r1' })], 250, expect.anything())
+  })
+
+  it('האיסוף טרם נפתח — לא מבקש ת"ז', async () => {
+    process.env.HOLIDAY_CARD_ACTIVATION = '1'
+    data.latestDistribution.mockResolvedValue({ ...cd, pickup_open: false })
+    expect(text(await call({ menu_pick: '1' }))).toContain('האיסוף טרם נפתח')
+  })
+})
