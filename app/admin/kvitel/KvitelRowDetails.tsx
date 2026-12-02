@@ -5,6 +5,7 @@ import { KVITEL_CHANNELS, type KvitelStatus } from '@/lib/kvitel'
 import type { KvitelRequestRow } from '@/lib/kvitelQuery'
 import { hebrewDay, parseRawFields } from '@/lib/kvitelView'
 import KvitelLinesEditor from './KvitelLinesEditor'
+import KvitelOriginalMail from './KvitelOriginalMail'
 import { downloadKvitel } from './KvitelPreview'
 import { useRecordingSrc } from './useRecordingSrc'
 
@@ -33,30 +34,34 @@ export default function KvitelRowDetails({ r, canEdit, editing, onEditing, busy,
     if (err) onSaved(err)
   }
   const lines = r.kvitel_request_lines
+  const isMail = r.channel === 'email'
   const rawFields = parseRawFields(r.raw_text)
   const { src: audioSrc, playable, failed: audioFailed } = useRecordingSrc(r.recording_url)
   return (
-    <div className="grid gap-5 text-start md:grid-cols-[3fr_2fr]">
-      <section>
-        <h3 className={h}>שמות ({lines.length})</h3>
+    // בקשת מייל: שני צדדים שווים להשוואה. בימין (ראשון ב-RTL) הפיענוח לתיקון, בשמאל המייל כפי שהגיע.
+    <div className={`grid gap-5 text-start ${isMail ? 'md:grid-cols-2' : 'md:grid-cols-[3fr_2fr]'}`}>
+      <section className="min-w-0">
+        <h3 className={h}>{isMail ? `הפיענוח: שמות (${lines.length})` : `שמות (${lines.length})`}</h3>
         <KvitelLinesEditor key={`${r.id}:${editing}:${lines.map(l => l.id).join()}`} requestId={r.id} lines={lines}
           contact={{ name: r.contact_name, phone: r.contact_phone, email: r.contact_email }}
           onCancel={() => onEditing(false)} editable={canEdit && editing} onSaved={m => { onEditing(false); onSaved(m) }} />
       </section>
-      <section className="space-y-4">
+      <section className="min-w-0 space-y-4">
         <div>
-          <h3 className={h}>מה שנכתב במקור</h3>
-          <div className="space-y-2 text-sm text-ink-soft">
+          <h3 className={h}>{isMail ? 'המייל כפי שהגיע' : 'מה שנכתב במקור'}</h3>
+          {isMail && <KvitelOriginalMail requestId={r.id} fallbackText={r.raw_text} />}
+          <div className={`space-y-2 text-sm text-ink-soft ${isMail ? 'mt-3' : ''}`}>
             {r.recording_url && !playable && <p>ההקלטה נשמרה במערכת הטלפון הקודמת ואינה זמינה להשמעה כאן.</p>}
             {playable && (audioFailed ? <p>טעינת ההקלטה נכשלה</p>
               : audioSrc ? <audio controls preload="none" src={audioSrc} className="w-full" aria-label="ההקלטה של המתקשר" />
               : <p className="text-ink-faint">טוען את ההקלטה…</p>)}
-            {rawFields.length
+            {/* בבקשת מייל התוכן המלא מוצג למעלה (KvitelOriginalMail), ושם גם הטקסט שנשמר כגיבוי */}
+            {!isMail && (rawFields.length
               ? <table className="w-full"><tbody className="divide-y divide-line">
                   {rawFields.map((f, i) => <tr key={i}><th scope="row" className="w-2/5 py-1.5 pe-3 text-start font-medium">{f.key}</th><td className="break-words py-1.5 text-ink">{f.value}</td></tr>)}
                 </tbody></table>
               : r.raw_text ? <p className="max-h-60 overflow-auto whitespace-pre-wrap break-words">{r.raw_text}</p>
-              : !r.recording_url && <p className="text-ink-faint">אין מקור שמור</p>}
+              : !r.recording_url && <p className="text-ink-faint">אין מקור שמור</p>)}
           </div>
         </div>
         <p className="text-xs text-ink-faint">

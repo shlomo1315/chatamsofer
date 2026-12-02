@@ -79,12 +79,15 @@ export const asApproved = <R extends KvitelRequestRow>(r: R): R => ({ ...r, stat
 // ברירת המחדל היא "לא נשלח" — בקשה שסומנה "נשלח לציון" יוצאת מהתצוגה. "לבדיקה" = רק מה שמחכה לאישור.
 export type KvitelTab = 'all' | 'review' | 'pending' | 'done' | 'cancelled'
 export const KVITEL_DEFAULT_TAB: KvitelTab = 'pending'
-export interface KvitelRowFilter { channel?: string; type?: string; q?: string }
+export interface KvitelRowFilter { channel?: string; type?: string; q?: string; source?: string; recording?: boolean }
 
-export function scopeKvitelRows<R extends Pick<KvitelRequestRow, 'channel' | 'contact_name' | 'contact_phone' | 'kvitel_request_lines'>>(rows: R[], f: KvitelRowFilter): R[] {
+export function scopeKvitelRows<R extends Pick<KvitelRequestRow, 'channel' | 'contact_name' | 'contact_phone' | 'kvitel_request_lines'> & Partial<Pick<KvitelRequestRow, 'source' | 'recording_url'>>>(rows: R[], f: KvitelRowFilter): R[] {
   const needle = (f.q ?? '').trim().toLowerCase()
   return rows.filter(r => {
     if (f.channel && r.channel !== f.channel) return false
+    if (f.source && r.source !== f.source) return false
+    // "עם הקלטה": לפי קיום הקלטה בבקשה, גם אם אי אפשר להשמיע אותה כאן (הקלטות ישנות מטכנוליין)
+    if (f.recording && !r.recording_url) return false
     if (f.type && !r.kvitel_request_lines.some(l => l.request_type === f.type)) return false
     if (!needle) return true
     const hay = [r.contact_name, r.contact_phone, ...r.kvitel_request_lines.flatMap(l => [l.name, l.parent_name])].join(' ').toLowerCase()
