@@ -127,6 +127,17 @@ export async function POST(request: NextRequest) {
   const { earlyLineageGate } = await import('@/lib/earlyLineageGate')
   const gate = await earlyLineageGate(adminClient, { lineage_node_id: lineage_node_id ? String(lineage_node_id) : null })
   if (gate.unknown) console.error('[register] בדיקת 5 הדורות לא הושלמה — נשלח לבדיקה מעמיקה')
+  // 🔴 שבעה דורות לפחות (lib/minGenerations), כמו ברישום מהפורטל. כאן הדור הוא
+  // הדור של הצומת שנבחר. עד 02.12 הטופס הזה לא בדק, ומשפחה בדור 2 נכנסה ל"ממתין".
+  const { tooFewGenerations, tooFewReason } = await import('@/lib/minGenerations')
+  let nodeGen: number | null = null
+  if (lineage_node_id) {
+    const { data: n } = await adminClient.from('lineage_nodes').select('generation').eq('id', String(lineage_node_id)).maybeSingle()
+    nodeGen = Number(n?.generation) || null
+  }
+  const tooFew = tooFewGenerations(nodeGen)
+  const initialStatus = tooFew ? 'rejected' : gate.deep ? 'deep_review' : 'pending'
+  const initialReason = tooFew ? tooFewReason(nodeGen as number) : gate.deep ? gate.reason : null
 
   const { data: insertedBen, error } = await adminClient.from('beneficiaries').insert({
     id_number: cleanId,
@@ -144,8 +155,8 @@ export async function POST(request: NextRequest) {
     lineage_node_id: lineage_node_id ? String(lineage_node_id) : null,
     spouse_name: spouse_name ? String(spouse_name).trim() : null,
     spouse_id_number: cleanSpouseId,
-    eligibility_status: gate.deep ? 'deep_review' : 'pending',
-    ...(gate.deep ? { deep_review_reason: gate.reason } : {}),
+    eligibility_status: initialStatus,
+    ...(initialReason ? { deep_review_reason: initialReason } : {}),
     is_active: true,
     // באיזה אופן נרשם — הראוט הזה הוא הרישום מהאתר שלנו
     registration_source: 'portal',
@@ -170,7 +181,7 @@ export async function POST(request: NextRequest) {
   }
 
   // סדר דורות שלא תואם את הקובץ → קישור לתיקון מיד (לא חוסם). ראו lib/lineageInquiry.
-  if (gate.deep && insertedBen?.id) {
+  if ((gate.deep || tooFew) && insertedBen?.id) {
     import('@/lib/lineageInquiry').then(m => m.autoSendLineageFixLink(adminClient, insertedBen.id))
       .catch(e => console.error('[register] lineage fix link failed:', e))
   }

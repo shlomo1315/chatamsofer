@@ -125,12 +125,29 @@ export async function POST(request: NextRequest) {
   }
 
   const reverted = (data ?? []).map(r => (r as { id: string }).id)
+
+  // 🔴 שבעה דורות לפחות (lib/minGenerations): מי שהוחזרה ויש לה פחות משבעה
+  // דורות לא נשארת ב"ממתין" — עוברת לנדחה עם הסיבה של הכלל.
+  let tooFewCount = 0
+  if (reverted.length) {
+    const { registrantGeneration, tooFewGenerations, tooFewReason } = await import('@/lib/minGenerations')
+    const { data: rows } = await db.from('beneficiaries').select('id, lineage_chain').in('id', reverted)
+    for (const r of (rows ?? []) as { id: string; lineage_chain: unknown }[]) {
+      const g = registrantGeneration(r.lineage_chain)
+      if (!tooFewGenerations(g)) continue
+      const { error: rErr } = await db.from('beneficiaries')
+        .update({ eligibility_status: 'rejected', deep_review_reason: tooFewReason(g as number) })
+        .eq('id', r.id).eq('eligibility_status', 'pending')
+      if (!rErr) tooFewCount++
+    }
+  }
+
   await logActivity(db, {
     action: 'beneficiaries_reverted_to_pending',
     entityType: 'beneficiaries',
-    details: { count: reverted.length, ids: reverted, reason: 'אושרו אוטומטית מהעץ ללא החלטה אנושית' },
+    details: { count: reverted.length, ids: reverted, rejectedTooFew: tooFewCount, reason: 'אושרו אוטומטית מהעץ ללא החלטה אנושית' },
   }).catch(() => {})
 
   console.log(`[auto-approved] הוחזרו ל'ממתין': ${reverted.length}`)
-  return NextResponse.json({ ok: true, reverted: reverted.length })
+  return NextResponse.json({ ok: true, reverted: reverted.length, rejectedTooFew: tooFewCount })
 }

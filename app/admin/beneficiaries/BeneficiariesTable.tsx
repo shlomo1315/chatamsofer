@@ -15,6 +15,7 @@ import { useRouter } from 'next/navigation'
 import SendLineageLinkButton from './SendLineageLinkButton'
 import BulkLineageFaultButton from './BulkLineageFaultButton'
 import DeepReviewRecheckButton from './DeepReviewRecheckButton'
+import MinGenerationsSweepButton from './MinGenerationsSweepButton'
 import LineageFixStatusButton from './LineageFixStatusButton'
 import LineageFaultButton from './LineageFaultButton'
 import LineageFixBulkSend from './LineageFixBulkSend'
@@ -383,7 +384,7 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
       {/* כפתור פעולה (למשל רישום אדם חריג) — בראש הטבלה, מיושר לסוף */}
       {headerAction && <div className="flex justify-end">{headerAction}</div>}
       {activeFilter === 'deep_review' && (
-        <div className="flex flex-wrap justify-end gap-2"><LineageFixStatusButton /><LineageFixBulkSend onSent={ids => { markSent(ids); flash(ids) }} /><DeepReviewRecheckButton /><BulkLineageFaultButton /></div>
+        <div className="flex flex-wrap justify-end gap-2"><LineageFixStatusButton /><LineageFixBulkSend onSent={ids => { markSent(ids); flash(ids) }} /><DeepReviewRecheckButton /><MinGenerationsSweepButton /><BulkLineageFaultButton /></div>
       )}
       {/* Status filter cards — ה-counts מגיעים מ-DB (מדויקים על כל הרשומות) */}
       <StatStrip active={activeFilter}

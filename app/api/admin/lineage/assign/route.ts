@@ -111,10 +111,20 @@ export async function POST(request: NextRequest) {
   // המסלול בעץ אחרי השיוך (ראו lib/earlyLineageGate). עד 24.11 נבדקו רק
   // שם ודור מול צומת verified כלשהו, ושם נכון תחת הורה שגוי שוחרר.
   // ⚠️ כשל בבדיקה = נשאר deep_review. לא נוגעים בסטטוסים אחרים.
+  //
+  // 🔴 שבעה דורות לפחות (lib/minGenerations) קודם לכול: שיוך לצומת רדוד (למשל
+  // דור 2) השאיר משפחה ב"ממתין לאישור ראשוני" עם שני דורות. עכשיו → נדחה.
   try {
-    const { data: ben } = await db.from('beneficiaries').select('eligibility_status').eq('id', String(beneficiaryId)).maybeSingle()
-    if (ben?.eligibility_status === 'deep_review') {
-      const { earlyLineageGate } = await import('@/lib/earlyLineageGate')
+    const { data: ben } = await db.from('beneficiaries').select('eligibility_status, deep_review_reason').eq('id', String(beneficiaryId)).maybeSingle()
+    const { generationsStatus, registrantGeneration } = await import('@/lib/minGenerations')
+    const { earlyLineageGate } = await import('@/lib/earlyLineageGate')
+    const byRule = await generationsStatus(
+      { status: ben?.eligibility_status, reason: ben?.deep_review_reason },
+      registrantGeneration(chain),
+      () => earlyLineageGate(db, { lineage_node_id: leafId ? String(leafId) : null, lineage_chain: chain }),
+    )
+    if (byRule) Object.assign(update, byRule)
+    else if (ben?.eligibility_status === 'deep_review') {
       const gate = await earlyLineageGate(db, { lineage_node_id: leafId ? String(leafId) : null, lineage_chain: chain })
       // הסיבה נשמרת ברישום; בלי עדכון כאן היא נשארה ישנה אחרי התיקון.
       if (!gate.deep) { update.eligibility_status = 'pending'; update.deep_review_reason = null }
@@ -159,5 +169,5 @@ export async function POST(request: NextRequest) {
   // נשאר בבדיקה מעמיקה כי הסדר לא תואם את הקובץ → קישור לתיקון (רק אם אין קישור בתוקף).
   await autoSendLineageFixLink(db, String(beneficiaryId), staff.userId)
 
-  return NextResponse.json({ ok: true, chain, statusReverted: update.eligibility_status === 'pending' })
+  return NextResponse.json({ ok: true, chain, statusReverted: update.eligibility_status === 'pending', rejectedTooFew: update.eligibility_status === 'rejected' })
 }
