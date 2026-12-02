@@ -10,7 +10,13 @@ const ID_CHUNK = 150 // רשימת מזהים ב-in() נכנסת לכתובת ה
 async function all<T>(fetchPage: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<T[]> {
   const out: T[] = []
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await fetchPage(from, from + PAGE - 1)
+    // נפילה רגעית של שער בסיס הנתונים (502) מחזירה שגיאה: מנסים שוב לפני שמוותרים
+    let res = await fetchPage(from, from + PAGE - 1)
+    for (let retry = 0; res.error && retry < 2; retry++) {
+      await new Promise(r => setTimeout(r, 700))
+      res = await fetchPage(from, from + PAGE - 1)
+    }
+    const { data, error } = res
     if (error) throw new Error(error.message)
     out.push(...((data ?? []) as T[]))
     if (!data || data.length < PAGE) return out

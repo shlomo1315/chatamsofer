@@ -258,19 +258,23 @@ function PreviewStep({ campaignId, onSave, dirty }: {
   const [data, setData] = useState<PreviewData | null>(null)
   const [i, setI] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [testTo, setTestTo] = useState('')
   const [sendingTest, setSendingTest] = useState(false)
 
   const load = useCallback(async (idx: number) => {
     setLoading(true)
+    setLoadError(false)
     try {
       if (dirty) await onSave()
       const { ok, data: d } = await fetchJson<PreviewData>(`/api/admin/campaigns/${campaignId}/preview?i=${idx}`)
       if (ok) setData(d)
-    } catch { /* ignore */ }
+      else setLoadError(true)
+    } catch { setLoadError(true) }
     finally { setLoading(false) }
   }, [campaignId, dirty, onSave])
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(i) }, [i]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function sendTest() {
@@ -324,6 +328,14 @@ function PreviewStep({ campaignId, onSave, dirty }: {
 
         {loading ? (
           <div className="py-16 text-center text-slate-400"><Loader2 className="inline animate-spin" /></div>
+        ) : loadError ? (
+          <div role="alert" className="py-16 text-center">
+            <p className="mb-3 text-sm font-semibold text-rose-700">טעינת התצוגה המקדימה נכשלה.</p>
+            <button onClick={() => load(i)}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">
+              נסה שוב
+            </button>
+          </div>
         ) : (
           <iframe
             srcDoc={data?.html ?? ''}
