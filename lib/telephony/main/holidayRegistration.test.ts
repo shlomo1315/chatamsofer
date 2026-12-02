@@ -530,11 +530,20 @@ describe('בחירת מוקד בשלב "הרישום נסגר" (מקש 1)', () =
     expect(data.saveCenterChoice).not.toHaveBeenCalled()
   })
 
-  it('סטטוס אחר (מאושר, נדחה): "לא ניתן לבחור מוקד"', async () => {
+  it('סטטוס אחר (נדחה, מסמכים הוחזרו): "לא ניתן לבחור מוקד"', async () => {
     data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null })
-    for (const s of ['approved', 'rejected']) {
+    for (const s of ['rejected', 'docs_returned']) {
       data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: s })
       expect(text(await pick({ p_id: ID }))).toContain('לא ניתן לבחור מוקד בשלב זה')
+    }
+  })
+
+  it('מאושר וממתין למסמכים: לא מנותקים, ממשיכים לבחירת המוקד', async () => {
+    data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null, approval_status: 'pending' })
+    for (const s of ['approved', 'docs_pending']) {
+      data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: s })
+      const r = text(await pick({ p_id: ID }))
+      expect(r).toContain('c_'); expect(r).not.toContain('לא ניתן לבחור')
     }
   })
 
