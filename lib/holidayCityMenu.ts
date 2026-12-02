@@ -39,6 +39,10 @@ export function citiesByNumber(centers: CenterRow[]): CityEntry[] {
     else missing.push(e)
   }
   let next = Math.max(0, ...used)
+  // 🔴 יותר מ-9 ערים: המספור האוטומטי מתחיל ב-10, כך שכל המספרים דו-ספרתיים.
+  // עם 1–18 המתקשר שהקיש 1 חיכה לספרה שנייה (אולי 10–18?) ונשאר בשקט (2.12.2026).
+  // באורך אחיד הקו קולט בדיוק 2 ספרות ומתקדם מיד.
+  if (byCity.size > 9) next = Math.max(next, 9)
   for (const e of missing.sort((a, b) => a.city.localeCompare(b.city, 'he'))) e.number = ++next
   // ⚠️ ממוין לפי המספר ולא לפי סדר ההגעה: ההקראה חייבת לעלות 1,2,3,
   // אחרת המתקשר שומע רשימה שנשמעת אקראית ומתקשה לעקוב.

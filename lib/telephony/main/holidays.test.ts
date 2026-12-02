@@ -365,7 +365,42 @@ describe('מקש 4: בחירת מוקד', () => {
     expect(r.body).toMatchObject({ type: 'getDTMF', name: 'c_city', max: 2, min: 1 })
     expect(text(r)).toContain('לבני ברק הקישו 3')
     expect(text(r)).toContain('לירושלים הקישו 12')
+    // אורכים מעורבים (3 לצד 12): אי אפשר לדעת מתי ההקשה הסתיימה, ולכן מבקשים סולמית.
+    expect(text(r)).toContain('ובסיום הקישו סולמית')
     expect(validateResult(r.body).ok).toBe(true)
+  })
+  it('🔴 זרימה מלאה, 18 ערי חנוכה בלי מספר במסד: זהות → הקראה → הקשה → המוקד הנכון', async () => {
+    // המצב החי ב-2.12.2026: כל המוקדים נשמרו עם sort_order = 0.
+    const CITIES = ['אופקים', 'אלעד', 'אשדוד', 'ביתר עילית', 'בית שמש', 'בני ברק', 'חיפה', 'טבריה', 'ירושלים',
+      'לוד-אחיסמך', 'מודיעין עילית', 'נוף הגליל', 'נתניה', 'עפולה', 'ערד', 'צפת', 'קרית גת', 'רכסים']
+    const centers = CITIES.map((city, i) => ({ id: `z${i}`, city, name: `מוקד ${city}`, region: 'x', sort_order: 0 }))
+    data.openCenters.mockResolvedValue({ centers, taken: {} })
+
+    // 1. זהות
+    expect((await call({ menu_pick: '4' })).body).toMatchObject({ type: 'getDTMF', name: 'ctr_id' })
+    // 2. ההקראה: אין "הקישו 0", וכל המספרים דו-ספרתיים — הקו קולט בדיוק 2 ספרות בלי לחכות
+    const list = await call(base)
+    expect(list.body).toMatchObject({ type: 'getDTMF', name: 'c_city', max: 2, min: 2 })
+    expect(validateResult(list.body).ok).toBe(true)
+    const spoken = text(list)
+    expect(spoken).not.toMatch(/הקישו 0/)
+    expect(spoken).not.toContain('סולמית')
+    const pairs = [...spoken.matchAll(/ל(\S+(?: \S+)?) הקישו (\d+)/g)].map(m => ({ city: m[1], num: m[2] }))
+    expect(pairs).toHaveLength(18)
+    expect(new Set(pairs.map(p => p.num)).size).toBe(18)
+    // 3–4. כל מספר שהוקרא בוחר בדיוק את המוקד של אותה עיר
+    for (const { city, num } of pairs) {
+      const conf = await call({ ...base, c_city: num })
+      expect(conf.body).toMatchObject({ type: 'simpleMenu', name: 'c_ok' })
+      expect(text(conf)).toContain(`מוקד ${city}`)
+    }
+    // 5. אישור → נשמר המוקד הנכון
+    const jer = pairs.find(p => p.city === 'ירושלים')!
+    ends(await call({ ...base, c_city: jer.num, c_ok: '1' }), 'נרשמתם למוקד ירושלים')
+    expect(data.saveCenterChoice).toHaveBeenCalledWith('d1', 'r1', `z${CITIES.indexOf('ירושלים')}`)
+    // הקשה שלא הוקראה (1, 0) → העיר נשאלת שוב, לא נבחרת עיר שרירותית
+    expect((await call({ ...base, c_city: '1' })).body).toMatchObject({ name: 'c_city' })
+    expect((await call({ ...base, c_city: '0' })).body).toMatchObject({ name: 'c_city' })
   })
   it('כל הערים חד-ספרתיות → תפריט מקשים', async () => {
     data.openCenters.mockResolvedValue({ centers: [C1], taken: {} })

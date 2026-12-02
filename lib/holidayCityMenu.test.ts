@@ -108,4 +108,13 @@ describe('🔴 עיר בלי מספר תקין — לא מוקראת "הקישו
     expect(cityMenuText(cities)).toBe('לירושלים הקישו 1 לאלעד הקישו 7')
     expect(cityMenuText(cities, 'עבור {city} הקש {number}')).toBe('עבור ירושלים הקש 1 עבור אלעד הקש 7')
   })
+
+
+  it('🔴 יותר מ-9 ערים בלי מספר → 10 ואילך, כולם דו-ספרתיים (בלי 1 מול 10)', () => {
+    const many = Array.from({ length: 12 }, (_, i) => c(`x${i}`, `עיר ${String.fromCharCode(0x5d0 + i)}`, '', 0))
+    const nums = citiesByNumber(many).map(x => x.number)
+    expect(nums[0]).toBe(10)
+    expect(nums.at(-1)).toBe(21)
+    expect(nums.every(n => String(n).length === 2)).toBe(true)
+  })
 })
