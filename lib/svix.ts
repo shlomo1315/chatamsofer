@@ -78,3 +78,15 @@ export function safeEqual(a: string, b: string): boolean {
   const bufB = Buffer.from(b)
   return bufA.length === bufB.length && timingSafeEqual(bufA, bufB)
 }
+
+/**
+ * יוצר כותרות Svix תקינות לגוף נתון (הצד השני של verifySvixSignature).
+ * משמש להרצה חוזרת פנימית של אירוע שה-webhook דחה בעבר, דרך אותו קוד קליטה בדיוק.
+ */
+export function signSvixHeaders(rawBody: string, secret: string, id: string): Record<string, string> {
+  const timestamp = String(Math.floor(Date.now() / 1000))
+  const first = secret.split(/[\s,]+/).filter(Boolean)[0] ?? ''
+  const key = Buffer.from(first.replace(/^whsec_/, ''), 'base64')
+  const sig = createHmac('sha256', key).update(`${id}.${timestamp}.${rawBody}`).digest('base64')
+  return { 'svix-id': id, 'svix-timestamp': timestamp, 'svix-signature': `v1,${sig}` }
+}

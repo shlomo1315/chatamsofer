@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createHmac, randomBytes } from 'crypto'
 import type { NextRequest } from 'next/server'
-import { verifySvixSignature } from './svix'
+import { signSvixHeaders, verifySvixSignature } from './svix'
 
 const mkSecret = () => `whsec_${randomBytes(24).toString('base64')}`
 
@@ -32,5 +32,15 @@ describe('verifySvixSignature', () => {
 
   it('דוחה גוף ששונה אחרי החתימה', () => {
     expect(verifySvixSignature(signed(inbound, body), body + ' ', inbound)).toBe(false)
+  })
+})
+
+describe('signSvixHeaders', () => {
+  it('חתימה שנוצרה פנימית עוברת את האימות של ה-webhook', () => {
+    const secret = mkSecret()
+    const body = '{"type":"email.received"}'
+    const req = { headers: new Headers(signSvixHeaders(body, secret, 'msg_recover_1')) } as unknown as NextRequest
+    expect(verifySvixSignature(req, body, secret)).toBe(true)
+    expect(verifySvixSignature(req, body, mkSecret())).toBe(false)
   })
 })

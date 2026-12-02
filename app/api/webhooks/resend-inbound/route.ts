@@ -1101,7 +1101,7 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
     // ⚠️ מייל בקשה (לידה / הלוואה / סיוע) לא מועבר ל-Gmail: הבקשה נשמרת בתיבת
     // האיגוד והמערכת קולטת אותה משם (handleEmailRequest). עותק ב-Gmail האישי
     // הוא ערוץ שני מיותר שהופיע שם כמייל חדש.
-    if (shouldForwardToGmail(requestSubject)) {
+    if (!request.headers.get('x-kvitel-recover') && shouldForwardToGmail(requestSubject)) {
       try {
         await maybeForwardToGmail(admin, {
           fromEmail: from.email, fromName: from.name, toEmail: resolvedToEmail, subject,
@@ -1236,7 +1236,7 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
     // ⚠️ isRequest ולא isRequestSubject: בקשה שהוגשה לתיבת אגף עם ת"ז בלבד
     // אינה מזוהה לפי הנושא, ובלי התיקון הזה הייתה מקבלת גם אישור קליטה
     // וגם את המענה הגנרי — שני מיילים סותרים על פנייה אחת.
-    if (!isRequest && !isReplyToUs && !looksLikeLoanInquiry && !voucherHandled) {
+    if (!request.headers.get('x-kvitel-recover') && !isRequest && !isReplyToUs && !looksLikeLoanInquiry && !voucherHandled) {
       // 🔴 מענה אוטומטי אחד בלבד, מהתיבה שאליה הפונה שלח.
       //
       // הקוד שלח מענה מכל תיבה ברשימת נמעני ה-envelope. הנחת היסוד
