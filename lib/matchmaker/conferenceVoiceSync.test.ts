@@ -84,7 +84,7 @@ describe('הקלטות הכנס: יצירה בקול המשובט והעלאה �
     expect(r.generated).toBe(VOICE_MESSAGES.length - 1)
     expect(upload).not.toHaveBeenCalled()
     expect(r.ok).toBe(false)
-    expect(tl().error).toContain('עוד לא התקבלה שיחה')
+    expect(tl().error).toContain('עוד לא ידוע לאיזו שלוחה')
     // שיחה ראשונה קובעת את השלוחה, ומכאן גם הרצה בלי שלוחה מעלה אליה
     await syncConferenceVoices('77')
     expect(tl()).toMatchObject({ ext: '77' })
