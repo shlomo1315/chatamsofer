@@ -7,6 +7,7 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import { useToast } from '@/components/ui/Toast'
 import type { CampaignReport, RecipientReport, Breakdown } from '@/lib/newsletter/report'
 import type { CampaignHead } from '@/lib/newsletter/reportData'
+import { fetchJsonRetry, LOAD_FAILED_MESSAGE } from '@/lib/newsletter/fetchWithRetry5xx'
 import type { Campaign } from './CampaignWizard'
 
 interface Reply {
@@ -54,11 +55,15 @@ export default function CampaignStats({ campaign, onBack }: { campaign: Campaign
   const [tab, setTab] = useState<'recipients' | 'links' | 'replies' | 'compare'>('recipients')
   const [compare, setCompare] = useState<CompareRow[] | null>(null)
 
+  const [loadError, setLoadError] = useState(false)
+
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/admin/campaigns/${campaign.id}/stats`, { cache: 'no-store' })
-      if (res.ok) setStats(await res.json())
-    } catch { /* ignore */ }
+      setStats(await fetchJsonRetry<Stats>(`/api/admin/campaigns/${campaign.id}/stats`))
+      setLoadError(false)
+    } catch {
+      setLoadError(true)
+    }
   }, [campaign.id])
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -97,6 +102,19 @@ export default function CampaignStats({ campaign, onBack }: { campaign: Campaign
     } finally { setBusy(false) }
   }
 
+  if (!stats && loadError) {
+    return (
+      <div role="alert" className="mx-auto max-w-md p-10 text-center">
+        <p className="mb-4 text-sm font-semibold text-rose-700">{LOAD_FAILED_MESSAGE}</p>
+        <button
+          onClick={() => { setLoadError(false); load() }}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+        >
+          <RefreshCw size={15} /> נסה שוב
+        </button>
+      </div>
+    )
+  }
   if (!stats) {
     return <div className="p-10 text-center text-slate-400"><Loader2 className="inline animate-spin" /></div>
   }
