@@ -13,6 +13,7 @@ import { CENTER_ITEM_DEFAULT, CITY_ITEM_DEFAULT, citiesByNumber, fillItem } from
 import { centerLabel, type CenterRow } from '@/lib/holidayCenterPick'
 import { spokenCenterName } from '@/lib/holidayCenterSpeech'
 import { fill } from './modules'
+import { FIXED_PHRASES } from './fixedPhrases'
 import type { TlFile, TlResult } from './types'
 
 const INDEX_KEY = 'phone_voice_index'
@@ -194,6 +195,7 @@ export async function collectMainSegments(): Promise<string[]> {
     for (const v of Object.values(group)) for (const s of constantSegments(v?.text ?? '')) set.add(s)
   }
   for (const s of await collectCenterSegments(h).catch(() => [])) set.add(s)
+  for (const s of FIXED_PHRASES) set.add(s)
   return [...set]
 }
 
