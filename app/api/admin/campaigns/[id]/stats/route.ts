@@ -1,9 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, getServiceClient, forbidden } from '@/lib/apiAuth'
 import { loadCampaignReport } from '@/lib/newsletter/reportData'
+import { createReportCache } from '@/lib/newsletter/reportCache'
 
 // דוח קמפיין מלא: מדדים, גרפי זמן, מכשירים, קישורים, נמענים ותגובות.
 export const dynamic = 'force-dynamic'
+
+const reportCache = createReportCache<Awaited<ReturnType<typeof loadCampaignReport>>>()
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await requirePermission('newsletter', 'view')
@@ -15,7 +18,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
   let loaded
   try {
-    loaded = await loadCampaignReport(db, id)
+    // טעינות סמוכות חולקות שליפה אחת, ובכשל רגעי של בסיס הנתונים מוחזר הדוח האחרון שהצליח
+    const r = await reportCache(id, () => loadCampaignReport(db, id))
+    loaded = r.value
   } catch (e) {
     console.error('[newsletter] טעינת דוח נכשלה:', e)
     return NextResponse.json({ error: 'טעינת הדוח נכשלה' }, { status: 500 })
