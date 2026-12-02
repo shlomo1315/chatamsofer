@@ -478,16 +478,45 @@ export const HOLIDAY_MESSAGE_META: HolidayMsgMeta[] = [
 
   // ── שובר בפקס (מקש 5 בקו השלבים) ──
   {
-    key: 'fax_ask_phone', label: 'שובר בפקס: הקשת הטלפון שבמערכת', allowAudio: true,
-    defaultText: 'הקישו את מספר הטלפון המעודכן אצלנו במערכת, ובסיומו סולמית',
+    key: 'fax_birth_mismatch', label: 'שובר בפקס: תאריך הלידה לא תואם', allowAudio: true,
+    defaultText: 'תאריך הלידה שהוקש אינו תואם לתאריך שמעודכן במערכת',
   },
   {
-    key: 'fax_phone_mismatch', label: 'שובר בפקס: הטלפון לא תואם', allowAudio: true,
-    defaultText: 'מספר הטלפון שהוקש אינו תואם את הרשום במערכת',
+    key: 'fax_birth_unknown', label: 'שובר בפקס: אין תאריך לידה שמור לאימות', allowAudio: true,
+    defaultText: 'לא ניתן לאמת את זהותכם בטלפון, ולכן לא ניתן לשלוח שובר בפקס. לקבלת השובר פנו למשרד. תודה ולהתראות',
+  },
+  {
+    key: 'fax_not_found', label: 'שובר בפקס: הת"ז לא קיימת במערכת', allowAudio: true,
+    defaultText: 'מספר הזהות שהוקש אינו מופיע במערכת, ולכן לא ניתן לשלוח שובר',
+  },
+  {
+    key: 'fax_not_registered', label: 'שובר בפקס: לא נרשמו לחלוקה', allowAudio: true,
+    defaultText: 'לא ניתן לשלוח שובר, כי לא נמצא רישום שלכם לחלוקה זו. תודה ולהתראות',
+  },
+  {
+    key: 'fax_greeting', label: 'שובר בפקס: ברכה בשם המשפחה', allowAudio: false, placeholders: ['name'],
+    defaultText: 'שלום משפחת {name}. כעת תתבקשו להזין מספר פקס',
+    hint: 'הודעה דינמית — חובה לכלול {name}. אין אפשרות הקלטה.',
+  },
+  {
+    key: 'fax_warning', label: 'שובר בפקס: אזהרה שפקסים לא תמיד מגיעים ברורים', allowAudio: true,
+    defaultText: 'שימו לב, פקסים לא תמיד מגיעים ברורים, ולפעמים לא מגיעים בכלל. מומלץ להדפיס את השובר מהמייל, או מהאזור האישי באתר',
+  },
+  {
+    key: 'fax_queued', label: 'שובר בפקס: הבקשה נרשמה ונחזור אליכם', allowAudio: true,
+    defaultText: 'בקשתכם נרשמה ונחזור אליכם. מומלץ להדפיס את השובר מהמייל, או מהאזור האישי באתר. תודה ולהתראות',
   },
   {
     key: 'fax_ask_number', label: 'שובר בפקס: הקשת מספר הפקס', allowAudio: true,
     defaultText: 'הקישו את מספר הפקס שאליו יישלח השובר, ובסיומו סולמית',
+  },
+  {
+    key: 'fax_blocked', label: 'שובר בפקס: חסימה אחרי ניסיונות כושלים', allowAudio: true,
+    defaultText: 'בוצעו יותר מדי ניסיונות שלא הצליחו להיום. ניתן לנסות שוב מחר, או לפנות למשרד. תודה ולהתראות',
+  },
+  {
+    key: 'fax_already_today', label: 'שובר בפקס: כבר נשלח היום', allowAudio: true,
+    defaultText: 'השובר כבר נשלח אליכם בפקס היום. ניתן לבקש שובר נוסף מחר, או לפנות למשרד. תודה ולהתראות',
   },
   {
     key: 'fax_invalid_number', label: 'שובר בפקס: מספר פקס לא תקין', allowAudio: true,

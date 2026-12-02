@@ -5,6 +5,7 @@ import NewsletterPanel from './NewsletterPanel'
 import CenterBreakdown from './CenterBreakdown'
 import LoadCardsPanel from './LoadCardsPanel'
 import SendVouchersPanel from './SendVouchersPanel'
+import FaxRequestsPanel from './FaxRequestsPanel'
 import TransactionsPanel from './TransactionsPanel'
 import IvrSimulator from './IvrSimulator'
 import ToolPanelBoundary from './ToolPanelBoundary'
@@ -65,7 +66,10 @@ export default function HolidayToolsTabs({ distributionId, hideCenters = false, 
         <ToolPanelBoundary name="טעינת כרטיסים"><LoadCardsPanel distributionId={distributionId} amountPerFamily={amountPerFamily} /></ToolPanelBoundary>
       )}
       {tab === 'vouchers' && (
-        <ToolPanelBoundary name="שוברים"><SendVouchersPanel distributionId={distributionId} /></ToolPanelBoundary>
+        <div className="space-y-4">
+          <ToolPanelBoundary name="שוברים"><SendVouchersPanel distributionId={distributionId} /></ToolPanelBoundary>
+          <ToolPanelBoundary name="בקשות פקס"><FaxRequestsPanel distributionId={distributionId} /></ToolPanelBoundary>
+        </div>
       )}
       {tab === 'tx' && (
         <ToolPanelBoundary name="עסקאות ואיפוס"><TransactionsPanel distributionId={distributionId} /></ToolPanelBoundary>

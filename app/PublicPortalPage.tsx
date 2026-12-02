@@ -5646,6 +5646,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
               onVerifyEmail={() => setShowEmailVerifyModal(true)}
               onBirthDateSaved={(who, iso) => setBeneficiary(p => p ? { ...p, [who === 'self' ? 'birth_date' : 'spouse_birth_date']: iso } : p)}
               onEditDetails={openEditDetails}
+              onPickCenter={() => setCenterPicker(true)}
               onOpenDocs={() => document.getElementById('pa-docs')?.scrollIntoView({ behavior: 'smooth' })}
             />
 

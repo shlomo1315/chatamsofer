@@ -36,6 +36,40 @@ export const COPPER_SOFT = rgb(0.988, 0.949, 0.910)
 /** רקע שמנת חמים, גוון שונה מ-CREAM של הלידה. */
 export const PARCHMENT = rgb(0.996, 0.988, 0.976)
 
+// ── פלטת פקס: שחור על לבן בלבד ──
+// פקס מדפיס בינארי: גוונים ורקעים מלאים נהפכים לרעש או לגוש שחור. לכן
+// אין רקע מלא, ופסי הכותרת הופכים למסגרת שחורה עם טקסט שחור.
+const BLACK = rgb(0, 0, 0)
+const WHITE = rgb(1, 1, 1)
+
+interface Palette {
+  emerald: RGB; emeraldSoft: RGB; copper: RGB; copperSoft: RGB; parchment: RGB
+  ink: RGB; sub: RGB
+  /** מילוי פסי כותרת ותיבות, והטקסט שעליהם. */
+  band: RGB; onBand: RGB; bandBorder?: RGB
+}
+
+const COLOR_PALETTE: Palette = {
+  emerald: EMERALD, emeraldSoft: EMERALD_SOFT, copper: COPPER, copperSoft: COPPER_SOFT,
+  parchment: PARCHMENT, ink: INK, sub: SUB, band: EMERALD, onBand: WHITE,
+}
+
+export const FAX_PALETTE: Palette = {
+  emerald: BLACK, emeraldSoft: WHITE, copper: BLACK, copperSoft: WHITE,
+  parchment: WHITE, ink: BLACK, sub: BLACK, band: WHITE, onBand: BLACK, bandBorder: BLACK,
+}
+
+const palettes = new WeakMap<Ctx, Palette>()
+const pal = (c: Ctx): Palette => palettes.get(c) ?? COLOR_PALETTE
+
+function band(c: Ctx, x: number, y: number, width: number, height: number) {
+  const p = pal(c)
+  c.page.drawRectangle({
+    x, y, width, height, color: p.band,
+    ...(p.bandBorder ? { borderColor: p.bandBorder, borderWidth: 1.5 } : {}),
+  })
+}
+
 // ── ההבחנה שאינה תלויה בצבע ──
 
 /**
@@ -123,6 +157,8 @@ export interface HolidayVoucherData {
     instructions: string[]
     footer: string
   }
+  /** גרסת פקס: רקע לבן, שחור בלבד וניגודיות מרבית. */
+  fax?: boolean
 }
 
 /** ברירות המחדל — נערכות בהגדרות ואינן קבועות בקוד. */
@@ -145,6 +181,7 @@ export const HOLIDAY_VOUCHER_DEFAULTS: HolidayVoucherData['texts'] = {
  * והוספת פרמטרים לו הייתה משנה את שובר הלידה שכבר בשימוש.
  */
 function drawHolidayHeader(c: Ctx, subtitle: string): number {
+  const { emerald: EMERALD, copper: COPPER, parchment: PARCHMENT, sub: SUB, onBand } = pal(c)
   c.page.drawRectangle({ x: 0, y: 0, width: W, height: H, color: PARCHMENT })
 
   // 🔴 מסגרת חיצונית **מקווקוות** — שובר הלידה רציף. זהו ההבדל הראשון
@@ -158,7 +195,7 @@ function drawHolidayHeader(c: Ctx, subtitle: string): number {
   // וגם חוסך את הגובה שהכותרת הענקית צורכת.
   const bandH = 68
   const bandY = H - 36 - bandH
-  c.page.drawRectangle({ x: 26, y: bandY, width: W - 52, height: bandH, color: EMERALD })
+  band(c, 26, bandY, W - 52, bandH)
 
   // הלוגו בצד — הכותרת הענקית היא הפריט הראשי בראש הדף.
   // ⚠️ logoBox ולא ריבוע: הלוגו רחב מגובהו, וציור ב-dim×dim מתח אותו.
@@ -170,7 +207,7 @@ function drawHolidayHeader(c: Ctx, subtitle: string): number {
   // 🔴 הכותרת הענקית — מהות השובר, לא שם הארגון. 46pt מול 26pt בלידה.
   // ⚠️ ממורכזת על **רוחב העמוד המלא** ולא על שארית הרוחב: הקיזוז הקודם
   // הזיז אותה שמאלה והיא נראתה מוסטת. הלוגו יושב בפינה ואינו דוחק אותה.
-  centerText(c, HOLIDAY_HEADLINE, W / 2, bandY + 24, 46, rgb(1, 1, 1))
+  centerText(c, HOLIDAY_HEADLINE, W / 2, bandY + 24, 46, onBand)
   // שם הארגון יורד לשורת משנה קטנה מתחת לפס.
   centerText(c, 'היכל החתם סופר', W / 2, bandY - 18, 12, EMERALD)
 
@@ -192,6 +229,7 @@ function centerCard(
   c: Ctx, y: number,
   label: string, address?: string | null, hours?: string | null, phone?: string | null,
 ): number {
+  const { emerald: EMERALD, ink: INK, onBand } = pal(c)
   const x = MX
   const w = W - MX * 2
   const titleH = 28
@@ -211,8 +249,8 @@ function centerCard(
     x, y: y - boxH, width: w, height: boxH,
     color: rgb(1, 1, 1), borderColor: EMERALD, borderWidth: 2.5,
   })
-  c.page.drawRectangle({ x, y: y - titleH, width: w, height: titleH, color: EMERALD })
-  rightText(c, HOLIDAY_SECTION_TITLES.center, x + w - 14, y - titleH + 10, 13, rgb(1, 1, 1))
+  band(c, x, y - titleH, w, titleH)
+  rightText(c, HOLIDAY_SECTION_TITLES.center, x + w - 14, y - titleH + 10, 13, onBand)
 
   // שם המוקד — הגדול ביותר בגוף השובר.
   centerText(c, label, W / 2, y - titleH - 24, 17, EMERALD)
@@ -220,8 +258,8 @@ function centerCard(
   // 🔴 "רק כאן" — פס מלא צמוד לשם. רקע מלא ולא טקסט רגיל, כי זו ההנחיה
   // היחידה בשובר שמשפחה עלולה להניח שאינה חלה עליה.
   const onlyY = y - titleH - nameH - 4
-  c.page.drawRectangle({ x: x + 10, y: onlyY - onlyH + 4, width: w - 20, height: onlyH, color: EMERALD })
-  centerText(c, HOLIDAY_ALERTS.centerOnly, W / 2, onlyY - onlyH + 10, 10.5, rgb(1, 1, 1))
+  band(c, x + 10, onlyY - onlyH + 4, w - 20, onlyH)
+  centerText(c, HOLIDAY_ALERTS.centerOnly, W / 2, onlyY - onlyH + 10, 10.5, onBand)
 
   let cy = y - titleH - nameH - onlyH - 18
   for (const line of detail) {
@@ -236,26 +274,27 @@ function centerCard(
  * ⚠️ רקע מלא ולא מסגרת: מסגרת נבלעת בין שאר התיבות בשובר.
  */
 function alertBox(c: Ctx, y: number, lines: string[], size = 11.5, bold = false): number {
+  const { copper: COPPER, onBand } = pal(c)
   const x = MX
   const w = W - MX * 2
   const lineH = size + 5
   const boxH = lines.length * lineH + 18
 
-  c.page.drawRectangle({ x, y: y - boxH, width: w, height: boxH, color: EMERALD })
+  band(c, x, y - boxH, w, boxH)
   // פס נחושת בקצה — מוסיף היכר גם כשהרקע מודפס אפור.
   c.page.drawRectangle({ x, y: y - boxH, width: w, height: 3, color: COPPER })
 
   let cy = y - 20
   for (const line of lines) {
-    centerText(c, line, W / 2, cy, size, rgb(1, 1, 1))
+    centerText(c, line, W / 2, cy, size, onBand)
     // 🔴 הדגשה בציור כפול בהיסט זעיר.
     //
     // ⚠️ Heebo מוטמע במשקל אחד בלבד — אין לו variant בולד. ציור השורה
     // פעם שנייה בהיסט של 0.3pt מעבה את הקו ומשיג את אותו אפקט, בלי
     // להטמיע פונט שני שהיה מוסיף ~120KB לכל שובר.
     if (bold) {
-      centerText(c, line, W / 2 + 0.3, cy, size, rgb(1, 1, 1))
-      centerText(c, line, W / 2, cy + 0.3, size, rgb(1, 1, 1))
+      centerText(c, line, W / 2 + 0.3, cy, size, onBand)
+      centerText(c, line, W / 2, cy + 0.3, size, onBand)
     }
     cy -= lineH
   }
@@ -264,13 +303,14 @@ function alertBox(c: Ctx, y: number, lines: string[], size = 11.5, bold = false)
 
 /** תיבה עם כותרת צבועה. */
 function titledBox(c: Ctx, x: number, y: number, w: number, title: string, lines: string[]): number {
+  const { copper: COPPER, ink: INK, onBand } = pal(c)
   const titleH = 24
   const lineH = 16.5
   const boxH = titleH + lines.length * lineH + 12
 
   c.page.drawRectangle({ x, y: y - boxH, width: w, height: boxH, color: rgb(1, 1, 1), borderColor: COPPER, borderWidth: 1.2 })
-  c.page.drawRectangle({ x, y: y - titleH, width: w, height: titleH, color: EMERALD })
-  rightText(c, title, x + w - 14, y - titleH + 8, 13, rgb(1, 1, 1))
+  band(c, x, y - titleH, w, titleH)
+  rightText(c, title, x + w - 14, y - titleH + 8, 13, onBand)
 
   let cy = y - titleH - 16
   for (const line of lines) {
@@ -299,6 +339,9 @@ export async function buildHolidayVoucher(data: HolidayVoucherData): Promise<Uin
   const logoBuf = loadLogo()
   const logo = logoBuf ? await doc.embedPng(logoBuf).catch(() => null) : null
   const c: Ctx = { page, font, logo }
+  palettes.set(c, data.fax ? FAX_PALETTE : COLOR_PALETTE)
+  const { emerald: EMERALD, emeraldSoft: EMERALD_SOFT, copper: COPPER, copperSoft: COPPER_SOFT,
+    ink: INK, sub: SUB, onBand } = pal(c)
 
   let y = drawHolidayHeader(c, data.texts.title)
 
@@ -361,8 +404,8 @@ export async function buildHolidayVoucher(data: HolidayVoucherData): Promise<Uin
       x: MX, y: y - boxH, width: W - MX * 2, height: boxH,
       color: EMERALD_SOFT, borderColor: EMERALD, borderWidth: 1.2,
     })
-    c.page.drawRectangle({ x: MX, y: y - titleH, width: W - MX * 2, height: titleH, color: EMERALD })
-    rightText(c, HOLIDAY_SECTION_TITLES.activation, W - MX - 14, y - titleH + 7, 11, rgb(1, 1, 1))
+    band(c, MX, y - titleH, W - MX * 2, titleH)
+    rightText(c, HOLIDAY_SECTION_TITLES.activation, W - MX - 14, y - titleH + 7, 11, onBand)
 
     let ay = y - titleH - 13
     for (const ln of lines) { rightText(c, ln, W - MX - 14, ay, 9.5, INK); ay -= lineH }
