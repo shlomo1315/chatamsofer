@@ -116,11 +116,77 @@ const plainNames = (result: TlResult) => mapFiles(result, (f) => (isName(f) ? { 
  * החגים צנחו בשני שלישים, ו-key=ERROR חזר כל 6 שניות (זמן ההמתנה עובר בשקט). לכן הקישורים
  * כבויים כברירת מחדל, ונדלקים רק עם PHONE_VOICE_FILES=1 אחרי אימות בשיחה אמיתית.
  */
-export const voiceFilesEnabled = () => process.env.PHONE_VOICE_FILES === '1'
+const SWITCH_KEY = 'phone_voice_files'
+let switchCache: { at: number; on: boolean } | null = null
+
+/** המתג מהמסך (app_settings). כל כשל בקריאה → כבוי, כלומר טקסט. */
+async function readSwitch(): Promise<boolean> {
+  if (switchCache && Date.now() - switchCache.at < TTL) return switchCache.on
+  let on = false
+  try {
+    const db = getServiceClient()
+    if (db) {
+      const { data } = await db.from('app_settings').select('value').eq('key', SWITCH_KEY).maybeSingle()
+      on = data?.value === '1'
+    }
+  } catch { on = false }
+  switchCache = { at: Date.now(), on }
+  return on
+}
+
+/** משתנה הסביבה PHONE_VOICE_FILES=1 או המתג שבמסך הניהול. */
+export const voiceFilesEnabled = async () => process.env.PHONE_VOICE_FILES === '1' || (await readSwitch())
+
+export type SwitchStatus = { env: boolean; setting: boolean; effective: boolean }
+
+export async function getVoiceSwitch(): Promise<SwitchStatus> {
+  switchCache = null
+  const env = process.env.PHONE_VOICE_FILES === '1'
+  const setting = await readSwitch()
+  return { env, setting, effective: env || setting }
+}
+
+export type SwitchResult = { ok: boolean; on: boolean; error?: string }
+
+/**
+ * בדיקת בטיחות לפני הדלקה (24.11: קישורים שבורים גרמו למתקשרים לא לשמוע כלום):
+ * האינדקס לא ריק, וקובץ לדוגמה נטען מהכתובת הציבורית עם סוג תוכן של שמע.
+ */
+export async function checkVoiceReady(fetchImpl: typeof fetch = fetch): Promise<{ ok: boolean; error?: string }> {
+  const idx = await readIndex()
+  const hashes = Object.keys(idx?.hashes ?? {})
+  if (!idx?.voiceId || !hashes.length) return { ok: false, error: 'אין עדיין הקלטות. לחצו קודם על "צור הקלטות בקולי"' }
+  const sample = hashes[0]
+  const url = `${SITE}/api/telephony/voice/${sample}.wav`
+  try {
+    const res = await fetchImpl(url, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+    const type = res.headers.get('content-type') ?? ''
+    if (!res.ok) return { ok: false, error: `קובץ לדוגמה לא נטען (${res.status}) מ-${url}` }
+    if (!type.startsWith('audio/')) return { ok: false, error: `קובץ לדוגמה חזר בסוג תוכן ${type || 'ריק'}, לא שמע` }
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: `קובץ לדוגמה לא נטען: ${e instanceof Error ? e.message : 'שגיאה'}` }
+  }
+}
+
+/** מדליק (רק אחרי בדיקת בטיחות) או מכבה את ההשמעה כקבצים, בלי העלאה מחדש. */
+export async function setVoiceSwitch(on: boolean, fetchImpl: typeof fetch = fetch): Promise<SwitchResult> {
+  const db = getServiceClient()
+  if (!db) return { ok: false, on: false, error: 'אין חיבור למסד' }
+  if (on) {
+    const check = await checkVoiceReady(fetchImpl)
+    if (!check.ok) return { ok: false, on: false, error: check.error }
+  }
+  const { error } = await db.from('app_settings').upsert(
+    { key: SWITCH_KEY, value: on ? '1' : '0', updated_at: new Date().toISOString() }, { onConflict: 'key' })
+  if (error) return { ok: false, on: false, error: error.message }
+  switchCache = { at: Date.now(), on }
+  return { ok: true, on }
+}
 
 /** מחליף {text} קבוע ושם מתקשר בקישור לקובץ הקול, כשקיים. כל כשל → טקסט. */
 export async function applyVoice(result: TlResult): Promise<TlResult> {
-  if (!voiceFilesEnabled()) return plainNames(result)
+  if (!(await voiceFilesEnabled())) return plainNames(result)
   try {
     const idx = await cachedIndex()
     const names = new Map<string, TlFile>()
@@ -140,7 +206,7 @@ export async function applyVoice(result: TlResult): Promise<TlResult> {
 
 /** לבדיקות בלבד. */
 export function resetNameVoiceState() {
-  knownNames.clear(); voiceCache = null; cache = null
+  knownNames.clear(); voiceCache = null; cache = null; switchCache = null
 }
 type TlResponse = Exclude<TlResult, unknown[]>
 
