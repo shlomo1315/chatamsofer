@@ -5,6 +5,7 @@ import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { syncChildrenOfBeneficiary } from '@/lib/lineageFamilyChildren'
 import { invalidateLineageCache } from '@/lib/lineageSync'
 import { fetchAllRows } from '@/lib/fetchAllRows'
+import { guardDowngrade } from '@/lib/lineageStatusGuard'
 import { planApproveChain, type ApproveChainNode } from '@/lib/lineageApproveChain'
 
 export const dynamic = 'force-dynamic'
@@ -70,6 +71,14 @@ export async function POST(request: NextRequest) {
 
   if (!approved) {
     // החזרת הצומת של הנרשם בלבד ל"ממתין" (לא נוגעים באבות שעשויים להיות משותפים)
+    // 🔴 (02.12) אלא אם הצומת עצמו הוא אב משותף: נרשם שמקושר בטעות לצומת של
+    // דור 2–5 מהקובץ המאושר, או לצומת שיש מתחתיו מאושרים, היה מנתק בלחיצה אחת
+    // ענף שלם מהבורר (הכתב סופר: 220 צמתים). ביטול הזכאות של המשפחה לא תלוי בזה.
+    const blocked = await guardDowngrade(admin, [nodeId], 'pending')
+    if (blocked.length) {
+      console.warn('[approve-lineage] צומת משותף לא הוחזר לממתין:', blocked[0].name, blocked[0].reason)
+      return NextResponse.json({ ok: true, updated: 0, keptVerified: blocked[0].name })
+    }
     await admin.from('lineage_nodes').update({ status: 'pending' }).eq('id', nodeId).then(undefined, () => {})
     invalidateLineageCache()
     return NextResponse.json({ ok: true, updated: 1 })

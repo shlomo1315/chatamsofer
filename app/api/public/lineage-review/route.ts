@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { NODE_SELECT, subtreeNodeIds, resyncSubtree, approveVerifiedBeneficiaries, cascadeRejectSubtree, invalidateLineageCache, pathToRoot, type TreeNodeRow } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
+import { guardDowngrade, protectedMessage, type GuardNode } from '@/lib/lineageStatusGuard'
 import { rateLimit } from '@/lib/rateLimit'
 import { clientIp } from '@/lib/rateLimit'
 import { fetchAllRows } from '@/lib/fetchAllRows'
@@ -225,7 +226,12 @@ export async function POST(request: NextRequest) {
   let newName: string | null = null
 
   if (action === 'verify') { update.status = 'verified'; newStatus = 'verified' }
-  else if (action === 'reject') { update.status = 'rejected'; newStatus = 'rejected' }
+  else if (action === 'reject') {
+    // 🔴 (02.12) בודק חיצוני לא דוחה אב משותף מהקובץ המאושר — ראו lib/lineageStatusGuard.
+    const blocked = await guardDowngrade(admin, [nodeId], 'rejected', nodes as unknown as GuardNode[])
+    if (blocked.length) return NextResponse.json({ error: protectedMessage(blocked) }, { status: 409 })
+    update.status = 'rejected'; newStatus = 'rejected'
+  }
   else if (action === 'rename') {
     const clean = String(body.name ?? '').replace(/[^֐-׿ ׳״'"-]/g, '').trim()
     if (!clean) return NextResponse.json({ error: 'שם לא תקין (אותיות עבריות בלבד)' }, { status: 400 })

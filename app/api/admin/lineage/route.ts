@@ -8,6 +8,7 @@ import { logActivity } from '@/lib/activityLog'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { getApprovedRefLookup } from '@/lib/lineageApprovedRef'
 import { ancestorsToVerify } from '@/lib/lineageRejectCascade'
+import { guardDowngrade, protectedMessage } from '@/lib/lineageStatusGuard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -215,6 +216,12 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'סטטוס לא תקין' }, { status: 400 })
     }
     updates.status = body.status
+    // 🔴 (02.12) אב משותף מהקובץ המאושר, או צומת שיש מתחתיו מאושרים, לא יורד
+    // מ"מאושר" בעריכה. ראו lib/lineageStatusGuard.
+    if (body.status !== 'verified') {
+      const blocked = await guardDowngrade(admin, [id], body.status)
+      if (blocked.length) return NextResponse.json({ error: protectedMessage(blocked), protected: blocked }, { status: 409 })
+    }
   }
 
   if (parent_id !== undefined) {

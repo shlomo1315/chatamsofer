@@ -50,6 +50,26 @@ export async function register() {
   process.once('SIGTERM', () => { void shutdown('SIGTERM') })
   process.once('SIGINT', () => { void shutdown('SIGINT') })
 
+  // ── ריפוי הענף המאושר בעץ הדורות — דקה אחרי העלייה ואז כל שעה ──
+  // 🔴 (02.12) הכתב סופר חזר ל"ממתין" ו-254 צמתים מאושרים נעלמו מהבורר.
+  // השומר (lib/lineageStatusGuard) חוסם את הנתיבים המוכרים; זו רשת הביטחון.
+  // ראו lib/lineageRefHeal. להשבתה: LINEAGE_REF_HEAL_DISABLED=1.
+  if (process.env.LINEAGE_REF_HEAL_DISABLED !== '1') {
+    const tickRefHeal = async () => {
+      try {
+        const { createClient } = await import('@supabase/supabase-js')
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+        const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+        if (!url || !key) return
+        const db = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } })
+        const { runRefHeal } = await import('@/lib/lineageRefHeal')
+        await runRefHeal(db)
+      } catch (err) { console.error('[ref-heal] tick failed', err) }
+    }
+    setTimeout(() => { void tickRefHeal(); setInterval(() => { void tickRefHeal() }, HOURLY_MS) }, INITIAL_DELAY_MS)
+    console.log('[ref-heal] hourly lineage approved-branch heal started')
+  }
+
   // ── כתובת ה-IP היוצאת של השרת — נרשמת בכל עלייה ──
   //
   // 🔴 מפתחות ה-API של נדרים (חגים 7014553, יולדות 7018265) מוגבלים

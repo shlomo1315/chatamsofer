@@ -6,6 +6,7 @@ import { invalidateLineageCache, subtreeNodeIds, type TreeNodeRow } from '@/lib/
 import { autoReleaseDeepReview } from '@/lib/deepReviewAutoRelease'
 import { expandRejectionTargets } from '@/lib/lineageRejectCascade'
 import { logActivity } from '@/lib/activityLog'
+import { guardDowngrade, protectedMessage, type GuardNode, type ProtectedNode } from '@/lib/lineageStatusGuard'
 
 export const dynamic = 'force-dynamic'
 
@@ -333,8 +334,27 @@ export async function POST(request: NextRequest) {
     return cur !== status
   })
 
+  // 🔴 (02.12) הגנה על אבות משותפים — ראו lib/lineageStatusGuard.
+  // דחייה של ענף שראשו מוגן נחסמת כולה (אחרת נדחים 220 צאצאים ורק הראש נשאר).
+  // החזרה ל"ממתין" מדלגת על המוגנים ומציגה אותם בתצוגה המקדימה.
+  let protectedSkipped: ProtectedNode[] = []
+  if (status !== 'verified' && changing.length) {
+    const blocked = await guardDowngrade(admin, changing, status as 'pending' | 'rejected', nodes as unknown as GuardNode[])
+    if (blocked.length && status === 'rejected') {
+      return NextResponse.json({ error: protectedMessage(blocked), protected: blocked }, { status: 409 })
+    }
+    if (blocked.length) {
+      const skip = new Set(blocked.map(b => b.id))
+      changing.splice(0, changing.length, ...changing.filter(id => !skip.has(id)))
+      protectedSkipped = blocked
+    }
+  }
+
   if (!changing.length) {
-    return NextResponse.json({ ok: true, changed: 0, preview: [], message: 'אין מה לשנות — כל הצמתים כבר בסטטוס המבוקש' })
+    return NextResponse.json({
+      ok: true, changed: 0, preview: [], protectedSkipped,
+      message: protectedSkipped.length ? protectedMessage(protectedSkipped) : 'אין מה לשנות — כל הצמתים כבר בסטטוס המבוקש',
+    })
   }
 
   // ── תצוגה מקדימה ──
@@ -345,7 +365,7 @@ export async function POST(request: NextRequest) {
   })
 
   if (body.dryRun) {
-    return NextResponse.json({ ok: true, dryRun: true, changed: changing.length, preview })
+    return NextResponse.json({ ok: true, dryRun: true, changed: changing.length, preview, protectedSkipped })
   }
 
   // ── ביצוע ──
@@ -384,5 +404,5 @@ export async function POST(request: NextRequest) {
   // אישור צמתים יכול להשלים משפחה שהייתה תקועה בבדיקה מעמיקה.
   await autoReleaseDeepReview(admin, { userId: staff.userId, source: 'lineage_approvals' })
 
-  return NextResponse.json({ ok: true, changed, preview })
+  return NextResponse.json({ ok: true, changed, preview, protectedSkipped })
 }
