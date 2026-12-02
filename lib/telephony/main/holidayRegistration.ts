@@ -268,6 +268,9 @@ async function hearChosenCenter(k: RegKit, centerId: string, rules: DistRules): 
 // ─────────────────────────────────────────────────────────────────────────────
 export const CENTER_PICK_VARS = tries6('p_id')
 
+/** סטטוסי כרטסת שרשאים לבחור מוקד בטלפון (ממתין, מאושר, ממתין למסמכים). בדיקה מעמיקה נחסמת בנפרד. */
+const PICK_CENTER_STATUSES = ['pending', 'approved', 'docs_pending']
+
 export async function phonePickCenter(
   k: RegKit, distId: string, rules: DistRules,
   onPick: (ben: Registrant) => Promise<TlResult>,
@@ -286,7 +289,7 @@ export async function phonePickCenter(
     return k.end('centers_deep_review')
   }
   if (rec.center_id) return await hearChosenCenter(k, rec.center_id, rules)
-  if (ben.eligibility_status !== 'pending' || !memberCanRegister(ben)) {
+  if (!PICK_CENTER_STATUSES.includes(ben.eligibility_status ?? '') || !memberCanRegister(ben)) {
     console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} pick center refused: status=${ben.eligibility_status}`)
     return k.end('centers_not_pending')
   }

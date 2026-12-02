@@ -644,7 +644,7 @@ export const HOLIDAY_MESSAGE_META: HolidayMsgMeta[] = [
     defaultText: 'שימו לב, הרישום שלכם לא הוסדר במערכת. לתיקון, נא לפנות למשרד. תודה ולהתראות',
   },
   {
-    key: 'centers_not_pending', label: 'בחירת מוקד: הכרטסת אינה בסטטוס ממתין', allowAudio: true,
+    key: 'centers_not_pending', label: 'בחירת מוקד: סטטוס הכרטסת אינו מאפשר בחירה', allowAudio: true,
     defaultText: 'לא ניתן לבחור מוקד בשלב זה. לפרטים נא לפנות למשרד. תודה ולהתראות',
   },
   {
