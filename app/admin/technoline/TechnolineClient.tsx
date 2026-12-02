@@ -10,7 +10,7 @@ import './technoline.css'
 type SysId = 'main' | 'yerid' | 'distributors' | 'matchmakers'
 type Tab = 'phone' | 'map' | 'msgs' | 'test' | 'campaign' | 'log' | 'account' | 'health'
 type DrTab = 'msgs' | 'keys' | 'rec' | 'test'
-const TABS: [Tab, string][] = [['phone', 'מפת הטלפון'], ['map', 'שלוחות'], ['msgs', 'נוסחים והקלטות'], ['test', 'בדיקת שיחה'], ['campaign', 'רשימת תפוצה'], ['log', 'יומן שיחות'], ['account', 'מספרים וחשבון'], ['health', 'חיבור ובנייה']]
+const TABS: [Tab, string][] = [['phone', 'המערכת הטלפונית'], ['map', 'שלוחות'], ['msgs', 'נוסחים והקלטות'], ['test', 'בדיקת שיחה'], ['campaign', 'רשימת תפוצה'], ['log', 'יומן שיחות'], ['account', 'מספרים וחשבון'], ['health', 'חיבור ובנייה']]
 const DR_TABS: [DrTab, string][] = [['msgs', 'נוסחים'], ['keys', 'מקשים'], ['rec', 'הקלטות'], ['test', 'בדיקה']]
 const SOURCES = Object.keys(SOURCE_API) as MessageSource[]
 

@@ -24,9 +24,10 @@ export const PHONE_MAP: MapExt[] = [
     id: 'main/menu', press: '—', name: 'תפריט ראשי', how: 'כל שיחה נכנסת', source: 'menu',
     stages: [
       { title: 'פתיחה', when: 'בכל שיחה, לפי הסדר: הודעה זמנית, ברכה, התפריט. הודעה ריקה מדולגת', keys: ['temp_notice', 'welcome', 'menu'] },
-      { title: 'מקש 3 למוקד מורשה', when: 'נשמע רק למי שמתקשר מטלפון של מוקד מורשה, מיד אחרי התפריט', keys: ['centerMenu'] },
-      { title: 'הקשה שגויה', when: 'כשמקישים מספר שאינו בתפריט. אחריה התפריט חוזר', keys: ['invalid'] },
+      { title: 'הקשה שגויה', when: 'כשמקישים מספר שאינו בתפריט (פעילים רק 1, 2, 9). אחריה התפריט חוזר', keys: ['invalid'] },
     ],
+    // מקש 3 למוקד מורשה הוסר מהתפריט (#589): הטעינה החודשית רצה אוטומטית.
+    legacy: ['centerMenu'],
   },
   {
     id: 'main/notice', press: '9', name: 'הודעה כללית', how: 'תפריט ראשי · 9, ואז ניתוק', source: 'menu',
@@ -34,33 +35,33 @@ export const PHONE_MAP: MapExt[] = [
   },
   {
     id: 'main/holidays', press: '1', name: 'חלוקות חגים', how: 'תפריט ראשי · 1', source: 'holiday',
+    // 🔴 הסדר כאן = סדר ההשמעה בשלב הנוכחי (בחירת מוקדים, חנוכה תשפ"ז): מקש 1 בחירת מוקד, מקש 2 זכאות.
     stages: [
-      { title: 'פתיחת השלוחה: חלוקה בשלבים (למשל חנוכה)', when: 'הנוסח נבחר לפי שלב החלוקה: רישום פתוח, סגור (מוקדים), הכנה, או חלוקה פעילה', keys: ['phase_menu_open', 'phase_menu_centers', 'phase_menu_setup', 'phase_menu', 'phase_not_open', 'phase_not_registered'] },
-      { title: 'פתיחת השלוחה: חלוקת "טלפון בלבד"', when: 'כשהחלוקה נקייה בלי שלבים: רישום, זכאות, המוקד שלי', keys: ['reg_main_menu'] },
-      { title: 'פתיחת השלוחה: מצב ישן (תשרי)', when: 'כשאין חלוקה בשלבים ואין "טלפון בלבד"', keys: ['main_menu'] },
-      { title: 'רישום בטלפון (מקש 1)', when: 'זיהוי לפי ת״ז, בדיקות זכאות, שאלות, והודעת סיום', keys: [
-        'reg_ask_id_full', 'id_invalid', 'reg_id_not_found', 'not_found', 'not_eligible', 'reg_deep_review', 'reg_already_received',
+      { title: 'פתיחת השלוחה: עכשיו (שלב בחירת המוקדים)', when: 'זה מה שנשמע עכשיו: מקש 1 בחירת מוקד, מקש 2 זכאות. מקשים 3, 4 ו-5 פעילים אבל לא מוכרזים', keys: ['phase_menu_centers'] },
+      { title: 'מקש 1 · בחירת מוקד: זיהוי', when: 'הקשת ת״ז, ואז סירוב למי שאינו בסטטוס ממתין, מאושר או ממתין למסמכים', keys: ['centers_ask_id', 'id_invalid', 'not_found', 'phase_not_registered', 'centers_deep_review', 'centers_not_pending'] },
+      { title: 'מקש 1 · בחירת מוקד: סירובים', when: 'בחירה סגורה, מועד שחלף, או מי שכבר בחר (ואז מוקראים פרטי המוקד שלו)', keys: ['centers_closed', 'pending_approval', 'centers_deadline_over', 'center_already', 'center_hours_later'] },
+      { title: 'מקש 1 · בחירת מוקד: רשימת הערים', when: 'נשמע ברצף בסדר הזה. מיד אחריו המערכת מקריאה בעצמה "ל[עיר] הקישו [מספר]" לפי מספר העיר במסך המוקדים. בעיר עם כמה מוקדים מוקראת גם רשימת המוקדים', keys: ['identify', 'centers_intro', 'centers_countdown', 'ask_city_intro'] },
+      { title: 'מקש 1 · בחירת מוקד: אישור וסיום', when: 'מוקד מלא, אישור הבחירה (1 אישור), ואחרי השמירה שתי הודעות ברצף. בלי הקשה או 2: ביטול', keys: ['center_full', 'center_confirm', 'center_success_lock', 'center_voucher_notice', 'cancelled'] },
+      { title: 'מקש 2 · בדיקת זכאות', when: 'זיהוי ת״ז ותאריך לידה, ואז הסטטוס', keys: [
+        'elig_already_registered', 'elig_registered_pending', 'elig_can_apply', 'elig_registration_passed',
+        'not_registered_dist', 'eligible_yes', 'eligible_pending'] },
+      { title: 'מקש 3 · המוקד שלי', when: 'לא מוכרז עכשיו. מי שעוד לא בחר עובר לבחירת מוקד', keys: [
+        'center_none', 'center_none_redirect', 'center_yours', 'center_update_later', 'card_center_ended'] },
+      { title: 'מקש 4 · הודעות כלליות', when: 'לא מוכרז עכשיו. מושמע ואז ניתוק', keys: ['general_announcements'] },
+      { title: 'מקש 5 · שובר בפקס', when: 'לא מוכרז עכשיו', keys: ['fax_ask_phone', 'fax_phone_mismatch', 'fax_ask_number', 'fax_invalid_number', 'fax_sent', 'fax_failed', 'fax_no_center'] },
+      { title: 'שלבים אחרים: פתיחת השלוחה', when: 'רישום פתוח, הכנה, חלוקה פעילה, או חלוקה שלא נפתחה. בהם התפריט מכריז 1 עד 5', keys: ['phase_menu_open', 'phase_menu_setup', 'phase_menu', 'phase_not_open'] },
+      { title: 'שלב רישום פתוח · מקש 1 רישום', when: 'זיהוי לפי ת״ז, בדיקות זכאות, שאלות, והודעת סיום', keys: [
+        'reg_ask_id_full', 'reg_id_not_found', 'not_eligible', 'reg_deep_review', 'reg_already_received',
         'reg_to_registration', 'reg_questions_notice', 'reg_ask_birth', 'reg_ask_birth_couple', 'reg_birth_no_match',
         'reg_ask_phone', 'reg_phone_mismatch', 'reg_ask_lineage', 'reg_ask_need', 'reg_declined',
         'reg_success_received', 'reg_final_plural', 'reg_goodbye', 'failed'] },
-      { title: 'בדיקת זכאות (מקש 2)', when: 'זיהוי ת״ז ותאריך לידה, ואז הסטטוס', keys: [
-        'elig_already_registered', 'elig_registered_pending', 'elig_can_apply', 'elig_registration_passed',
-        'not_registered_dist', 'eligible_yes', 'eligible_pending'] },
-      { title: 'המוקד שלי (מקש 3)', when: 'שמיעת המוקד שנבחר, פרטי חלוקה וכרטיס', keys: [
-        'center_none', 'center_none_redirect', 'center_yours', 'center_update_later', 'phase_dist_details', 'phase_card_prompt', 'card_already', 'pending_approval'] },
-      { title: 'בחירת מוקד', when: 'זיהוי, בדיקות, בחירת אזור ועיר ומוקד, אישור וסיום', keys: [
-        'centers_ask_id', 'centers_deep_review', 'centers_not_pending', 'centers_closed', 'centers_deadline_over', 'center_already', 'center_full',
-        'centers_intro', 'centers_countdown', 'ask_region', 'ask_city_intro', 'ask_city', 'ask_center', 'center_confirm',
-        'center_success_lock', 'center_voucher_notice', 'card_center_ended', 'center_hours_later'] },
-      { title: 'הודעות כלליות (מקש 4)', when: 'בחלוקה בשלבים', keys: ['general_announcements'] },
-      { title: 'שובר בפקס (מקש 5)', when: 'בחלוקה בשלבים', keys: ['fax_ask_phone', 'fax_phone_mismatch', 'fax_ask_number', 'fax_invalid_number', 'fax_sent', 'fax_failed', 'fax_no_center'] },
-      { title: 'חיבור כרטיס נדרים', when: 'שיוך כרטיס אחרי בחירת מוקד', keys: [
-        'card_pickup_closed', 'card_pickup_ended', 'card_phone_unknown', 'card_ask_id_multi', 'card_id_not_on_phone', 'card_no_center', 'card_center_not_open',
-        'card_ask', 'card_invalid', 'card_readback', 'card_success', 'card_failed', 'card_ready'] },
-      { title: 'רישום במצב ישן', when: 'רק כשאין חלוקה בשלבים', keys: ['ask_id', 'identify', 'ask_confirm', 'success', 'already'] },
-      { title: 'כלליות', when: 'חלוקה סגורה או ביטול', keys: ['closed', 'cancelled'] },
+      { title: 'שלב חלוקה פעילה · מקש 3 ושיוך כרטיס', when: 'פרטי החלוקה, ושיוך כרטיס נדרים במקש 1', keys: [
+        'phase_dist_details', 'phase_card_prompt', 'card_already', 'card_pickup_closed', 'card_pickup_ended', 'card_phone_unknown', 'card_ask_id_multi',
+        'card_id_not_on_phone', 'card_no_center', 'card_center_not_open', 'card_ask', 'card_invalid', 'card_readback', 'card_success', 'card_failed', 'card_ready'] },
+      { title: 'חלוקה בלי שלבים ("טלפון בלבד" או מצב תשרי)', when: 'רק כשאין חלוקה בשלבים', keys: ['reg_main_menu', 'main_menu', 'ask_id', 'ask_confirm', 'success', 'already', 'closed'] },
     ],
-    legacy: ['identify_intro', 'center_success', 'reg_notice', 'reg_welcome', 'reg_ask_id', 'reg_birth_mismatch', 'reg_success_pending', 'reg_to_centers', 'reg_center_later', 'reg_already_registered', 'phase_closed_wait'],
+    // ask_region/ask_city/ask_center: את רשימות האזורים, הערים והמוקדים הקוד מקריא בעצמו, והנוסחים האלה לא מושמעים.
+    legacy: ['ask_region', 'ask_city', 'ask_center', 'identify_intro', 'center_success', 'reg_notice', 'reg_welcome', 'reg_ask_id', 'reg_birth_mismatch', 'reg_success_pending', 'reg_to_centers', 'reg_center_later', 'reg_already_registered', 'phase_closed_wait'],
   },
   {
     id: 'main/maternity', press: '2', name: 'יולדות', how: 'תפריט ראשי · 2', source: 'maternity',
@@ -72,7 +73,7 @@ export const PHONE_MAP: MapExt[] = [
     ],
   },
   {
-    id: 'main/center-load', press: '3', name: 'טעינת מוקד', how: 'תפריט ראשי · 3 (רק לטלפון של מוקד מורשה)',
+    id: 'main/center-load', press: '—', name: 'טעינת מוקד', how: 'אין מקש שמוביל לכאן: הוסרה מהתפריט, והטעינה החודשית רצה אוטומטית',
     stages: [],
     fixed: [
       { where: 'זיהוי וכרטיס', text: 'שלום [שם]. הטלפון שלך מזוהה. הקש את מספר הכרטיס בן 16 ספרות' },

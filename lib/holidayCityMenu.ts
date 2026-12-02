@@ -29,6 +29,17 @@ export function citiesByNumber(centers: CenterRow[]): CityEntry[] {
     if (existing) { existing.centers.push(c); continue }
     byCity.set(c.city, { number: c.sort_order, city: c.city, centers: [c] })
   }
+  // 🔴 עיר בלי מספר תקין (0, ריק) או עם מספר שכבר תפוס לעיר אחרת מקבלת מספר
+  // רץ אחרי המספר הגבוה ביותר. בלי זה, כשכל המוקדים נשמרו עם 0 (2.12.2026),
+  // השלוחה הקריאה "לכל עיר הקישו 0" — והקשה 0 נדחית, כך שאיש לא יכול לבחור.
+  const used = new Set<number>()
+  const missing: CityEntry[] = []
+  for (const e of byCity.values()) {
+    if (Number.isInteger(e.number) && e.number >= 1 && !used.has(e.number)) used.add(e.number)
+    else missing.push(e)
+  }
+  let next = Math.max(0, ...used)
+  for (const e of missing.sort((a, b) => a.city.localeCompare(b.city, 'he'))) e.number = ++next
   // ⚠️ ממוין לפי המספר ולא לפי סדר ההגעה: ההקראה חייבת לעלות 1,2,3,
   // אחרת המתקשר שומע רשימה שנשמעת אקראית ומתקשה לעקוב.
   return [...byCity.values()].sort((a, b) => a.number - b.number)

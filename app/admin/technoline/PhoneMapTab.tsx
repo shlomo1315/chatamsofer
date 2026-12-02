@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import VoiceButton from './VoiceButton'
 import type { Msgs, SourceData, Meta } from './MessageList'
 import { PHONE_MAP, type MapExt } from '@/lib/telephony/phoneMap'
@@ -15,6 +15,13 @@ export default function PhoneMapTab({ src, onSaved }: { src: Src; onSaved: (s: M
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
   const [regen, setRegen] = useState<MessageSource[]>([])
   const [q, setQ] = useState('')
+
+  // קישור מבחוץ (למשל מכרטיס המוקדים בחלוקה) עם #pm-...: גלילה לשלוחה אחרי שהנוסחים נטענו.
+  const holidayLoaded = !!src.holiday
+  useEffect(() => {
+    const id = window.location.hash.slice(1)
+    if (id.startsWith('pm-') && holidayLoaded) document.getElementById(id)?.scrollIntoView()
+  }, [holidayLoaded])
 
   const dk = (s: MessageSource, k: string) => `${s}:${k}`
   const dirtyKeys = Object.keys(draft)
@@ -74,6 +81,7 @@ export default function PhoneMapTab({ src, onSaved }: { src: Src; onSaved: (s: M
             : m.allowAudio
               ? <span className="chip mute">{s === 'bookfair' ? 'קול ממוחשב של טכנוליין' : 'קול ממוחשב, או בקולך אחרי הפקה'}</span>
               : <span className="chip mute">הודעה דינמית</span>}
+          {text.includes('תשרי') && <span className="chip bad">נוסח של תשרי: לבדוק שמתאים לחלוקה הנוכחית</span>}
           {shared && <span className="chip warn">מופיעה בכמה שלבים בשלוחה. שינוי כאן משפיע על כולם</span>}
           {changed && regen.length === 0 && s !== 'bookfair' && <span className="chip warn">אחרי שמירה: ההקלטה תופק מחדש</span>}
           {(m.placeholders?.length ?? 0) > 0 && <>
