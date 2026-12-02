@@ -49,7 +49,6 @@ async function loadRows(
     .from('distribution_recipients')
     .select('id, email_sent_at, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, email)')
     .eq('distribution_id', distributionId)
-    .not('center_id', 'is', null)
     .range(from, to))
 
   return rows.map(r => {
@@ -78,12 +77,15 @@ export async function GET(request: NextRequest) {
   const rows = await loadRows(db, distributionId)
   const sendable = rows.filter(r => r.email && r.center && !r.alreadySent)
 
+  const withCenter = rows.filter(r => r.center)
   return NextResponse.json({
-    withCenter: rows.length,
+    total: rows.length,
+    withCenter: withCenter.length,
     sendable: sendable.length,
-    alreadySent: rows.filter(r => r.alreadySent).length,
+    alreadySent: withCenter.filter(r => r.alreadySent).length,
     // ⚠️ מדווח מי לא יקבל ולמה — אחרת ההפרש נראה כתקלה.
-    noEmail: rows.filter(r => !r.email).length,
+    noCenter: rows.length - withCenter.length,
+    noEmail: withCenter.filter(r => !r.email).length,
   })
 }
 
@@ -131,10 +133,38 @@ export async function POST(request: NextRequest) {
   // ⚠️ resend מפורש בלבד: בלעדיו מי שכבר קיבל אינו מקבל שוב, כדי שלחיצה
   // שנייה על הכפתור לא תציף את כולם בשובר כפול.
   const targets = scoped.filter(r => r.email && r.center && (body.resend || !r.alreadySent))
+  // ⚠️ הדוח מפריד מי דולג ולמה, כדי שההפרש מול הרשימה לא ייראה כתקלה.
+  const skippedNoCenter = scoped.filter(r => !r.center).length
+  const skippedNoEmail = scoped.filter(r => r.center && !r.email).length
+  const skippedAlreadySent = scoped.filter(r => r.center && r.email && r.alreadySent && !body.resend).length
+  const skipped = { skippedNoCenter, skippedNoEmail, skippedAlreadySent }
 
-  if (!targets.length) return NextResponse.json({ ok: true, sent: 0, failed: 0, note: 'אין למי לשלוח' })
+  if (!targets.length) return NextResponse.json({ ok: true, sent: 0, failed: 0, ...skipped, note: 'אין למי לשלוח' })
 
-  console.log(`[holiday-voucher] שולח ${targets.length} שוברים · ${staff.email ?? ''}`)
+  // 🔴 נעילה מפני שליחה מקבילה: לחיצה כפולה או שני מנהלים היו שולחים
+  // לכולם פעמיים (email_sent_at מסומן רק אחרי כל שליחה). insert = נעילה,
+  // התנגשות מפתח = תפוסה. נעילה ישנה מ-15 דקות נחשבת תקועה.
+  const lockKey = `holiday_voucher_send_lock:${distributionId}`
+  const nowIso = new Date().toISOString()
+  let lock = await db.from('app_settings').insert({ key: lockKey, value: nowIso, updated_at: nowIso })
+  if (lock.error) {
+    const { data: held } = await db.from('app_settings').select('value').eq('key', lockKey).maybeSingle()
+    const heldAt = Date.parse(String((held as { value?: string } | null)?.value ?? ''))
+    if (Number.isFinite(heldAt) && Date.now() - heldAt < 15 * 60_000) {
+      return NextResponse.json({ error: 'שליחה כבר מתבצעת עכשיו. המתן לסיומה.' }, { status: 409 })
+    }
+    await db.from('app_settings').delete().eq('key', lockKey)
+    lock = await db.from('app_settings').insert({ key: lockKey, value: nowIso, updated_at: nowIso })
+    if (lock.error) return NextResponse.json({ error: 'שליחה כבר מתבצעת עכשיו. המתן לסיומה.' }, { status: 409 })
+  }
+  try {
+    return await sendBatch(db)
+  } finally {
+    await db.from('app_settings').delete().eq('key', lockKey)
+  }
+
+  async function sendBatch(db: NonNullable<ReturnType<typeof getServiceClient>>) {
+  console.log(`[holiday-voucher] שולח ${targets.length} שוברים · ${staff!.email ?? ''}`)
 
   // 🔴 המלל הערוך, נטען פעם אחת לכל האצווה ולא פר-שובר.
   const texts = await loadHolidayVoucherTexts(db)
@@ -155,7 +185,7 @@ export async function POST(request: NextRequest) {
   const testMode = resolveTestMode(dist)
   if (testMode.active && !testMode.email) {
     return NextResponse.json({
-      ok: true, sent: 0, failed: 0, testMode: true,
+      ok: true, sent: 0, failed: 0, ...skipped, testMode: true,
       note: 'מצב בדיקה בלי כתובת בדיקה — לא נשלח דבר',
     })
   }
@@ -230,5 +260,6 @@ ${c.address ? `<br/><strong>כתובת:</strong> ${c.address}` : ''}</p>
   }
 
   console.log(`[holiday-voucher] הסתיים: ${sent} נשלחו · ${failed} נכשלו`)
-  return NextResponse.json({ ok: true, sent, failed, failures: failures.slice(0, 20) })
+  return NextResponse.json({ ok: true, sent, failed, ...skipped, failures: failures.slice(0, 20) })
+  }
 }

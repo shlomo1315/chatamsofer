@@ -76,6 +76,24 @@ describe('buildHolidayVoucher', () => {
   })
 })
 
+describe('גרסת פקס', () => {
+  it('נבנית, בעמוד אחד, ושונה מגרסת הצבע', async () => {
+    const color = await buildHolidayVoucher(data)
+    const fax = await buildHolidayVoucher({ ...data, fax: true })
+    expect(Buffer.from(fax.slice(0, 5)).toString()).toBe('%PDF-')
+    expect((await PDFDocument.load(fax)).getPageCount()).toBe(1)
+    expect(Buffer.compare(Buffer.from(fax), Buffer.from(color))).not.toBe(0)
+  })
+
+  it('בניות במקביל של פקס וצבע לא מתערבבות', async () => {
+    const [f1, c1, f2] = await Promise.all([
+      buildHolidayVoucher({ ...data, fax: true }), buildHolidayVoucher(data), buildHolidayVoucher({ ...data, fax: true }),
+    ])
+    expect(Buffer.compare(Buffer.from(f1), Buffer.from(c1))).not.toBe(0)
+    expect(f1.length).toBe(f2.length)
+  })
+})
+
 describe('buildHolidayVouchers — איחוד', () => {
   it('מאחד כמה שוברים לקובץ אחד', async () => {
     const pdf = await buildHolidayVouchers([data, { ...data, familyName: 'משפחת לוי' }])

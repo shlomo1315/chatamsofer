@@ -17,15 +17,25 @@ vi.mock('@/lib/holidayCards', () => ({ linkHolidayCard: vi.fn() }))
 vi.mock('@/lib/holidayNotify', () => notify)
 vi.mock('@/lib/holidayDistRules', async (orig) => ({ ...(await orig<typeof import('@/lib/holidayDistRules')>()), ...rules }))
 const fx = vi.hoisted(() => {
-  const inserted: string[] = []
+  // app_settings בזיכרון: key → value. insert על מפתח קיים = התנגשות (נעילה תפוסה).
+  const store = new Map<string, string>()
   const db = {
-    inserted,
+    store,
     from: () => ({
-      insert: async (row: { key: string }) => {
-        if (inserted.includes(row.key)) return { error: { code: '23505' } }
-        inserted.push(row.key); return { error: null }
+      insert: async (row: { key: string; value?: string }) => {
+        if (store.has(row.key)) return { error: { code: '23505' } }
+        store.set(row.key, row.value ?? ''); return { error: null }
       },
-      delete: () => ({ eq: async (_c: string, key: string) => { inserted.splice(inserted.indexOf(key), 1); return { error: null } } }),
+      delete: () => ({ eq: async (_c: string, key: string) => { store.delete(key); return { error: null } } }),
+      select: () => ({
+        eq: (_c: string, key: string) => ({
+          maybeSingle: async () => ({ data: store.has(key) ? { key, value: store.get(key) } : null }),
+        }),
+        like: async (_c: string, pattern: string) => {
+          const prefix = pattern.replace(/%$/, '')
+          return { count: [...store.keys()].filter(k => k.startsWith(prefix)).length }
+        },
+      }),
     }),
   }
   return { db, sendFax: vi.fn(), holidayVoucherFor: vi.fn() }
@@ -55,7 +65,9 @@ vi.mock('@/lib/holidayPhoneMessages', () => ({
     centers_closed: 'בחירת המוקדים סגורה',
     phase_menu_centers: 'לבחירת המוקד הקישו 1 לשמיעת הזכאות הקישו 2', centers_ask_id: 'בחירת מוקד הקישו ת"ז',
     centers_not_pending: 'לא ניתן לבחור מוקד בשלב זה', centers_deep_review: 'הרישום שלכם לא הוסדר במערכת לתיקון נא לפנות למשרד',
-    fax_ask_phone: 'הקישו את הטלפון', fax_phone_mismatch: 'הטלפון אינו תואם', fax_ask_number: 'הקישו מספר פקס',
+    fax_birth_mismatch: 'תאריך הלידה אינו תואם', fax_birth_unknown: 'אין תאריך לידה שמור', fax_not_found: 'הזהות אינה במערכת',
+    fax_not_registered: 'אינכם רשומים לחלוקה', fax_greeting: 'שלום משפחת {name}', fax_blocked: 'נחסמתם להיום',
+    fax_already_today: 'השובר כבר נשלח היום', fax_ask_number: 'הקישו מספר פקס',
     fax_invalid_number: 'מספר פקס שגוי', fax_sent: 'השובר נשלח לפקס', fax_failed: 'שליחת הפקס נכשלה', fax_no_center: 'לא בחרתם מוקד לשובר',
   }).map(([k, text]) => [k, { text }])),
 }))
@@ -610,29 +622,66 @@ describe('בחירת מוקד בשלב "הרישום נסגר" (מקש 1)', () =
 
 describe('מקש 5: שובר בפקס', () => {
   const LIVE = { id: 'd1', name: 'חנוכה', year: 'תשפ״ז', amount_per_family: 300, registration_open: false, centers_open: true, status: 'active' }
-  const fax = { f_id: ID, f_ph: '0527654321', f_fx: '036123456' }
+  const fax = { f_id: ID, f_bd: '15031990', f_fx: '036123456' }
+  const REC = { id: 'r1', center_id: 'c1', approval_status: 'approved' }
   beforeEach(() => {
     dist.getLiveDistribution.mockResolvedValue(LIVE)
     rules.getDistRules.mockResolvedValue({ ...RULES, phase: 'closed', testPhones: [] })
     fx.sendFax.mockReset().mockResolvedValue({ ok: true, data: {} })
     fx.holidayVoucherFor.mockReset().mockResolvedValue({ ok: true, pdf: new Uint8Array([1, 2]), recipientId: 'r1' })
-    fx.db.inserted.length = 0
+    fx.db.store.clear()
+    data.getRecipient.mockResolvedValue(REC)
   })
 
-  it('ת"ז → טלפון → פקס → נשלח', async () => {
+  it('ת"ז → תאריך לידה → ברכה ומספר פקס → נשלח', async () => {
     expect(text(await call({ menu_pick: '5' }))).toContain('f_id')
-    expect(text(await call({ menu_pick: '5', f_id: ID }))).toContain('הקישו את הטלפון')
-    expect(text(await call({ menu_pick: '5', f_id: ID, f_ph: fax.f_ph }))).toContain('הקישו מספר פקס')
+    expect(text(await call({ menu_pick: '5', f_id: ID }))).toContain('תאריך לידה')
+    const ask = text(await call({ menu_pick: '5', f_id: ID, f_bd: fax.f_bd }))
+    expect(ask).toContain('שלום משפחת'); expect(ask).toContain('הקישו מספר פקס')
+    expect(fx.sendFax).not.toHaveBeenCalled()
     const r = await call({ menu_pick: '5', ...fax })
     expect(text(r)).toContain('השובר נשלח לפקס')
     expect(fx.sendFax).toHaveBeenCalledWith(expect.objectContaining({ to: '036123456', pdfBase64: 'AQI=', ref: 'r1' }))
-    expect(fx.holidayVoucherFor).toHaveBeenCalledWith(fx.db, 'd1', 'b1')
+    expect(fx.holidayVoucherFor).toHaveBeenCalledWith(fx.db, 'd1', 'b1', { fax: true })
   })
 
-  it('טלפון שלא תואם למערכת → שוב, בלי שליחה', async () => {
-    const r = text(await call({ menu_pick: '5', f_id: ID, f_ph: '0500000000' }))
-    expect(r).toContain('הטלפון אינו תואם'); expect(r).toContain('f_ph2')
+  it('ת"ז שלא קיימת → הודעה וניסיון חוזר, בלי שליחה', async () => {
+    data.findRegistrantById.mockResolvedValue(null)
+    const r = text(await call({ menu_pick: '5', f_id: ID }))
+    expect(r).toContain('הזהות אינה במערכת'); expect(r).toContain('f_id2')
     expect(fx.sendFax).not.toHaveBeenCalled()
+  })
+
+  it('תאריך לידה שלא תואם → שוב, בלי שליחה', async () => {
+    const r = text(await call({ menu_pick: '5', f_id: ID, f_bd: '01011999' }))
+    expect(r).toContain('תאריך הלידה אינו תואם'); expect(r).toContain('f_bd2')
+    expect(fx.sendFax).not.toHaveBeenCalled()
+  })
+
+  it('אין תאריך לידה שמור → סירוב, בלי שליחה', async () => {
+    data.findRegistrantById.mockResolvedValue({ ...ben, birth_date: null })
+    expect(text(await call({ menu_pick: '5', f_id: ID, f_bd: fax.f_bd }))).toContain('אין תאריך לידה שמור')
+    expect(fx.sendFax).not.toHaveBeenCalled()
+  })
+
+  it('חסימה אחרי 5 כשלונות ביום לאותה ת"ז, גם עם תאריך נכון', async () => {
+    for (let i = 0; i < 4; i++) {
+      expect(text(await call({ menu_pick: '5', f_id: ID, f_bd: '01011999' }, `blk-${i}`))).toContain('f_bd2')
+    }
+    expect(text(await call({ menu_pick: '5', f_id: ID, f_bd: '01011999' }, 'blk-4'))).toContain('נחסמתם להיום')
+    expect(text(await call({ menu_pick: '5', ...fax }, 'blk-5'))).toContain('נחסמתם להיום')
+    expect(fx.sendFax).not.toHaveBeenCalled()
+  })
+
+  it('השמעה חוזרת של אותה פנייה לא סופרת כשל פעמיים', async () => {
+    for (let i = 0; i < 3; i++) await call({ menu_pick: '5', f_id: ID, f_bd: '01011999' }, 'same-fail')
+    expect(text(await call({ menu_pick: '5', ...fax }, 'other'))).toContain('השובר נשלח לפקס')
+  })
+
+  it('שובר שני לאותה משפחה באותו יום, משיחה אחרת → נדחה', async () => {
+    await call({ menu_pick: '5', ...fax }, 'first-call')
+    expect(text(await call({ menu_pick: '5', ...fax }, 'second-call'))).toContain('השובר כבר נשלח היום')
+    expect(fx.sendFax).toHaveBeenCalledTimes(1)
   })
 
   it('מספר פקס לא תקין → שוב', async () => {
@@ -641,11 +690,13 @@ describe('מקש 5: שובר בפקס', () => {
     expect(fx.sendFax).not.toHaveBeenCalled()
   })
 
-  it('בלי מוקד / לא רשום → הודעה מתאימה, בלי שליחה', async () => {
-    fx.holidayVoucherFor.mockResolvedValueOnce({ ok: false, reason: 'no_center' })
-    expect(text(await call({ menu_pick: '5', ...fax }))).toContain('לא בחרתם מוקד לשובר')
-    fx.holidayVoucherFor.mockResolvedValueOnce({ ok: false, reason: 'not_registered' })
-    expect(text(await call({ menu_pick: '5', ...fax }))).toContain('לא נמצא רישום')
+  it('בלי מוקד / לא רשום / נדחה → הודעה מתאימה, בלי שליחה', async () => {
+    data.getRecipient.mockResolvedValue({ ...REC, center_id: null })
+    expect(text(await call({ menu_pick: '5', f_id: ID, f_bd: fax.f_bd }))).toContain('לא בחרתם מוקד לשובר')
+    data.getRecipient.mockResolvedValue(null)
+    expect(text(await call({ menu_pick: '5', f_id: ID, f_bd: fax.f_bd }))).toContain('אינכם רשומים')
+    data.getRecipient.mockResolvedValue({ ...REC, approval_status: 'rejected' })
+    expect(text(await call({ menu_pick: '5', f_id: ID, f_bd: fax.f_bd }))).toContain('אינכם רשומים')
     expect(fx.sendFax).not.toHaveBeenCalled()
   })
 
@@ -653,6 +704,7 @@ describe('מקש 5: שובר בפקס', () => {
     await call({ menu_pick: '5', ...fax }, 'same-call')
     expect(text(await call({ menu_pick: '5', ...fax }, 'same-call'))).toContain('השובר נשלח לפקס')
     expect(fx.sendFax).toHaveBeenCalledTimes(1)
+    fx.db.store.clear()
     fx.sendFax.mockResolvedValueOnce({ ok: false, error: 'x', code: 'api_writes_disabled' })
     expect(text(await call({ menu_pick: '5', ...fax }, 'fail-call'))).toContain('שליחת הפקס נכשלה')
     expect(text(await call({ menu_pick: '5', ...fax }, 'fail-call'))).toContain('השובר נשלח לפקס')
