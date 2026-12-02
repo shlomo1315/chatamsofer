@@ -17,7 +17,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   rejected: { label: 'נדחה', cls: 'bg-red-100 text-red-700 border-red-200' },
 }
 import LineageChainEditor from '@/components/lineage/LineageChainEditor'
-import type { ChainStep } from '@/lib/lineageChainEdit'
+import type { ChainStep, TreeNode } from '@/lib/lineageChainEdit'
 import LineageStairs from '@/components/lineage/LineageStairs'
 
 const NON_HEBREW = /[^֐-׿ ׳״'"-]/g
@@ -140,6 +140,14 @@ export default function LineageReviewClient({ token }: { token: string }) {
     if (selfNodeId || !recipient?.name) return base
     return [...base, { generation: base[base.length - 1].generation + 1, name: recipient.name, relation: null }]
   }, [chain, savedChain, selfNodeId, recipient])
+
+  // "+" בעורך: דור ידני, או בחירה מהרשימה של אותו גזע — כמו בעורך של המערכת.
+  const loadTreeNodes = useCallback(async (gen: number): Promise<TreeNode[]> => {
+    const res = await fetch(`/api/public/lineage-review/generation?token=${encodeURIComponent(token)}&gen=${gen}`, { cache: 'no-store' })
+    if (!res.ok) throw new Error('load failed')
+    const data = await res.json()
+    return Array.isArray(data?.nodes) ? data.nodes : []
+  }, [token])
 
   // 🔴 נשלח כל הסדר (chain) — השרת מאמת, מגביל לדורות של הנמען בלבד ומחיל דרך העץ.
   const submitOrder = async (edited: ChainStep[]) => {
@@ -325,6 +333,7 @@ export default function LineageReviewClient({ token }: { token: string }) {
               saving={busy === 'apply'}
               saveLabel="שמירת הסדר המתוקן"
               onSave={submitOrder}
+              loadTreeNodes={loadTreeNodes}
               onCancel={() => { setOrderEditing(false); setError('') }}
             />
             <p className="mt-2 text-[11px] text-slate-500">הדור האחרון ברשימה הוא אתם. סמנו בכל דור אם הוא בן או חתן. סימון שונה בדור שמשותף גם למשפחות אחרות לא משתנה מיד: הוא עובר לבדיקת המזכירות.</p>
