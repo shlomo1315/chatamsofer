@@ -69,11 +69,11 @@ export default function CampaignStats({ campaign, onBack }: { campaign: Campaign
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [load])
 
-  // רענון אוטומטי: בשליחה כל 10 שניות, אחרי השליחה כל 30 שניות (רק כשהלשונית גלויה)
+  // רענון אוטומטי: בשליחה כל 20 שניות, אחרי השליחה כל דקה (רק כשהלשונית גלויה)
   useEffect(() => {
     const st = stats?.campaign.status
     if (st !== 'sending' && st !== 'sent') return
-    const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, st === 'sending' ? 10_000 : 30_000)
+    const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, st === 'sending' ? 20_000 : 60_000)
     return () => clearInterval(t)
   }, [stats?.campaign.status, load])
 

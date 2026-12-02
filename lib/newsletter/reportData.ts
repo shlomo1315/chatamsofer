@@ -23,6 +23,17 @@ async function all<T>(fetchPage: (from: number, to: number) => PromiseLike<{ dat
   }
 }
 
+const EVENT_COLUMNS = 'recipient_id, event_type, link_url, user_agent, created_at, device, client, os, is_machine, raw_machine:raw->machine, raw_device:raw->>device, raw_client:raw->>client, raw_os:raw->>os'
+
+type SlimEvent = Omit<ReportEvent, 'raw'> & {
+  raw_machine: unknown; raw_device: string | null; raw_client: string | null; raw_os: string | null
+}
+
+export function toReportEvent(e: SlimEvent): ReportEvent {
+  const { raw_machine, raw_device, raw_client, raw_os, ...rest } = e
+  return { ...rest, raw: { machine: raw_machine, device: raw_device, client: raw_client, os: raw_os } }
+}
+
 export interface CampaignHead {
   id: string; name: string; subject: string | null; status: string
   total_count: number | null; started_at: string | null; completed_at: string | null
@@ -41,9 +52,10 @@ export async function loadCampaignReport(db: SupabaseClient, id: string, now = n
   const events: ReportEvent[] = []
   for (let i = 0; i < ids.length; i += ID_CHUNK * 4) {
     const groups = [0, 1, 2, 3].map(k => ids.slice(i + k * ID_CHUNK, i + (k + 1) * ID_CHUNK)).filter(g => g.length)
-    const parts = await Promise.all(groups.map(g => all<ReportEvent>((from, to) => db.from('email_events')
-      .select('*').in('recipient_id', g).in('event_type', ['opened', 'clicked']).order('created_at').range(from, to))))
-    for (const p of parts) events.push(...p)
+    // רק העמודות שהדוח צריך. את raw (כל המטען של ה-webhook) לא מורידים, אלא מוציאים ממנו 4 שדות
+    const parts = await Promise.all(groups.map(g => all<SlimEvent>((from, to) => db.from('email_events')
+      .select(EVENT_COLUMNS).in('recipient_id', g).in('event_type', ['opened', 'clicked']).order('created_at').range(from, to))))
+    for (const p of parts) for (const e of p) events.push(toReportEvent(e))
   }
 
   const unsubs = await all<{ email: string }>((from, to) => db.from('unsubscribes')
