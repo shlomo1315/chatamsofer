@@ -1,5 +1,22 @@
 import { describe, it, expect } from 'vitest'
-import { auditKvitelMails } from './kvitelResendAudit'
+import { auditKvitelMails, needsFullFetch, recipientsFromReceivingGet } from './kvitelResendAudit'
+
+describe('שליפת הנמען המקורי מ-receiving.get', () => {
+  it('לוקח את to ואת for<...> מ-Received', () => {
+    const got = { data: { to: ['copy@in.chasamsofer.info'], headers: { to: 'k@chasamsofer.info', received: ['by x with SMTP id 1 for <k@chasamsofer.info>; Mon'] } } }
+    expect(recipientsFromReceivingGet(got)).toEqual(['k@chasamsofer.info', 'copy@in.chasamsofer.info'])
+  })
+  it('בלי headers מחזיר רק את to', () => {
+    expect(recipientsFromReceivingGet({ to: ['copy@in.chasamsofer.info'] })).toEqual(['copy@in.chasamsofer.info'])
+  })
+  it('שולפים רק copy@ שלא נשמר או נשמר בלי מחלקה', () => {
+    const it = { id: '1', received_for: undefined, to: ['copy@in.chasamsofer.info'] }
+    expect(needsFullFetch(it, undefined)).toBe(true)
+    expect(needsFullFetch(it, { message_id: 'm', department: 'main', to_email: null })).toBe(true)
+    expect(needsFullFetch(it, { message_id: 'm', department: 'aid', to_email: null })).toBe(false)
+    expect(needsFullFetch({ id: '2', to: ['k@chasamsofer.info'] }, undefined)).toBe(false)
+  })
+})
 
 describe('אודיט מיילי k@ מול Resend', () => {
   const item = (id: string, received_for: string[], subject = 'שמות') => ({ id, message_id: `<${id}>`, received_for, subject })

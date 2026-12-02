@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { Resend } from 'resend'
 import { requirePermission, forbidden, getServiceClient, serverMisconfigured } from '@/lib/apiAuth'
-import { auditKvitelMails, type AuditResendItem } from '@/lib/kvitelResendAudit'
+import { auditKvitelMails, needsFullFetch, recipientsFromReceivingGet, type AuditResendItem, type AuditStoredMail } from '@/lib/kvitelResendAudit'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -38,7 +38,7 @@ export async function GET() {
   }
 
   const ids = items.map(i => String(i.message_id ?? '')).filter(Boolean)
-  const stored: { message_id: string | null; department: string | null; to_email: string | null }[] = []
+  const stored: AuditStoredMail[] = []
   const refs: string[] = []
   for (let i = 0; i < ids.length; i += 200) {
     const chunk = ids.slice(i, i + 200)
@@ -48,5 +48,26 @@ export async function GET() {
     refs.push(...(b ?? []).map((r: { source_ref: string }) => r.source_ref))
   }
 
-  return NextResponse.json({ fetchedFromResend: items.length, ...auditKvitelMails(items, stored, refs) }, { headers: { 'Cache-Control': 'no-store' } })
+  // הרשימה של Resend מחזירה רק copy@. הנמען המקורי (k@) נמצא רק בשליפה המלאה, אז שולפים אותה רק למועמדים.
+  const storedBy = new Map(stored.filter(s => s.message_id).map(s => [s.message_id as string, s]))
+  const candidates = items.filter(it => needsFullFetch(it, storedBy.get(String(it.message_id ?? ''))))
+  let cursor = 0, fetchFailed = 0
+  const worker = async () => {
+    while (cursor < candidates.length) {
+      const it = candidates[cursor++]
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const got: any = await (resend.emails as any).receiving.get(it.id)
+        if (got?.error) { fetchFailed++; continue }
+        const rec = recipientsFromReceivingGet(got)
+        if (rec.length) it.received_for = rec
+      } catch { fetchFailed++ }
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker))
+
+  return NextResponse.json(
+    { fetchedFromResend: items.length, fullFetched: candidates.length, fullFetchFailed: fetchFailed, ...auditKvitelMails(items, stored, refs) },
+    { headers: { 'Cache-Control': 'no-store' } },
+  )
 }
