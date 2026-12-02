@@ -15,6 +15,9 @@ import VerifyControl from '@/components/VerifyControl'
 import LineageStairs, { type StairGen } from '@/components/lineage/LineageStairs'
 import { docNumberError, type DocType } from '@/lib/idDocValidation'
 import { CONTACT_REQUIRED_MSG, contactErrors, EMPTY_CONTACTS, referrerName, type AidContacts, type ContactField } from '@/lib/aidContacts'
+import BankAccountFields from '@/components/ui/BankAccountFields'
+import { BANK_REQUIRED_MSG, bankErrors, EMPTY_BANK, type AidBank, type BankField } from '@/lib/aidBank'
+import { bankByCode } from '@/lib/israelBanks'
 import { answerErrors, EMPTY_ANSWERS, isWeddingRequest, questionnaireKind, WEDDING_DOC, type AidAnswers, type AnswerField } from '@/lib/aidAnswers'
 
 // טופס בקשת סיוע: שאלת פתיחה (צאצא רשום עובר לכניסה הראשית וחוזר לכאן, אחר ממשיך לטופס), ואז ארבעה שלבים.
@@ -175,6 +178,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const [contacts, setContacts] = useState<AidContacts>(EMPTY_CONTACTS)
   const [contactTouched, setContactTouched] = useState<Partial<Record<ContactField, boolean>>>({})
   const [files, setFiles] = useState<Record<string, File>>({})
+  const [bank, setBank] = useState<AidBank>(EMPTY_BANK)
+  const [bankTouched, setBankTouched] = useState<Partial<Record<BankField, boolean>>>({})
 
   const own = registered
   const isOther = !widows && reason === 'other'
@@ -283,6 +288,12 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     }
     if (k === 'send') {
       if (widows) { const e = extrasError(true); if (e) return e }
+      const bbad = bankErrors(bank)
+      const bk = Object.keys(bbad) as BankField[]
+      if (bk.length) {
+        setBankTouched(t => ({ ...t, ...Object.fromEntries(bk.map(b => [b, true])) }))
+        return BANK_REQUIRED_MSG
+      }
       if (p?.lineage?.length && !lineageOk) return 'יש לאשר שעברתם על סדר הדורות ושהוא מעודכן.'
       if (!decl) return 'יש לסמן את ההצהרה ולאשר את מדיניות הפרטיות.'
       if (!signed) return 'יש לחתום במסגרת החתימה.'
@@ -341,6 +352,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     put('contacts', JSON.stringify(contacts))
     put('aid_type', reasonKey)
     put('answers', JSON.stringify(answers))
+    put('bank', JSON.stringify(bank))
     if (isOther) put('other_text', otherText.trim())
     put('reason', story.trim())
     put('family', JSON.stringify({
@@ -388,9 +400,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
         </p>
         {done ? (
           <div className="formcard thanks">
-            {done.no != null && <div className="big">{done.no}</div>}
             <h2>הבקשה התקבלה.</h2>
-            <p className="sub" style={{ margin: 0 }}>{done.no != null ? 'זה מספר הבקשה שלך. ' : ''}{RECEIVED}</p>
+            <p className="sub" style={{ margin: 0 }}>{RECEIVED}</p>
           </div>
         ) : (
           <>
@@ -711,7 +722,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                             <F label="מספר הטלפון שלו לבירורים" err={cerr('askanPhone')}><input className="inp ltr" type="tel" value={contacts.askanPhone} onChange={setC('askanPhone')} {...cinv('askanPhone')} /></F>
                           </div>
                           <div className="sect">מסמכים</div>
-                          <p className="sub">תמונה או PDF, עד 10MB לקובץ. אפשר לצלם ישר מהטלפון.{widows ? ' אפשר לשלוח גם בלי מסמך שחסר, ונסמן למזכירות שחסר.' : ''}</p>
+                          <p className="sub">תמונה או PDF, עד 10MB לקובץ.{widows ? ' אפשר לשלוח גם בלי מסמך שחסר, ונסמן למזכירות שחסר.' : ''}</p>
                           <div className="docs">
                             {[...docs, EXTRA_DOC].map(d => {
                               const f = files[d]
@@ -745,6 +756,18 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                             <div><span>מסמכים</span><b>{Object.keys(files).filter(k => [...docs, EXTRA_DOC].includes(k)).length}</b></div>
                             <div><span>תשובה תישלח אל</span><b className="ltr">{me.email}</b></div>
                           </div>
+                          <div className="sect req">פרטי חשבון בנק</div>
+                          <p className="sub">לחשבון הזה יועבר הסיוע אם יאושר. בוחרים בנק, אחריו סניף, ואז מספר החשבון.</p>
+                          <div className="g2" style={{ marginBottom: 'var(--s4)' }}>
+                            <BankAccountFields value={bank} onChange={setBank}
+                              errors={Object.fromEntries(Object.entries(bankErrors(bank)).filter(([f]) => bankTouched[f as BankField]))}
+                              onTouch={f => setBankTouched(t => ({ ...t, [f]: true }))} />
+                          </div>
+                          {!bankErrors(bank).bank && bank.branchCode && bank.account && (
+                            <p className="sub" style={{ marginTop: 0 }}>
+                              <b>החשבון:</b> {bankByCode(bank.bankCode)?.name} · סניף {bank.branchCode}{bank.branchName ? ` (${bank.branchName})` : ''} · חשבון <span className="ltr">{bank.account}</span>
+                            </p>
+                          )}
                           {!!p?.lineage?.length && (
                             <>
                               <div className="sect req">סדר הדורות</div>
@@ -766,9 +789,21 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                               <span>{NO_COMMITMENT_CONSENT}</span>
                             </label>
                           )}
+                          <div className="sect req">הצהרת המבקש</div>
+                          <div className="note" style={{ marginBottom: 'var(--s3)' }}>
+                            <p style={{ margin: 0 }}><b>בסימון ההצהרה ובחתימה על הבקשה אני מצהיר/ה כי:</b></p>
+                            <ol style={{ margin: 'var(--s2) 0 0', paddingInlineStart: '1.3em', lineHeight: 1.75 }}>
+                              <li>אני מבקש/ת הסיוע, והבקשה מוגשת עבורי ועבור בני ביתי בלבד.</li>
+                              <li>כל הפרטים שמסרתי בטופס, כולל פרטי חשבון הבנק, נכונים ומלאים, והמסמכים שצירפתי אמיתיים.</li>
+                              <li>ידוע לי שהגשת הבקשה אינה מהווה התחייבות לסיוע, וההחלטה נתונה לשיקול דעתה של מחלקת הסיוע.</li>
+                              <li>ידוע לי שהבקשה תיבדק, וייתכן שתהיה פנייה לרב או לעסקן שציינתי לצורך בירור הפרטים.</li>
+                              <li>אני מסכים/ה שהפרטים והמסמכים יישמרו במאגר האיגוד וישמשו לטיפול בבקשה בלבד.</li>
+                              <li>אעדכן את האיגוד על כל שינוי מהותי במצבי או בפרטים שמסרתי.</li>
+                            </ol>
+                          </div>
                           <label className="decl">
                             <input type="checkbox" checked={decl} onChange={e => (e.target.checked ? setPrivacy(true) : setDecl(false))} />
-                            <span>אני מצהיר שאני מקבל הסיוע, שכל הפרטים נכונים,ומסכים שהפרטים יישמרו במאגר האיגוד וייבדקו לצורך הטיפול בבקשה.</span>
+                            <span>קראתי את ההצהרה ואני מאשר/ת את כל האמור בה.</span>
                           </label>
                           <div className="sect req">חתימה</div>
                           <p className="sub" style={{ marginBottom: 'var(--s3)' }}>חתמו באצבע או בעכבר בתוך המסגרת.</p>
@@ -806,7 +841,6 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
 
       {done && thanksOpen && (
         <Modal title="הבקשה נשלחה" onClose={() => setThanksOpen(false)}>
-          {done.no != null && <p className="modal-no">מספר בקשה: <b>{done.no}</b></p>}
           <p>{RECEIVED}</p>
           <div className="modal-a">
             <button type="button" className="btn pri lg" onClick={() => setThanksOpen(false)}>סגירה</button>

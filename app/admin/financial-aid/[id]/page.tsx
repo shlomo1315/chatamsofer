@@ -114,6 +114,15 @@ export default async function FinancialAidDetailPage({ params }: { params: Promi
             return rows.filter(([, v]) => v).map(([l, v]) => <p key={l}><span className="text-slate-500">{l}: </span><span className={l.startsWith('טלפון') ? 'ltr-num' : undefined}>{v}</span></p>)
           })()}
           {(() => {
+            const k = (req as { applicant_details?: { bank?: { bankCode?: string; bankName?: string; branchCode?: string; branchName?: string; account?: string } } | null }).applicant_details?.bank
+            if (!k?.account) return null
+            return (
+              <p className="col-span-2"><span className="text-slate-500">חשבון בנק: </span>
+                {k.bankName} ({k.bankCode}) · סניף <span className="ltr-num">{k.branchCode}</span>{k.branchName ? ` ${k.branchName}` : ''} · חשבון <span className="ltr-num font-semibold">{k.account}</span>
+              </p>
+            )
+          })()}
+          {(() => {
             // סוג "אחר" ושתי שאלות החובה. בקשות ישנות בלי השדות האלה נפתחות כרגיל
             const d = (req as { applicant_details?: { other_text?: string; answers?: Record<string, string> } | null }).applicant_details
             const a = d?.answers

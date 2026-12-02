@@ -5,12 +5,15 @@ import { isDepartmentAccessible, departmentClosedMessage } from '@/lib/departmen
 import { resolveBeneficiaryByEnteredId } from '@/lib/portalBeneficiary'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
 import { verifyVerifyToken } from '@/lib/verifyToken'
-import { NEED, ID_CARD_DOC, isOptionalDoc, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
+import { NEED, ID_CARD_DOC, TREATMENT_INVOICE_DOC, isOptionalDoc, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
 import {
   WIDOWS_VARIANT, WIDOW_MARITAL, DECEASED_MARITAL, widowAidType, validateWidowExtras, identityRecord, duplicateKeys,
   type SubmitterInput,
 } from '@/lib/aidWidows'
 import { CONTACT_REQUIRED_MSG, contactErrors, parseContacts } from '@/lib/aidContacts'
+import { BANK_REQUIRED_MSG, parseBank } from '@/lib/aidBank'
+import type { BankBranch } from '@/lib/israelBanks'
+import BANK_BRANCHES from '@/lib/data/israelBankBranches.json'
 import { WEDDING_DOC, answerErrors, cleanOtherText, isWeddingRequest, parseAnswers, questionnaireKind } from '@/lib/aidAnswers'
 import {
   MEDICAL_FILE_TYPES, MEDICAL_MAX_DOCS, MEDICAL_MAX_FILE,
@@ -36,7 +39,7 @@ const json = (f: FormData, k: string) => { try { return JSON.parse(str(f, k, 200
 const EXTRA_DOC = 'מסמך נוסף'
 const SIGNATURE_DOC = 'חתימת המגיש'
 const SIGNATURE_MAX = 1024 * 1024
-const MEDICAL_DOCS = ['סיכום רפואי או מכתב רופא', 'הצעת מחיר או חשבונית לטיפול']
+const MEDICAL_DOCS = ['סיכום רפואי או מכתב רופא', TREATMENT_INVOICE_DOC]
 
 // מסמכים מהאשף: doc_<i> עם doc_label_<i> מתוך רשימת המסמכים של הסיבה. התווית נבדקת בשרת.
 function labeledDocs(f: FormData, aidType: keyof typeof NEED) {
@@ -84,6 +87,11 @@ export async function POST(request: NextRequest) {
   const qKind = widows ? 'widows' : questionnaireKind(parseAidType(form.get('aid_type')))
   const answerBad = Object.values(answerErrors(answers, { isOther, text: otherText }, qKind))[0]
   if (answerBad) return NextResponse.json({ error: answerBad }, { status: 400 })
+  // פרטי חשבון הבנק: חובה. שם הסניף נלקח מהמאגר לפי הקוד, ולא ממה שנשלח
+  const bankIn = parseBank(str(form, 'bank', 600))
+  if (!bankIn) return NextResponse.json({ error: BANK_REQUIRED_MSG }, { status: 400 })
+  const branchRow = (BANK_BRANCHES as unknown as Record<string, BankBranch[]>)[bankIn.bankCode]?.find(r => String(r[0]) === bankIn.branchCode)
+  const bank = { ...bankIn, branchName: branchRow ? [branchRow[1], branchRow[2]].filter(Boolean).join(', ') : '' }
   const idDocType = str(form, 'id_doc_type', 10) === 'passport' ? 'passport' as const : 'id' as const
   const input = {
     idDocType,
@@ -254,6 +262,7 @@ export async function POST(request: NextRequest) {
     applicant_details: {
       contacts,
       answers,
+      bank,
       ...(isOther ? { other_text: otherText } : {}),
       ...(descendant && !widows ? {} : {
       phone2: input.phone2 || null,
