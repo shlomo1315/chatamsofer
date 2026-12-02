@@ -34,6 +34,14 @@ export default function KvitelRequests({ filters, canEdit, tabs }: { filters: Kv
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load() }, [load])
 
+  // בקשה שנקלטה (מייל, טלפון) מופיעה בלי רענון ידני: טעינה שקטה כל 15 שניות כשהלשונית גלויה, ומיד בחזרה אליה
+  useEffect(() => {
+    const tick = () => { if (document.visibilityState === 'visible') void load() }
+    const timer = setInterval(tick, 15_000)
+    document.addEventListener('visibilitychange', tick)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick) }
+  }, [load])
+
   if (rows === null) {
     return (
       <div className="space-y-6">
