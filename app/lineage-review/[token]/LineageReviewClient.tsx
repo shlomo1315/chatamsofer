@@ -19,6 +19,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 import LineageChainEditor from '@/components/lineage/LineageChainEditor'
 import type { ChainStep } from '@/lib/lineageChainEdit'
 import LineageStairs from '@/components/lineage/LineageStairs'
+import { publicGenerationLoader } from '@/lib/lineagePublicTree'
 
 const NON_HEBREW = /[^֐-׿ ׳״'"-]/g
 
@@ -48,6 +49,9 @@ export default function LineageReviewClient({ token }: { token: string }) {
   // 🔴 הסדר השמור בכרטסת — לבנייה מחדש כשהמשפחה לא משויכת לעץ (chain ריק).
   const [savedChain, setSavedChain] = useState<{ generation?: number; name?: string; relation?: unknown }[]>([])
   const [applyResult, setApplyResult] = useState<{ applied: boolean; reason?: string } | null>(null)
+  // 🔴 רשימת הבחירה של "+" — כמו בניהול וברישום. בלעדיה המשפחה יכלה רק להקליד
+  // שמות, ולא ראתה את הדורות הקיימים בעץ (מאושרים בלבד, lib/lineagePublicTree).
+  const [loadTreeNodes] = useState(() => publicGenerationLoader())
   // ── קישור שפג תוקפו ──
   // 🔴 המצב הנפוץ ביותר בתלונות "לא עובד לי". מסך השגיאה היה מבוי סתום,
   // ולכן יש כאן מסלול לבקשת קישור חדש ישירות מהדף.
@@ -325,6 +329,8 @@ export default function LineageReviewClient({ token }: { token: string }) {
               saving={busy === 'apply'}
               saveLabel="שמירת הסדר המתוקן"
               onSave={submitOrder}
+              loadTreeNodes={loadTreeNodes}
+              defaultAddMode="tree"
               onCancel={() => { setOrderEditing(false); setError('') }}
             />
             <p className="mt-2 text-[11px] text-slate-500">הדור האחרון ברשימה הוא אתם. סמנו בכל דור אם הוא בן או חתן. סימון שונה בדור שמשותף גם למשפחות אחרות לא משתנה מיד: הוא עובר לבדיקת המזכירות.</p>

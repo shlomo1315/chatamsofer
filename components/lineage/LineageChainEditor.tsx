@@ -28,6 +28,8 @@ export interface LineageChainEditorProps {
    * ידני לבין דור קיים מאותו גזע. בלי — "+" מוסיף שורה ריקה (קישור ציבורי).
    */
   loadTreeNodes?: (gen: number) => Promise<TreeNode[]>
+  /** הלשונית שנפתחת ב-"+" (ברירת מחדל: דור ידני). בקישור הציבורי — הרשימה מהעץ. */
+  defaultAddMode?: 'manual' | 'tree'
 }
 
 type AddState = { at: number; mode: 'manual' | 'tree'; name: string; relation: EditRow['relation']; nodes: TreeNode[] | null; loadError: string; q: string }
@@ -47,14 +49,14 @@ function RelationToggle({ value, onChange, disabled }: { value: EditRow['relatio
   )
 }
 
-export default function LineageChainEditor({ initialChain, onSave, onCancel, saving, error, saveLabel = 'שמירת סדר הדורות', lastLabel, loadTreeNodes }: LineageChainEditorProps) {
+export default function LineageChainEditor({ initialChain, onSave, onCancel, saving, error, saveLabel = 'שמירת סדר הדורות', lastLabel, loadTreeNodes, defaultAddMode = 'manual' }: LineageChainEditorProps) {
   const [add, setAdd] = useState<AddState | null>(null)
   const patchAdd = (p: Partial<AddState>) => setAdd(a => (a ? { ...a, ...p } : a))
 
   // "+" במקום at (אינדקס שורה). הדור החדש יהיה דור at+1, ואביו — השורה at-1.
   const openAdd = (at: number) => {
     if (!loadTreeNodes) { setRows(rs => insertRow(rs, at)); return }
-    setAdd({ at, mode: 'manual', name: '', relation: 'son', nodes: null, loadError: '', q: '' })
+    setAdd({ at, mode: defaultAddMode, name: '', relation: 'son', nodes: null, loadError: '', q: '' })
     loadTreeNodes(at + 1)
       .then(nodes => setAdd(a => (a && a.at === at ? { ...a, nodes } : a)))
       .catch(() => setAdd(a => (a && a.at === at ? { ...a, nodes: [], loadError: 'לא ניתן לטעון את העץ כרגע' } : a)))
