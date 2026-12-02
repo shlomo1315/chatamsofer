@@ -53,6 +53,7 @@ import { getApprovedRefLookup } from '@/lib/lineageApprovedRef'
 import { earlyLineageGate, isAutoDeepReason, loadApprovedRefStrict } from '@/lib/earlyLineageGate'
 import { isChildMarried, isChildSingle } from '@/lib/childDuplicateMessage'
 import { babiesOf } from '@/lib/babyNames'
+import { MIN_GENERATIONS } from '@/lib/minGenerations'
 
 // ⚡ עמודות מפורשות במקום select('*'). שתי סיבות:
 //
@@ -753,8 +754,19 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
         // סריאליזציה ל-HTML ולפיילואד בכל טעינת כרטסת, גם כשהמשתמש בטאב אחר.
         // הבורר מושך עכשיו לבדו את הדור שהוא צריך (/api/admin/lineage/generation).
         // 🔴 עריכה מלאה (שם, בן/חתן, הוספה, מחיקה, סידור) — מאותו סדר שמוצג.
+        // 🔴 כלל שבעת הדורות (lib/minGenerations): תיק פתוח עם פחות משבעה דורות
+        // (כולל הנרשם) לא אמור לעמוד ב"ממתין". נראה עד 02.12 בלי שום סימן.
+        const selfGen = gens.length ? Math.max(...gens.map(g => g.generation)) : 0
+        const openStatus = !['approved', 'rejected'].includes(String(beneficiary.eligibility_status ?? ''))
+        const shortChain = openStatus && selfGen > 0 && selfGen < MIN_GENERATIONS
         return (
           <div>
+            {shortChain && (
+              <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                <p className="font-bold">סדר הדורות קצר: {selfGen} דורות, והמינימום הוא {MIN_GENERATIONS}.</p>
+                <p className="mt-0.5">אין צאצא רשום בדור נמוך מ-{MIN_GENERATIONS}. יש להשלים את הדורות החסרים, או לדחות את התיק עם קישור לתיקון.</p>
+              </div>
+            )}
             <LineageChainChips beneficiaryId={id} gens={gens} initialMarks={manualMarks} />
             <LineageChainEditButton beneficiaryId={id} initialChain={gens.map(g => ({ generation: g.generation, name: g.name, relation: g.relation ?? null }))} />
           </div>
