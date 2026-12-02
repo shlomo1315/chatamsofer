@@ -8,7 +8,7 @@ import DataTable, { type Column } from '@/components/ui/DataTable'
 import {
   ST, STH, ST_ORDER, DEFAULT_AID_TAB, inAidTab, type AidTab, REASONS, REASON_LABEL, NEED, isOptionalDoc, displayStatus, parseManagerReply,
   asFamily, asIncome, totalIncome, souls, perCapita, ageFrom, fmtMoney, fmtDate, fmtShort, fmtDateTime,
-  sourceLabel, findPrevious, prevText, aidPersonName,
+  sourceLabel, isGrandchild, grandchildLabel, findPrevious, prevText, aidPersonName,
   type AidRowForMail, type AidReason, type DisplayStatus,
 } from '@/lib/aidDepartmentV2'
 import { identityFlag, IDENTITY_FLAG_LABEL } from '@/lib/aidWidows'
@@ -97,8 +97,8 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
     return requests.filter(r => {
       if (!inAidTab(r, fil)) return false
       if (reason && r.aid_type !== reason) return false
-      if (src === 'registered' && !r.beneficiary_id) return false
-      if (src === 'link' && r.beneficiary_id) return false
+      if (src === 'registered' && !isGrandchild(r)) return false
+      if (src === 'link' && isGrandchild(r)) return false
       if (src === 'prev' && !prevOf.get(r.id)) return false
       if (!needle) return true
       if (aidPersonName(r).includes(needle)) return true
@@ -171,7 +171,7 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
           <option value="">כל הסיבות</option>
           {REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
-        {([['registered', 'צאצא רשום'], ['link', 'מהקישור'], ['prev', 'הגיש בעבר']] as [Src, string][]).map(([k, l]) => (
+        {([['registered', 'נכד החת"ס'], ['link', 'לא נכד החת"ס'], ['prev', 'הגיש בעבר']] as [Src, string][]).map(([k, l]) => (
           <button key={k} className="chip" aria-pressed={src === k} onClick={() => setSrc(src === k ? null : k)}>{l}</button>
         ))}
       </div>
@@ -285,6 +285,7 @@ function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onCl
   const [text, setText] = useState(DEFAULT_REJECT_TEXT)
   const [sendMail, setSendMail] = useState(true)
   const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(EDIT_FIELDS.map(f => [f.key, String(r[f.key] ?? '')])))
+  const [gc, setGc] = useState(isGrandchild(r))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const hasMail = !!(r.applicant_email || r.beneficiary?.email)
@@ -323,6 +324,14 @@ function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onCl
 
       {panel === 'edit' && (
         <div style={{ marginTop: 12 }}>
+          <div className="field">
+            <label>האם המבקש נכד של החתם סופר?</label>
+            <div className="seg" role="group" aria-label="נכד החתם סופר">
+              <button type="button" aria-pressed={gc} onClick={() => setGc(true)}>כן, נכד</button>
+              <button type="button" aria-pressed={!gc} onClick={() => setGc(false)}>לא נכד</button>
+            </div>
+            <small>נכד צריך משפחה מאושרת באיגוד לפני שליחה למנהל. מי שאינו נכד לא נבדק מול האיגוד.</small>
+          </div>
           {EDIT_FIELDS.map(f => (
             <div className="field" key={f.key}>
               <label>{f.label}</label>
@@ -330,7 +339,7 @@ function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onCl
             </div>
           ))}
           <button className="btn pri" disabled={busy} onClick={() => run(async () => {
-            await post('/api/admin/financial-aid/update', { id: r.id, fields: vals })
+            await post('/api/admin/financial-aid/update', { id: r.id, fields: vals, claimed_descendant: gc })
             onDone()
           })}>{busy ? 'שומר…' : 'שמירת השינויים'}</button>
         </div>
@@ -507,7 +516,9 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
           <h2>{aidPersonName(r) || 'ללא שם'}</h2>
           <div className="m">
             <span>{REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע'}</span>
-            <span>{sourceLabel(r)}</span>
+            {/* נכד החת"ס או לא: בולט, כי ממנו נקבע אם צריך אישור משפחה באיגוד */}
+            <span style={{ fontWeight: 700, padding: '1px 10px', borderRadius: 999, background: isGrandchild(r) ? '#E6F4EA' : '#FDECEA', color: isGrandchild(r) ? '#1E6B34' : '#A3341F' }}>{grandchildLabel(r)}</span>
+            {r.source === 'admin' && <span>הוזנה במשרד</span>}
             <span>הוגשה <span className="num">{fmtDate(r.created_at)}</span></span>
             {r.requested_amount ? <span>מבוקש <b className="num" style={{ color: 'var(--ink)' }}>{fmtMoney(r.requested_amount)}</b></span> : null}
           </div>

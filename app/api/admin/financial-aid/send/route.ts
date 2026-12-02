@@ -5,7 +5,7 @@ import { requirePermission, forbidden } from '@/lib/apiAuth'
 import { getGmailClient } from '@/lib/gmail'
 import { buildRawEmail, encodeForGmail } from '@/lib/buildEmail'
 import { financialAidManagerEmail } from '@/lib/emailTemplates'
-import { managerMailData, findPrevious, type AidRowForMail } from '@/lib/aidDepartmentV2'
+import { managerMailData, findPrevious, needsFamilyApproval, type AidRowForMail } from '@/lib/aidDepartmentV2'
 import { storagePath } from '@/lib/docUrl'
 import { gmailErrorMessage } from '@/lib/gmailError'
 
@@ -64,7 +64,8 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  if (ben && ben.eligibility_status !== 'approved') return NextResponse.json({ error: 'המשפחה טרם אושרה במערכת. יש לאשר את המשפחה לפני שליחת הבקשה למנהל.' }, { status: 400 })
+  // רק נכד החת"ס צריך משפחה מאושרת באיגוד. מי שענה שאינו נכד נשלח למנהל בלי הבדיקה הזו
+  if (needsFamilyApproval(row as { claimed_descendant?: boolean | null; beneficiary_id?: string | null }, ben)) return NextResponse.json({ error: 'המשפחה טרם אושרה במערכת. יש לאשר את המשפחה לפני שליחת הבקשה למנהל.' }, { status: 400 })
 
   const { data: setting } = await admin.from('app_settings').select('value').eq('key', 'financial_aid_decision_email').maybeSingle()
   const decisionEmail = (setting?.value ?? '').trim()

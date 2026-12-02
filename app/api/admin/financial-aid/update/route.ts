@@ -19,14 +19,16 @@ export async function POST(request: NextRequest) {
   if (!id) return NextResponse.json({ error: 'חסר מזהה' }, { status: 400 })
 
   const fields = (body.fields ?? {}) as Record<string, unknown>
-  const update: Record<string, string | null> = {}
+  const update: Record<string, string | boolean | null> = {}
   for (const k of EDITABLE_FIELDS) {
     if (!(k in fields)) continue
     const v = String(fields[k] ?? '').trim().slice(0, 200)
     update[k] = v || null
   }
+  // נכד החת"ס או לא: המזכירות מסמנת (בעיקר לבקשות ישנות בלי תשובה בטופס). קובע אם צריך אישור משפחה
+  if (typeof body.claimed_descendant === 'boolean') update.claimed_descendant = body.claimed_descendant
   if (!Object.keys(update).length) return NextResponse.json({ error: 'אין מה לשמור' }, { status: 400 })
-  if (update.applicant_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(update.applicant_email)) {
+  if (typeof update.applicant_email === 'string' && update.applicant_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(update.applicant_email)) {
     return NextResponse.json({ error: 'כתובת מייל לא תקינה' }, { status: 400 })
   }
 
@@ -35,7 +37,7 @@ export async function POST(request: NextRequest) {
   if (!url || !key) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
   const admin = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } })
 
-  const { data: before } = await admin.from('financial_aid_requests').select(EDITABLE_FIELDS.join(', ')).eq('id', id).maybeSingle()
+  const { data: before } = await admin.from('financial_aid_requests').select([...EDITABLE_FIELDS, 'claimed_descendant'].join(', ')).eq('id', id).maybeSingle()
   if (!before) return NextResponse.json({ error: 'הבקשה לא נמצאה' }, { status: 404 })
 
   const { error } = await admin.from('financial_aid_requests')

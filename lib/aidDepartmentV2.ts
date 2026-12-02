@@ -129,8 +129,21 @@ export const fmtDate = (iso?: string | null) => { if (!iso) return ''; const p =
 export const fmtShort = (iso?: string | null) => { if (!iso) return ''; const p = parts(iso); return `${p.day}.${p.month}` }
 export const fmtDateTime = (iso?: string | null) => { if (!iso) return ''; const p = parts(iso); return `${p.day}.${p.month} · ${p.hour === '24' ? '00' : p.hour}:${p.minute}` }
 
-export const sourceLabel = (r: { source?: string | null; beneficiary_id?: string | null }) =>
-  r.source === 'admin' ? 'הוזנה במשרד' : r.beneficiary_id ? 'צאצא רשום' : 'מהקישור'
+// נכד החת"ס: לפי התשובה בטופס ("האם אתם נכדי החתם סופר?", או כניסה לאזור האישי), או כפי שהמזכירות סימנה.
+// בקשות ישנות בלי תשובה: לפי הקישור לכרטיס צאצא.
+// 🔴 רק נכד צריך משפחה מאושרת במערכת לפני שליחה למנהל ולפני אישור. מי שאינו נכד לא נבדק מול האיגוד.
+export const isGrandchild = (r: { claimed_descendant?: boolean | null; beneficiary_id?: string | null }) =>
+  typeof r.claimed_descendant === 'boolean' ? r.claimed_descendant : !!r.beneficiary_id
+export const grandchildLabel = (r: { claimed_descendant?: boolean | null; beneficiary_id?: string | null }) =>
+  isGrandchild(r) ? 'נכד החת"ס' : 'לא נכד החת"ס'
+/** משפחה שצריך לאשר באיגוד לפני שליחה למנהל או אישור: נכד עם כרטיס שאינו מאושר */
+export const needsFamilyApproval = (
+  r: { claimed_descendant?: boolean | null; beneficiary_id?: string | null },
+  ben: { eligibility_status?: string | null } | null | undefined,
+) => !!r.beneficiary_id && !!ben && isGrandchild(r) && ben.eligibility_status !== 'approved'
+
+export const sourceLabel = (r: { source?: string | null; beneficiary_id?: string | null; claimed_descendant?: boolean | null }) =>
+  r.source === 'admin' ? 'הוזנה במשרד' : grandchildLabel(r)
 
 export interface PrevLike { id: string; request_no?: number | null; created_at: string; status: string; amount?: number | null; aid_type?: string | null; beneficiary_id?: string | null; applicant_id_number?: string | null; beneficiary?: { id_number?: string | null } | null }
 

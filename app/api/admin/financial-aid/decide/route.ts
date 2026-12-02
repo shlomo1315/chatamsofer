@@ -5,7 +5,7 @@ import { logActivity } from '@/lib/activityLog'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
 import { financialAidApplicantEmail } from '@/lib/emailTemplates'
-import { aidPersonName, type AidRowForMail } from '@/lib/aidDepartmentV2'
+import { aidPersonName, needsFamilyApproval, type AidRowForMail } from '@/lib/aidDepartmentV2'
 
 export const dynamic = 'force-dynamic'
 
@@ -54,7 +54,8 @@ export async function POST(request: NextRequest) {
   const benRaw = r.beneficiary
   const ben = (Array.isArray(benRaw) ? benRaw[0] : benRaw) as { full_name?: string; family_name?: string; email?: string; marital_status?: string; eligibility_status?: string } | undefined
 
-  if (status === 'approved' && r.beneficiary_id && ben?.eligibility_status !== 'approved') {
+  // רק נכד החת"ס צריך משפחה מאושרת באיגוד לפני אישור
+  if (status === 'approved' && needsFamilyApproval(r as { claimed_descendant?: boolean | null; beneficiary_id?: string | null }, ben)) {
     return NextResponse.json({ error: 'המשפחה טרם אושרה במערכת. יש לאשר את המשפחה תחילה.' }, { status: 400 })
   }
 
