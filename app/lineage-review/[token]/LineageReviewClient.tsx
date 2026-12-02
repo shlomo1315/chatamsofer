@@ -16,8 +16,9 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   pending: { label: 'ממתין', cls: 'bg-amber-100 text-amber-700 border-amber-200' },
   rejected: { label: 'נדחה', cls: 'bg-red-100 text-red-700 border-red-200' },
 }
-import LineageChainEditor from '@/components/lineage/LineageChainEditor'
-import type { ChainStep, TreeNode } from '@/lib/lineageChainEdit'
+import { LineageBuilder, type LineageResult } from '@/components/lineage/LineageBuilder'
+import { rel, type ChainStep } from '@/lib/lineageChainEdit'
+import { chainFromBuilder, prefillForBuilder } from '@/lib/lineageBuilderChain'
 import LineageStairs from '@/components/lineage/LineageStairs'
 
 const NON_HEBREW = /[^֐-׿ ׳״'"-]/g
@@ -141,13 +142,17 @@ export default function LineageReviewClient({ token }: { token: string }) {
     return [...base, { generation: base[base.length - 1].generation + 1, name: recipient.name, relation: null }]
   }, [chain, savedChain, selfNodeId, recipient])
 
-  // "+" בעורך: דור ידני, או בחירה מהרשימה של אותו גזע — כמו בעורך של המערכת.
-  const loadTreeNodes = useCallback(async (gen: number): Promise<TreeNode[]> => {
-    const res = await fetch(`/api/public/lineage-review/generation?token=${encodeURIComponent(token)}&gen=${gen}`, { cache: 'no-store' })
-    if (!res.ok) throw new Error('load failed')
-    const data = await res.json()
-    return Array.isArray(data?.nodes) ? data.nodes : []
-  }, [token])
+  // הבורר של הרישום: רשימה מלאה של ילדי הדור הקודם בכל דור, טעינה מראש של הסדר הקיים.
+  // הוא מוסיף את הנמען בעצמו, ולכן הסדר נטען בלי האיבר האחרון.
+  const builderPrefill = useMemo(
+    () => prefillForBuilder(editorInitial).map(c => ({ generation: c.generation, name: String(c.name ?? ''), relation: rel(c.relation) })),
+    [editorInitial],
+  )
+  const [builderResult, setBuilderResult] = useState<LineageResult | null>(null)
+  const orderChain = useMemo(
+    () => (builderResult ? chainFromBuilder(builderResult, recipient?.name ?? '') : null),
+    [builderResult, recipient],
+  )
 
   // 🔴 נשלח כל הסדר (chain) — השרת מאמת, מגביל לדורות של הנמען בלבד ומחיל דרך העץ.
   const submitOrder = async (edited: ChainStep[]) => {
@@ -327,16 +332,18 @@ export default function LineageReviewClient({ token }: { token: string }) {
         {orderEditing && (
           <div className="mb-4 rounded-2xl border border-indigo-200 bg-white p-4 shadow-sm">
             <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-400 mb-2.5">תיקון סדר הדורות</div>
-            <LineageChainEditor
-              initialChain={editorInitial}
-              lastLabel="זה אתם"
-              saving={busy === 'apply'}
-              saveLabel="שמירת הסדר המתוקן"
-              onSave={submitOrder}
-              loadTreeNodes={loadTreeNodes}
-              onCancel={() => { setOrderEditing(false); setError('') }}
-            />
-            <p className="mt-2 text-[11px] text-slate-500">הדור האחרון ברשימה הוא אתם. סמנו בכל דור אם הוא בן או חתן. סימון שונה בדור שמשותף גם למשפחות אחרות לא משתנה מיד: הוא עובר לבדיקת המזכירות.</p>
+            <LineageBuilder selfName={recipient?.name ?? ''} onChange={setBuilderResult} prefillChain={builderPrefill.length ? builderPrefill : null} />
+            <div className="mt-3 flex gap-2">
+              <button type="button" disabled={!orderChain || busy === 'apply'}
+                onClick={() => { if (orderChain) void submitOrder(orderChain) }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:bg-indigo-300">
+                {busy === 'apply' ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+                שמירת הסדר המתוקן
+              </button>
+              <button type="button" onClick={() => { setOrderEditing(false); setError('') }}
+                className="px-4 text-sm text-slate-600 border border-slate-300 rounded-xl">ביטול</button>
+            </div>
+            <p className="mt-2 text-[11px] text-slate-500">בחרו בכל דור את השם מהרשימה, ואם הוא חסר הוסיפו אותו ידנית. הסדר נבדק לפני השמירה: סדר תקין עובר לאישור ראשוני, וסימון שונה בדור שמשותף גם למשפחות אחרות עובר לבדיקת המזכירות.</p>
           </div>
         )}
 
