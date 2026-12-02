@@ -4,12 +4,13 @@ import { EXTS, MAP, SOURCE_API, SYSTEM_LABELS, extId, findExt, type MapNode, typ
 import MessageList, { type Msgs, type SourceData } from './MessageList'
 import { AccountPanel, HealthPanel, LogPanel, TestPanel, type Status } from './Panels'
 import CampaignPanel from './CampaignPanel'
+import PhoneMapTab from './PhoneMapTab'
 import './technoline.css'
 
 type SysId = 'main' | 'yerid' | 'distributors' | 'matchmakers'
-type Tab = 'map' | 'msgs' | 'test' | 'campaign' | 'log' | 'account' | 'health'
+type Tab = 'phone' | 'map' | 'msgs' | 'test' | 'campaign' | 'log' | 'account' | 'health'
 type DrTab = 'msgs' | 'keys' | 'rec' | 'test'
-const TABS: [Tab, string][] = [['map', 'שלוחות'], ['msgs', 'נוסחים והקלטות'], ['test', 'בדיקת שיחה'], ['campaign', 'רשימת תפוצה'], ['log', 'יומן שיחות'], ['account', 'מספרים וחשבון'], ['health', 'חיבור ובנייה']]
+const TABS: [Tab, string][] = [['phone', 'מפת הטלפון'], ['map', 'שלוחות'], ['msgs', 'נוסחים והקלטות'], ['test', 'בדיקת שיחה'], ['campaign', 'רשימת תפוצה'], ['log', 'יומן שיחות'], ['account', 'מספרים וחשבון'], ['health', 'חיבור ובנייה']]
 const DR_TABS: [DrTab, string][] = [['msgs', 'נוסחים'], ['keys', 'מקשים'], ['rec', 'הקלטות'], ['test', 'בדיקה']]
 const SOURCES = Object.keys(SOURCE_API) as MessageSource[]
 
@@ -18,7 +19,7 @@ export default function TechnolineClient() {
   const [err, setErr] = useState('')
   const [src, setSrc] = useState<Partial<Record<MessageSource, SourceData>>>({})
   const [sys, setSys] = useState<SysId>('main')
-  const [tab, setTab] = useState<Tab>('map')
+  const [tab, setTab] = useState<Tab>('phone')
   const [open, setOpen] = useState<string | null>(null)
   const [drTab, setDrTab] = useState<DrTab>('msgs')
   const [lib, setLib] = useState<MessageSource>('menu')
@@ -94,6 +95,8 @@ export default function TechnolineClient() {
         <div className="tabs" role="tablist">
           {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
         </div>
+
+        {tab === 'phone' && <PhoneMapTab src={src} onSaved={saved} />}
 
         {tab === 'map' && (
           <div className="map">
