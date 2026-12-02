@@ -237,6 +237,9 @@ export function statsFromRows(
 export interface LiveDistribution extends ActiveDistribution {
   centers_open: boolean
   status: string
+  /** מועד אחרון לבחירת מוקד (ISO). */
+  centers_deadline?: string | null
+  centers_deadline_extended?: string | null
 }
 
 export async function getLiveDistribution(): Promise<LiveDistribution | null> {
@@ -251,8 +254,8 @@ export async function getLiveDistribution(): Promise<LiveDistribution | null> {
     .limit(20)
   const row = firstEnabled(data as LiveDistribution[] | null)
   if (!row) return null
-  const { id, name, year, amount_per_family, registration_open, centers_open, status } = row
-  return { id, name, year, amount_per_family, registration_open, centers_open, status }
+  const { id, name, year, amount_per_family, registration_open, centers_open, status, centers_deadline, centers_deadline_extended } = row
+  return { id, name, year, amount_per_family, registration_open, centers_open, status, centers_deadline: centers_deadline ?? null, centers_deadline_extended: centers_deadline_extended ?? null }
 }
 
 /**

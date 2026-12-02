@@ -13,7 +13,7 @@ import { getOpenDistribution, getLiveDistribution, isRegistrationDeadlinePassed,
 import { linkHolidayCard } from '@/lib/holidayCards'
 import { resolveCardFamily } from '@/lib/cardIdentity'
 import { digitsOnly } from '@/lib/idLookup'
-import { recipientDeadlineState, formatCountdown } from '@/lib/centerDeadline'
+import { recipientDeadlineState, formatCountdown, centersClosedForAll } from '@/lib/centerDeadline'
 import { pickupPhaseOf } from '@/lib/centerPickupPhase'
 import { pickupClosedMessageKey } from '@/lib/holidayPickupClosedMessage'
 import { centerStatusKey } from '@/lib/holidayCenterStatusMessage'
@@ -466,6 +466,8 @@ async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Pro
   if (!choice) {
     const distName = `${live.name}${live.year ? ` ${live.year}` : ''}`
     // 🔴 "הרישום נסגר" = שלב בחירת המוקדים: מקש 1 בחירת מוקד, מקש 2 זכאות (המקשים האחרים נשארים פעילים, לא מוכרזים).
+    // 🔴 02.12: מרגע המועד (22:00) — "המערכת סגורה כעת" מיד בפתיחה, בלי תפריט. מספרי ניסיון עוברים.
+    if (phase === 'closed' && !test && centersClosedForAll(live.centers_deadline, live.centers_deadline_extended)) return k.end('centers_deadline_over')
     if (phase === 'closed') return menu(MENU_VAR, ['1', '2'], k.files('phase_menu_centers', { distribution: distName }), { timeout: 7 })
     const intro = activation ? 'phase_menu_activation' : regOpen ? 'phase_menu_open' : phase === 'setup' ? 'phase_menu_setup' : 'phase_menu'
     return menu(MENU_VAR, ['1', '2', '3', '4', '5'], k.files(intro, { distribution: distName }), { timeout: 7 })

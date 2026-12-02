@@ -152,3 +152,23 @@ export function recipientDeadlineState(
   const state = deadlineState(eff, now)
   return { ...state, extended: isExtendedRecipient(rec) && eff !== (String(base ?? '').trim() || null) }
 }
+
+/**
+ * האם הבחירה סגורה לכולם — גם לקבוצת המועד המוארך.
+ *
+ * 🔴 משמש בפתיחת השלוחה, לפני שיודעים מי המתקשר: מרגע שזה true ההודעה
+ * "המערכת סגורה כעת" מושמעת מיד, בלי להקיש 1 ות"ז (בקשת המשתמש 02.12).
+ *
+ * ⚠️ מועד מוארך שעדיין לא חלף ⇒ false: המתקשר אולי בקבוצה, ונבדק
+ * בהמשך פר-שורה (recipientDeadlineState). מועד פגום/חסר ⇒ false (פתוח).
+ */
+export function centersClosedForAll(
+  base: string | null | undefined,
+  extended: string | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  const b = deadlineState(base, now)
+  if (!b.closed) return false
+  const e = deadlineState(extended, now)
+  return e.msLeft === null || e.closed
+}
