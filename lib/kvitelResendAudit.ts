@@ -58,3 +58,17 @@ export function auditKvitelMails(
   }
   return { total, ok: byReason.ok, missing: total - byReason.ok, byReason, copyOnly, rows }
 }
+
+/** הנמענים המקוריים מתוך התשובה של receiving.get: שדה headers.to ושורות "for <...>" ב-Received. ברשימה (receiving.list) הם לא מופיעים. */
+export function recipientsFromReceivingGet(got: unknown): string[] {
+  const g = ((got as { data?: unknown })?.data ?? got) as { to?: unknown; headers?: Record<string, unknown> } | null
+  const h = g?.headers ?? {}
+  const received = Array.isArray(h.received) ? h.received.join('\n') : String(h.received ?? '')
+  const forAddrs = [...received.matchAll(/for\s+<([^>]+)>/gi)].map(m => m[1])
+  return [...new Set([...emails(h.to), ...forAddrs.flatMap(a => emails(a)), ...emails(g?.to)])]
+}
+
+/** מי צריך שליפה מלאה: copy@ בלבד, והמייל לא נשמר אצלנו או נשמר בלי מחלקה ברורה. */
+export function needsFullFetch(it: AuditResendItem, st: AuditStoredMail | undefined): boolean {
+  return isCopyOnly(itemRecipients(it)) && (!st || !st.department || st.department === 'main')
+}
