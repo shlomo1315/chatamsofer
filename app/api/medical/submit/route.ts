@@ -172,7 +172,9 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const claimed = str(form, 'claimed', 5) === '1'
+  // נכד החת"ס: נכנס לאזור האישי, או ענה "כן" בשאלת הפתיחה. דף ישן בלי השדה: לא ידוע (null)
+  const claimed = !!portalBen || str(form, 'claimed', 5) === '1'
+  const claimKnown = !!portalBen || form.has('claimed')
   const submitter: SubmitterInput | undefined = forOther ? {
     name: str(form, 'submitter_name', 120), idNumber: idDigits(form.get('submitter_id')).slice(0, 9),
     phone: str(form, 'submitter_phone', 20), email: str(form, 'submitter_email', 120),
@@ -247,7 +249,7 @@ export async function POST(request: NextRequest) {
   const fields = {
     beneficiary_id: ben?.id ?? null,
     source: 'public',
-    is_descendant: descendant && input.relation !== 'not_descendant',
+    is_descendant: descendant && claimed && input.relation !== 'not_descendant',
     aid_type: input.aidType,
     relation: input.relation || null,
     referrer: input.referrer || null,
@@ -279,9 +281,9 @@ export async function POST(request: NextRequest) {
     status: 'pending',
   }
   const familyCol = family.wife || family.kids.length || family.counts ? family : null
-  const ident = identityRecord(claimed, descendant, !!portalBen)
+  // סימון הזהות נשמר בכל סוגי הבקשה (לא רק אלמנות): ממנו נקבע אם צריך אישור משפחה באיגוד
+  const ident = claimKnown ? identityRecord(claimed, descendant, !!portalBen) : {}
   const widowFields = widows ? {
-    ...ident,
     deceased_date: DECEASED_MARITAL.includes(input.maritalStatus) ? deceasedDate : null,
     submitter: submitter ?? null,
     submitter_id_number: submitter?.idNumber ?? null,
@@ -290,7 +292,7 @@ export async function POST(request: NextRequest) {
   } : {}
   // לפני שהמיגרציה רצה אין העמודות החדשות: יורדים בשלבים (הכול, בלי עמודות הקישור, בלי family/income)
   let res = await admin.from('financial_aid_requests')
-    .insert({ ...fields, ...(widows ? { status: 'deep_review' } : {}), ...widowFields, family: familyCol, income })
+    .insert({ ...fields, ...(widows ? { status: 'deep_review' } : {}), ...ident, ...widowFields, family: familyCol, income })
     .select('id, request_no').single()
   if (res.error) res = await admin.from('financial_aid_requests').insert({ ...fields, family: familyCol, income }).select('id, request_no').single() as typeof res
   if (res.error) res = await admin.from('financial_aid_requests').insert(fields).select('id').single() as typeof res

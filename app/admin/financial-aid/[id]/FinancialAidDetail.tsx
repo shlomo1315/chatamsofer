@@ -6,6 +6,7 @@ import { Send, RefreshCw, Check, X, Clock, Loader2, Mail, AlertTriangle, Externa
 import { createClient } from '@/lib/supabase/client'
 import type { FinancialAidRequest } from '@/types'
 import { finalMessageDraft } from '@/lib/medicalRequest'
+import { needsFamilyApproval } from '@/lib/aidDepartmentV2'
 import { FINANCIAL_AID_STATUS_LABELS, FINANCIAL_AID_STATUS_COLORS } from '@/types'
 import Card from '@/components/ui/Card'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
@@ -31,7 +32,8 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
   // בקשה ציבורית ממי שאינו רשום: אין משפחה לאשר, וההחלטה והסכום מוזנים ידנית
   const hasBen = !!req.beneficiary_id
   const isPublic = req.source === 'public'
-  const eligible = !hasBen || req.beneficiary?.eligibility_status === 'approved'
+  // רק נכד החת"ס צריך משפחה מאושרת. מי שענה שאינו נכד לא נחסם
+  const eligible = !needsFamilyApproval(req as { claimed_descendant?: boolean | null; beneficiary_id?: string | null }, req.beneficiary)
   const applicantName = req.beneficiary ? ([req.beneficiary.family_name, req.beneficiary.full_name].filter(Boolean).join(' ') || req.beneficiary.full_name) : (req.applicant_name || '')
   const draft = finalMessageDraft(applicantName, req.status === 'approved', req.amount ?? null)
   const [subject, setSubject] = useState(draft.subject)

@@ -85,8 +85,21 @@ describe('עזרים', () => {
   })
   it('מיסוך ת"ז ומקור', () => {
     expect(maskId('012345482')).toBe('0•••••482')
-    expect(sourceLabel({ source: 'public', beneficiary_id: 'x' })).toBe('צאצא רשום')
-    expect(sourceLabel({ source: 'public' })).toBe('מהקישור')
+    expect(sourceLabel({ source: 'public', beneficiary_id: 'x' })).toBe('נכד החת"ס')
+    expect(sourceLabel({ source: 'public' })).toBe('לא נכד החת"ס')
+    expect(sourceLabel({ source: 'admin', beneficiary_id: 'x' })).toBe('הוזנה במשרד')
+  })
+  it('נכד לפי התשובה בטופס, ולא לפי הקישור לכרטיס', async () => {
+    const { isGrandchild, needsFamilyApproval } = await import('./aidDepartmentV2')
+    // ענה "לא" אבל הת"ז נמצאה במאגר: אינו נכד, ולא צריך אישור משפחה
+    expect(isGrandchild({ claimed_descendant: false, beneficiary_id: 'x' })).toBe(false)
+    expect(needsFamilyApproval({ claimed_descendant: false, beneficiary_id: 'x' }, { eligibility_status: 'pending' })).toBe(false)
+    // נכד שהמשפחה שלו לא אושרה: חוסם
+    expect(needsFamilyApproval({ claimed_descendant: true, beneficiary_id: 'x' }, { eligibility_status: 'pending' })).toBe(true)
+    expect(needsFamilyApproval({ claimed_descendant: true, beneficiary_id: 'x' }, { eligibility_status: 'approved' })).toBe(false)
+    // בקשה ישנה בלי תשובה: לפי הקישור לכרטיס
+    expect(needsFamilyApproval({ claimed_descendant: null, beneficiary_id: 'x' }, { eligibility_status: 'pending' })).toBe(true)
+    expect(needsFamilyApproval({ claimed_descendant: true, beneficiary_id: null }, null)).toBe(false)
   })
 })
 

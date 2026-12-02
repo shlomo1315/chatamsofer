@@ -348,9 +348,10 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     put('spouse_name', married ? wife.name.trim() : '')
     put('spouse_id_number', married ? digits(wife.id) : '')
     put('relation', me.relation.trim())
+    // התשובה ל"האם אתם נכדי החתם סופר?" (נכנס לאזור האישי = כן). קובעת אם צריך אישור משפחה באיגוד
+    put('claimed', claimed ? '1' : '0')
     if (widows) {
       put('for_who', 'me')
-      put('claimed', claimed ? '1' : '0')
       put('deceased_date', isDeceased ? deceased : '')
       put('no_commitment', noCommit ? '1' : '0')
       put('declaration', decl ? '1' : '0')
