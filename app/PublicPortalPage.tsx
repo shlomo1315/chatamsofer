@@ -5659,6 +5659,8 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
               }}
               onDeleted={backToHome}
               onFixLineage={() => document.getElementById('pa-tree')?.scrollIntoView({ behavior: 'smooth' })}
+              lineageSelfName={fixSelfName}
+              onLineageUpdated={c => setBeneficiary(p => p ? { ...p, lineage_chain: c as typeof p.lineage_chain } : p)}
               emailUnverified={emailVerified === false}
               onVerifyEmail={() => setShowEmailVerifyModal(true)}
               onBirthDateSaved={(who, iso) => setBeneficiary(p => p ? { ...p, [who === 'self' ? 'birth_date' : 'spouse_birth_date']: iso } : p)}

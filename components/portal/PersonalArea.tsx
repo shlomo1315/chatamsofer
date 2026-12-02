@@ -4,7 +4,7 @@
 // לוח פעולות עם אריח "בקשה חדשה" (רק מחלקות פתוחות), הבקשות שלי, פרטי המשפחה ואילן היוחסין.
 // כל הערכים מנתוני המשתמש; המחלקות הפתוחות מגיעות מהאב (אותם שערים כמו בטפסים).
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { buildLineageFixText } from '@/lib/lineageFixText'
+import { LineageSection, type FamilyChain } from '@/components/lineage/LineageSection'
 import { displayChain } from '@/lib/lineageDisplayChain'
 import { DELETE_CONFIRM_WORD } from '@/lib/portalDeletion'
 import {
@@ -53,6 +53,10 @@ interface Props {
   onStartRequest: (dept: PersonalAreaDept) => void
   onDeleted: () => void
   onFixLineage: (generation?: number) => void
+  /** התיקון נקלט — השרשרת החדשה, לעדכון המסך בלי טעינה מחדש. */
+  onLineageUpdated?: (chain: FamilyChain) => void
+  /** שם הנרשם לדור האחרון — אותו חישוב כמו בטפסים (fixSelfName בדף הראשי). */
+  lineageSelfName?: string
   onEditDetails: () => void
   onOpenDocs: () => void
   emailUnverified?: boolean
@@ -83,16 +87,13 @@ const DEPTS: Record<PersonalAreaDept, { icon: ReactNode; title: string; short: s
   },
 }
 
-export default function PersonalArea({ beneficiary: b, docsCount, contacts, openDepartments, onStartRequest, onDeleted, onFixLineage, onEditDetails, onOpenDocs, emailUnverified, onVerifyEmail, onBirthDateSaved, onPickCenter }: Props) {
+export default function PersonalArea({ beneficiary: b, docsCount, contacts, openDepartments, onStartRequest, onDeleted, onEditDetails, onOpenDocs, emailUnverified, onVerifyEmail, onBirthDateSaved, onPickCenter, onLineageUpdated, lineageSelfName }: Props) {
   const [requests, setRequests] = useState<PortalRequest[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
   const [active, setActive] = useState('pa-act')
-  const [editing, setEditing] = useState(false)
-  const [ans, setAns] = useState<Record<number, { ok: boolean; name: string; note: string; rel: string }>>({})
-  const [sending, setSending] = useState(false)
-  const [sendErr, setSendErr] = useState('')
-  const [sent, setSent] = useState(false)
+  // כל לחיצה על "חסר אילן יוחסין" (בסרגל) פותחת את התיקון ברכיב המשותף
+  const [treeOpen, setTreeOpen] = useState(0)
   // חלוניות: בקשה חדשה (בחירה ואז "כדאי להכין מראש") ומחיקה מהאיגוד
   const [newOpen, setNewOpen] = useState(false)
   const [picked, setPicked] = useState<PersonalAreaDept | null>(null)
@@ -177,32 +178,14 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
   const gapCount = treeRows.filter(r => r.gap).length
   const treeTotal = Math.max(3, maxGen)
 
-  // בקשת תיקון לאילן: סימון לכל דור, ושליחה אחת כטקסט למשרד (ממתין לאישור, לא משנה את העץ)
-  const fixes = treeRows.filter(r => ans[r.generation]?.ok === false)
-  const fixCount = fixes.length
-  const okCount = treeRows.filter(r => ans[r.generation]?.ok === true).length
-  const canSend = fixCount > 0 && fixes.every(r => ans[r.generation].name.trim().length > 0)
-  const cancelEdit = () => { setEditing(false); setAns({}); setSendErr('') }
-  const sendFix = async () => {
-    setSending(true); setSendErr('')
-    const text = buildLineageFixText(fixes, ans)
-    try {
-      const res = await fetch('/api/portal/lineage-fix', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
-      })
-      const d = await res.json().catch(() => ({}))
-      if (!res.ok) { setSendErr(d.error ?? 'שליחת הבקשה נכשלה'); return }
-      setEditing(false); setAns({}); setSent(true)
-    } catch { setSendErr('שליחת הבקשה נכשלה') } finally { setSending(false) }
-  }
-
   const goTo = (id: string) => { setActive(id); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
-  const openTreeEdit = () => { if (treeRows.length === 0) onFixLineage(); else { setEditing(true); setSent(false); goTo('pa-tree') } }
+  // 🔴 (02.12) התיקון תמיד בבורר המשותף (LineageSection), גם כשאין עדיין אילן
+  const openTreeEdit = () => { setTreeOpen(n => n + 1); goTo('pa-tree') }
 
   // הפריט החסר הראשון: מוצג במד ההשלמה בסרגל הצד
   const nextMissing =
     docsCount === 0 ? { label: 'חסרים מסמכים', fix: onOpenDocs }
-    : chain.length === 0 || gapCount > 0 ? { label: 'חסר אילן יוחסין', fix: () => onFixLineage() }
+    : chain.length === 0 || gapCount > 0 ? { label: 'חסר אילן יוחסין', fix: openTreeEdit }
     : !b.phone || !b.email || !b.address || !b.spouse_name || !hasChildren ? { label: 'חסרים פרטים', fix: onEditDetails }
     : null
 
@@ -353,54 +336,18 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
           </section>
 
           <section id="pa-tree" className="card sec tree-c">
-            <div className="sec-head">
-              <h2 className="h2">אילן היוחסין</h2>
-              {!editing && (chain.length > 0
-                ? <button type="button" className="fixcta" onClick={openTreeEdit}>במידה ודרוש תיקון — לחצו כאן</button>
-                : <button type="button" className="link" onClick={openTreeEdit}>הוספה</button>)}
-            </div>
-            {lineageNeedsFix && <p className="warn">המשרד ביקש לתקן את האילן. אפשר לעשות זאת כאן.</p>}
-            {sent && <p className="doneb" role="status">הבקשה נשלחה לאישור המשרד. אפשר לעקוב אחריה ב&quot;הבקשות שלי&quot;.</p>}
-            {editing && <p className="hintb">סמנו לכל דור &quot;נכון&quot; או &quot;לתקן&quot;. אפשר לתקן כמה דורות באותה בקשה, ובסוף שולחים הכל יחד.</p>}
-            {treeRows.length === 0 ? (
-              <p className="muted pad">עדיין לא נוסף אילן. [להשלים]</p>
-            ) : (
-              <ol className={`tree${editing ? ' editing' : ''}`}>
-                {treeRows.map((g, i) => {
-                  const a = ans[g.generation]
-                  return (
-                    <li key={g.generation} className={`${g.gap ? 'gap' : i === 0 ? 'root' : ''}${i === treeRows.length - 1 && !g.gap ? ' me' : ''}`}>
-                      <div className="node">
-                        <span className="av">{i === 0 && !g.gap ? 'א' : g.generation}</span>
-                        <span className="tx"><small>דור {g.generation}</small><b>{g.gap ? 'חסר דור' : g.name || '[להשלים]'}{g.rel && !g.gap && <span className="rel">{g.rel}</span>}</b></span>
-                        {editing ? (
-                          <span className="edit">
-                            <button type="button" className={`mini y${a?.ok === true ? ' sel' : ''}`} onClick={() => setAns(p => ({ ...p, [g.generation]: { ok: true, name: '', note: '', rel: '' } }))}><Check size={13} />נכון</button>
-                            <button type="button" className={`mini n${a?.ok === false ? ' sel' : ''}`} onClick={() => setAns(p => ({ ...p, [g.generation]: { ok: false, name: p[g.generation]?.name ?? '', note: p[g.generation]?.note ?? '', rel: p[g.generation]?.rel ?? g.rel } }))}>{g.gap ? 'להוסיף' : 'לתקן'}</button>
-                          </span>
-                        ) : null}
-                      </div>
-                      {editing && a?.ok === false && (
-                        <div className="fx">
-                          <label>השם הנכון<input value={a.name} onChange={e => setAns(p => ({ ...p, [g.generation]: { ...a, name: e.target.value } }))} placeholder="השם המלא כפי שצריך להופיע" autoFocus /></label>
-                          <label>בן או חתן<input value={a.rel} onChange={e => setAns(p => ({ ...p, [g.generation]: { ...a, rel: e.target.value } }))} placeholder="בן / חתן" /></label>
-                          <label>הערה למשרד (לא חובה)<input value={a.note} onChange={e => setAns(p => ({ ...p, [g.generation]: { ...a, note: e.target.value } }))} placeholder="מקור או הסבר קצר" /></label>
-                        </div>
-                      )}
-                    </li>
-                  )
-                })}
-              </ol>
-            )}
-            {editing && (
-              <div className="ebar">
-                <div className="c">בבקשה: <b>{fixCount}</b> תיקונים · <b>{okCount}</b> אושרו{sendErr && <span className="errb"> · {sendErr}</span>}</div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button type="button" className="ghost" onClick={cancelEdit}>ביטול</button>
-                  <button type="button" className="send" disabled={!canSend || sending} onClick={sendFix}>{sending ? 'שולח…' : 'שליחה לאישור'}</button>
-                </div>
-              </div>
-            )}
+            {/* 🔴 (02.12) אותו רכיב כמו בטפסים, ברישום ובקישור התיקון: תצוגה בעיצוב הכרטסת
+                ותיקון בבורר מהרשימה המאושרת. כאן ישבו רשימה משלו ושדות טקסט חופשיים לכל דור. */}
+            {lineageNeedsFix && <p className="warn">המשרד ביקש לתקן את סדר הדורות. אפשר לעשות זאת כאן.</p>}
+            <LineageSection
+              title="אילן היוחסין"
+              subtitle="סדר הדורות הרשום אצלנו. כל דור מופיע מתחת לאביו."
+              chain={b.lineage_chain}
+              manual={b.lineage_manual}
+              selfName={lineageSelfName ?? [b.full_name, b.family_name].filter(Boolean).join(' ')}
+              openSignal={treeOpen}
+              onChainUpdated={onLineageUpdated}
+            />
             {contacts.length > 0 && (
               <div className="help">
                 <b>צריכים עזרה?</b>

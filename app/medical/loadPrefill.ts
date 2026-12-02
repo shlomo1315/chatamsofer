@@ -25,6 +25,12 @@ export async function loadPrefill(): Promise<{ who: string; prefill: AidPrefill 
       lineage: Array.isArray(b.lineage_chain)
         ? b.lineage_chain.map(c => ({ generation: c.generation, name: c.name, relation: c.relation }))
         : [],
+      lineageManual: Array.isArray(b.lineage_manual) ? (b.lineage_manual as string[]) : null,
+      // 🔴 אותו חישוב כמו fixSelfName בפורטל: נשוי ⇒ "שלמה ושרה ניימאן"
+      lineageSelf: [
+        s(b.marital_status).startsWith('נשו') && b.spouse_name ? `${s(b.full_name)} ו${b.spouse_name}`.trim() : s(b.full_name),
+        s(b.family_name),
+      ].filter(Boolean).join(' ').trim(),
     },
   }
 }

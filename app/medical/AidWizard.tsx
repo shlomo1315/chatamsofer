@@ -12,7 +12,8 @@ import {
 } from '@/lib/aidWidows'
 import { portalLoginHref } from '@/lib/portalNext'
 import VerifyControl from '@/components/VerifyControl'
-import LineageStairs, { type StairGen } from '@/components/lineage/LineageStairs'
+import type { StairGen } from '@/components/lineage/LineageStairs'
+import { LineageSection, type FamilyChain } from '@/components/lineage/LineageSection'
 import { docNumberError, type DocType } from '@/lib/idDocValidation'
 import { CONTACT_REQUIRED_MSG, contactErrors, EMPTY_CONTACTS, referrerName, type AidContacts, type ContactField } from '@/lib/aidContacts'
 import BankAccountFields from '@/components/ui/BankAccountFields'
@@ -31,6 +32,10 @@ export interface AidPrefill {
   kids: FamilyKid[]
   // סדר הדורות של הצאצא, מוצג לפני השליחה לבדיקה
   lineage?: StairGen[]
+  /** אבות שהוזנו ידנית — מצורפים לתצוגה כמו בכרטסת. */
+  lineageManual?: string[] | null
+  /** שם הנרשם לדור האחרון בבורר — כמו בטפסים: "שלמה ושרה ניימאן". */
+  lineageSelf?: string
 }
 
 type StepKey = 'personal' | 'request' | 'send'
@@ -134,6 +139,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const widows = kind === 'widows'
   const registered = !!prefill
   const p = prefill
+  // השרשרת המוצגת — מתעדכנת אחרי תיקון, בלי טעינה מחדש של הטופס
+  const [lineage, setLineage] = useState<FamilyChain>(() => (prefill?.lineage ?? []).map(g => ({ generation: g.generation, name: g.name, relation: g.relation === 'son' || g.relation === 'son_in_law' ? g.relation : null })))
   const keys: StepKey[] = ['personal', 'request', 'send']
   // intro: הודעת "שימו לב" וכפתור המשך. skipLogin: חזרו מהכניסה הראשית ב"אין לי כניסה" — ענו "כן" על שאלת הפתיחה, ממשיכים ישר לטופס
   const [gate, setGate] = useState<'intro' | 'ask' | 'form'>(registered || skipLogin ? 'form' : 'intro')
@@ -774,9 +781,10 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                               <div className="note" style={{ marginBottom: 'var(--s3)' }}>
                                 <b>שימו לב: חובה לעבור ולוודא שסדר הדורות שלכם מעודכן כמו שצריך במערכת.</b>
                               </div>
-                              <LineageStairs gens={p.lineage} framed action={
-                                <a className="btn" href="/my" target="_blank" rel="noopener noreferrer">תיקון סדר הדורות</a>
-                              } />
+                              {/* 🔴 (02.12) אותו רכיב כמו באזור האישי ובטפסי לידה והלוואה: התיקון נפתח כאן,
+                                  בבורר מהרשימה המאושרת. עד היום הכפתור שלח לאזור האישי בלשונית חדשה. */}
+                              <LineageSection chain={lineage} manual={p.lineageManual} selfName={p.lineageSelf ?? who ?? ''}
+                                onChainUpdated={c => { setLineage(c); setLineageOk(false) }} />
                               <label className="decl">
                                 <input type="checkbox" checked={lineageOk} onChange={e => setLineageOk(e.target.checked)} />
                                 <span>עברתי על סדר הדורות ואני מאשר שהוא מעודכן ונכון.</span>

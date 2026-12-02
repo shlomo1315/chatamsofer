@@ -136,3 +136,50 @@
 .ro{margin-bottom:0}
 .ro .node:hover{background:var(--surface);border-color:var(--hair)}
 .ro .node:active{transform:none}
+
+/* 🔴 02.12 — כפתורים בקצה השורה (LineageStairs.trailing): מחיקה ובחירת בן/חתן בבורר.
+   אותו רכיב בכל המסכים, ולכן גם הכפתורים מוגדרים כאן ולא בכל מסך לחוד. */
+.trail{flex:none;display:inline-flex;align-items:center;gap:6px}
+.tbtn{min-height:34px;min-width:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  border:1.5px solid var(--hair);border-radius:var(--rad-s);background:var(--surface);
+  font-size:var(--t-s);font-weight:700;padding:0 10px;cursor:pointer;color:var(--ink-2)}
+.tbtn:hover{border-color:var(--ink-3);color:var(--ink)}
+.tbtn.del{color:var(--r);border-color:var(--r-line);background:var(--r-soft);padding:0}
+.tbtn.del:hover{background:var(--r);color:#fff;border-color:var(--r)}
+.tbtn.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tbtn.need{border-color:var(--o);box-shadow:0 0 0 3px var(--o-soft)}
+.none{margin:0;color:var(--ink-3);font-size:var(--t-s)}
+.below{margin-top:var(--s5)}
+
+/* 🔴 02.12 — LineageSection: כפתור התיקון בכותרת ומסך התיקון. ערכים מפורשים (לא משתני .root),
+   כי מסך התיקון עוטף את הבורר ואינו בתוך .root. */
+.fixcta{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 16px;border-radius:10px;
+  border:1.5px solid #14213D;background:#14213D;color:#fff;font-weight:700;font-size:14px;cursor:pointer}
+.fixcta:hover{background:#1f2f55}
+.fixwrap{background:#fff;border:1px solid #e7e5e4;border-radius:20px;padding:24px;margin-bottom:16px}
+.fixhead h2{margin:0;font-size:22px;font-weight:800;color:#1c1917}
+.fixhead p{margin:4px 0 16px;color:#57534e;font-size:14px;line-height:1.6}
+.fixbar{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.fixsend{flex:1;min-height:46px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;
+  background:#14213D;color:#fff;font-weight:800;font-size:15px;cursor:pointer}
+.fixsend:disabled{opacity:.45;cursor:not-allowed}
+.fixcancel{min-height:46px;padding:0 20px;border-radius:12px;border:1.5px solid #e7e5e4;background:#fff;color:#57534e;font-weight:700;cursor:pointer}
+.fixerr{margin:12px 0 0;padding:10px 14px;border-radius:10px;background:#fef1f1;border:1px solid #f08a8a;color:#b91c1c;font-size:14px}
+.fixok{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:#ecfdf3;border:1px solid #86c99e;color:#15803d;font-size:14px;font-weight:600}
+
+/* 🔴 02.12 — מצב עריכה (LineageStairs editing): שדות וכפתורים בתוך השורה, ולכן הגובה גמיש.
+   הקו בין הדורות עובר כקו רציף אחד לאורך כל העיגולים, במקום הקטעים המחושבים לפי גובה קבוע. */
+.ed.tree::before{content:"";position:absolute;inset-inline-start:calc(var(--dot) / 2 - var(--lw) / 2);top:calc(var(--dot) / 2);bottom:calc(var(--dot) / 2);width:var(--lw);background:#cfc8b5}
+.ed .gen{height:auto;min-height:var(--rowh);margin-top:var(--s3);align-items:flex-start}
+.ed .gen::before{display:none}
+.ed .dot{margin-top:calc((var(--rowh) - var(--dot)) / 2)}
+.ed .nodeWrap{height:auto}
+.ed .node{min-height:var(--rowh);height:auto;flex-wrap:wrap;padding-block:10px}
+.ed .txt{min-width:9rem}
+.warnrow .node{border-color:var(--o);background:var(--o-soft)}
+.nmin{width:100%;font:inherit;font-size:var(--t-m);font-weight:700;padding:7px 10px;border:1px solid var(--hair);border-radius:var(--rad-s);background:var(--paper);color:var(--ink)}
+.nmin:focus{outline:2px solid var(--ink);outline-offset:0;background:var(--surface)}
+.addhere{display:inline-flex;align-items:center;gap:4px;margin:6px 0 0;padding:2px 6px;border:0;background:none;border-radius:6px;
+  font-size:var(--t-xs);font-weight:700;color:var(--ink-3);cursor:pointer}
+.addhere:hover{background:var(--paper);color:var(--ink)}
+.addhere:disabled{opacity:.4;cursor:not-allowed}

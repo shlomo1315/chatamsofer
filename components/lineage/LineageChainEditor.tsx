@@ -9,6 +9,7 @@
 import { useMemo, useState } from 'react'
 import { ArrowUp, ArrowDown, Trash2, Plus, Loader2, Check, PenLine, GitBranch, Search } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
+import LineageStairs, { stairBtn } from './LineageStairs'
 import {
   rowsFromChain, chainFromRows, updateRow, insertRow, removeRow, moveRow, emptyRows, treeChildrenOf, rel,
   MAX_EDIT_GENERATIONS, MAX_GEN_NAME, type EditRow, type ChainStep, type RemoveMode, type TreeNode,
@@ -95,52 +96,44 @@ export default function LineageChainEditor({ initialChain, onSave, onCancel, sav
 
   return (
     <div dir="rtl" className="font-[Heebo,sans-serif]">
-      <ol className="flex flex-col gap-1.5">
-        {rows.map((r, i) => {
-          const isRoot = i === 0
-          const isEmpty = empty.has(i)
-          return (
-            <li key={i} className="flex flex-col gap-1.5">
-              <div className={`flex flex-wrap items-center gap-2 rounded-xl border px-2.5 py-2 ${isRoot ? 'border-slate-200 bg-slate-50' : isEmpty && showEmpty ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-white'}`}>
-                <span className="w-12 shrink-0 text-xs font-bold text-slate-400 ltr-num">דור {i + 1}</span>
-                {isRoot ? (
-                  <span className="flex-1 text-sm font-bold text-slate-700">{r.name}</span>
-                ) : (
-                  <>
-                    <input value={r.name} maxLength={MAX_GEN_NAME} disabled={saving}
-                      aria-label={`שם בדור ${i + 1}`}
-                      placeholder={isEmpty ? 'מקום ריק — יש למלא שם' : ''}
-                      onChange={e => setRows(rs => updateRow(rs, i, { name: e.target.value }))}
-                      className="min-w-[9rem] flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
-                    {lastLabel && i === rows.length - 1 && <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-600">{lastLabel}</span>}
-                    <RelationToggle value={r.relation} disabled={saving} onChange={v => setRows(rs => updateRow(rs, i, { relation: v }))} />
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      <button type="button" title="העברה למעלה" aria-label="העברה למעלה" disabled={saving || i <= 1}
-                        onClick={() => setRows(rs => moveRow(rs, i, -1))}
-                        className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30"><ArrowUp size={15} /></button>
-                      <button type="button" title="העברה למטה" aria-label="העברה למטה" disabled={saving || i >= rows.length - 1}
-                        onClick={() => setRows(rs => moveRow(rs, i, 1))}
-                        className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30"><ArrowDown size={15} /></button>
-                      <button type="button" title="מחיקת הדור" aria-label="מחיקת הדור" disabled={saving}
-                        onClick={() => { if (!r.name.trim() && i === rows.length - 1) setRows(rs => removeRow(rs, i, 'shift')); else setPendingDelete(i) }}
-                        className="rounded-md p-1.5 text-red-500 hover:bg-red-50 disabled:opacity-30"><Trash2 size={15} /></button>
-                    </div>
-                  </>
-                )}
-              </div>
-              {/* הוספת דור אחרי השורה הזו */}
-              <div className="flex justify-start ps-12">
-                <button type="button" disabled={saving || full}
-                  onClick={() => openAdd(i + 1)}
-                  aria-label={i === rows.length - 1 ? 'הוספת דור בסוף' : `הוספת דור בין דור ${i + 1} לדור ${i + 2}`}
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-indigo-500 hover:bg-indigo-50 disabled:opacity-40">
-                  <Plus size={12} /> {i === rows.length - 1 ? 'הוספת דור בסוף' : `הוספת דור כאן (בין דור ${i + 1} לדור ${i + 2})`}
-                </button>
-              </div>
-            </li>
-          )
-        })}
-      </ol>
+      {/* 🔴 (02.12) אותו רכיב תצוגה כמו בכל המסכים (LineageStairs) — במצב עריכה:
+          שדה השם, בן/חתן, סידור ומחיקה בתוך שורת הדור, ו"הוספת דור כאן" מתחתיה. */}
+      <LineageStairs editing gens={rows.map((r, i) => {
+        const isRoot = i === 0
+        const isEmpty = empty.has(i)
+        return {
+          generation: i + 1,
+          name: r.name,
+          relation: isRoot ? null : r.relation,
+          badge: lastLabel && !isRoot && i === rows.length - 1 ? lastLabel : undefined,
+          warn: isEmpty && showEmpty,
+          nameNode: isRoot ? undefined : (
+            <input value={r.name} maxLength={MAX_GEN_NAME} disabled={saving} className={stairBtn.input}
+              aria-label={`שם בדור ${i + 1}`}
+              placeholder={isEmpty ? 'מקום ריק — יש למלא שם' : ''}
+              onChange={e => setRows(rs => updateRow(rs, i, { name: e.target.value }))} />
+          ),
+          trailing: isRoot ? undefined : (
+            <>
+              <RelationToggle value={r.relation} disabled={saving} onChange={v => setRows(rs => updateRow(rs, i, { relation: v }))} />
+              <button type="button" title="העברה למעלה" aria-label="העברה למעלה" disabled={saving || i <= 1}
+                onClick={() => setRows(rs => moveRow(rs, i, -1))} className={stairBtn.base}><ArrowUp size={15} /></button>
+              <button type="button" title="העברה למטה" aria-label="העברה למטה" disabled={saving || i >= rows.length - 1}
+                onClick={() => setRows(rs => moveRow(rs, i, 1))} className={stairBtn.base}><ArrowDown size={15} /></button>
+              <button type="button" title="מחיקת הדור" aria-label="מחיקת הדור" disabled={saving}
+                onClick={() => { if (!r.name.trim() && i === rows.length - 1) setRows(rs => removeRow(rs, i, 'shift')); else setPendingDelete(i) }}
+                className={stairBtn.del}><Trash2 size={15} /></button>
+            </>
+          ),
+          below: (
+            <button type="button" disabled={saving || full} className={stairBtn.add}
+              onClick={() => openAdd(i + 1)}
+              aria-label={i === rows.length - 1 ? 'הוספת דור בסוף' : `הוספת דור בין דור ${i + 1} לדור ${i + 2}`}>
+              <Plus size={12} /> {i === rows.length - 1 ? 'הוספת דור בסוף' : `הוספת דור כאן (בין דור ${i + 1} לדור ${i + 2})`}
+            </button>
+          ),
+        }
+      })} />
 
       {showEmpty && empty.size > 0 && (
         <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
