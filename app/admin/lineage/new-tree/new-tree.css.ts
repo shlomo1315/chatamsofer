@@ -157,4 +157,55 @@ export const NEW_TREE_CSS = `
 .nt .cands label span{display:flex;flex-direction:column;gap:2px;min-width:0}
 .nt .cands label a{font-weight:800;color:#14213D}
 .nt .cands small{font-size:12px;color:#475569}
+
+/* ---- ילדים: רשימה מסודרת + מיזוג ידני (03.12) ---- */
+.nt .kids{display:flex;flex-direction:column;gap:var(--s3);min-width:0}
+.nt .kids-h{display:flex;flex-direction:column;gap:2px}
+.nt .kids-h b{font:700 var(--t1)/1.3 'Frank Ruhl Libre',serif}
+.nt .kids-h span{font-size:12px;color:var(--mut)}
+.nt .kclu{border:2px solid #5b3a8c;background:#f4effa;border-radius:10px;padding:var(--s2);display:flex;flex-direction:column;gap:6px}
+.nt .kclu-h{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;justify-content:space-between;padding:2px 4px 4px}
+.nt .kclu-h b{color:#5b3a8c;font-size:var(--t0)}
+.nt .kclu-a{display:flex;gap:6px;flex-wrap:wrap}
+.nt .kbtn{border:1px solid var(--ink);background:#fff;border-radius:8px;padding:6px 12px;min-height:36px;font-weight:800;font-size:var(--t0)}
+.nt .kbtn.main{background:#5b3a8c;border-color:#5b3a8c;color:#fff}
+.nt .kbtn[disabled]{opacity:.5;cursor:default}
+.nt .krest{display:flex;flex-direction:column;gap:6px}
+.nt .krest-h{font-size:12px;color:var(--mut);font-weight:700;margin-top:var(--s1)}
+.nt .krow{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:var(--s2);align-items:center;background:#fff;border:1px solid var(--line);border-inline-start-width:5px;border-radius:8px;padding:8px 10px;cursor:pointer;user-select:none;transition:background .12s,box-shadow .12s}
+.nt .krow:hover{background:#faf7ef}
+.nt .krow:focus-visible{outline:2px solid #5b3a8c;outline-offset:1px}
+.nt .krow.st-ok{border-inline-start-color:var(--ok)}
+.nt .krow.st-wait{border-inline-start-color:#d99a00}
+.nt .krow.st-no{border-inline-start-color:#b3261e;background:#fdf3f1}
+.nt .krow.on{background:#ece3f8;box-shadow:0 0 0 2px #5b3a8c}
+.nt .kchk{width:22px;height:22px;border:2px solid #8b7fa3;border-radius:5px;display:grid;place-items:center;font-weight:900;font-size:14px;color:#fff;background:#fff}
+.nt .krow.on .kchk{background:#5b3a8c;border-color:#5b3a8c}
+.nt .kmain{display:flex;flex-direction:column;min-width:0}
+.nt .kname{font-weight:700;font-size:var(--t0);overflow-wrap:anywhere}
+.nt .kmain .badges{margin-top:2px}
+.nt .kopen{border:0;background:none;color:var(--acc);font-weight:800;font-size:12px;padding:6px 4px;white-space:nowrap}
+.nt .kopen:hover{text-decoration:underline}
+.nt .kbar{position:sticky;bottom:12px;z-index:4;display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;background:#14213D;color:#fff;border-radius:10px;padding:10px 12px;box-shadow:0 10px 24px rgba(20,33,61,.25)}
+.nt .kbar b{margin-inline-end:auto}
+.nt .kbar .kbtn{border-color:#fff}
+.nt .ctx-sep{height:1px;background:var(--line);margin:4px 0}
+.nt .ctx .mrg{color:#5b3a8c}
+
+/* ---- חלון המיזוג — באמצע המסך עם טשטוש ---- */
+.nt .mdl-bg{position:fixed;inset:0;z-index:80;background:rgba(20,33,61,.35);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:grid;place-items:center;padding:var(--s4)}
+.nt .mdl{width:min(620px,100%);max-height:calc(100vh - 32px);overflow-y:auto;background:var(--card);border-radius:14px;padding:var(--s5);box-shadow:0 24px 60px rgba(20,33,61,.3);display:flex;flex-direction:column;gap:var(--s3)}
+.nt .mdl h3{margin:0;font:900 var(--t3)/1.2 'Frank Ruhl Libre',serif}
+.nt .mdl-list{display:flex;flex-direction:column;gap:6px}
+.nt .mdl-row{display:flex;gap:var(--s2);align-items:flex-start;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;font-weight:700;font-size:var(--t0)}
+.nt .mdl-row.on{border-color:#5b3a8c;box-shadow:0 0 0 2px #5b3a8c;background:#f4effa}
+.nt .mdl-row input{margin-top:4px;width:18px;height:18px;flex:none}
+.nt .mdl-row span{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;flex:1}
+.nt .mdl-rm{flex:none;border:1px solid var(--line);background:#fff;border-radius:6px;width:30px;height:30px;font-weight:900;color:#b3261e}
+.nt .mdl-rm:hover{background:#fdf1ef}
+.nt .mdl-name{display:flex;flex-direction:column;gap:4px}
+.nt .mdl-name input{border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:inherit;background:#fff;min-height:44px}
+.nt .mdl .warn{color:#a16207;font-size:13px;margin:0;font-weight:700}
+.nt .mdl-a{display:grid;grid-template-columns:2fr 1fr;gap:var(--s2)}
+.nt .mdl-a .btn.main{background:#5b3a8c;border-color:#5b3a8c}
 `

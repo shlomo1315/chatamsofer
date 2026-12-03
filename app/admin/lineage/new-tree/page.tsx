@@ -10,6 +10,7 @@ import {
 } from '@/lib/lineageNewTree'
 import { planSmartApproval, selectedMerges } from '@/lib/lineageSmartApprove'
 import { SmartMergeList } from '@/components/lineage/SmartMergeList'
+import { clusterSimilarKids, sortKey as kidSortKey } from '@/lib/lineageKidClusters'
 import { NEW_TREE_CSS } from './new-tree.css'
 
 interface SlimNode { id: string; name: string; parent_id: string | null; generation: number; status: string; relation: string | null; rejection_reason?: string | null }
@@ -17,7 +18,6 @@ interface LogItem { batchId: string; selfId: string; selfName: string; count: nu
 interface Cand { id: string; name: string; tier: 'green' | 'yellow'; reason: string; wroteParent: string; wroteSelf: string; below: number }
 interface Payload { nodes: SlimNode[]; generations: GenerationStat[]; notDup: string[]; log: LogItem[]; isAdmin?: boolean }
 
-const KIDS_SHOWN = 12
 const fmt = (n: number) => n.toLocaleString('en-US')
 
 const STATUS: Record<string, { cls: string; label: string }> = {
@@ -57,7 +57,11 @@ export default function NewTreePage() {
   const [reason, setReason] = useState('')
   // 🔗 הצעות איחוד (רמות B–D) שהמנהל סימן — מתאפס בכל בחירת אדם אחר.
   const [accept, setAccept] = useState<Set<string>>(new Set())
-  const pick = (id: string) => { setSelId(id); setJust(new Set()); setActionError(''); setAccept(new Set()); setAdding(a => (a && a.parentId === id ? a : null)) }
+  const pick = (id: string) => { setSelId(id); setJust(new Set()); setActionError(''); setAccept(new Set()); setMarked(new Set()); setAdding(a => (a && a.parentId === id ? a : null)) }
+  // 🔗 (03.12) מיזוג ידני בין ילדים: סימון בלחיצה על שורה / קליק ימני, ואז חלון מיזוג.
+  const [marked, setMarked] = useState<Set<string>>(new Set())
+  const [mergeDlg, setMergeDlg] = useState<{ ids: string[]; keepId: string; name: string } | null>(null)
+  const toggleMark = (id: string) => setMarked(prev => { const nx = new Set(prev); if (nx.has(id)) nx.delete(id); else nx.add(id); return nx })
   // ➕ הוספת דור מתחת לדור מאושר.
   const [adding, setAdding] = useState<{ parentId: string; name: string; relation: 'בן' | 'חתן'; existing?: { id: string; name: string } } | null>(null)
   // 🔍 "מי כתב את השם הזה?" — משפחות לחיבור לדור הנבחר.
@@ -109,7 +113,7 @@ export default function NewTreePage() {
   // 🔴 אותה planSmartApproval שהשרת מריץ: מה יתאחד ומה יתאשר.
   const plan = useMemo(() => (cur ? planSmartApproval(nodes, cur.id, notDup, { accept, isAdmin: !!data?.isAdmin }) : null), [nodes, cur, notDup, accept, data])
   const stepIds = useMemo(() => new Set(plan?.steps.map(s => s.id) ?? []), [plan])
-  const kids = cur ? kidsOf.get(cur.id) ?? [] : []
+  const kids = useMemo(() => (cur ? kidsOf.get(cur.id) ?? [] : []), [cur, kidsOf])
   const genStat = useMemo(() => new Map((data?.generations ?? []).map(g => [g.generation, g])), [data])
   const descendants = useMemo(() => (cur ? descendantCount(nodes, cur.id) : 0), [nodes, cur])
 
@@ -124,11 +128,24 @@ export default function NewTreePage() {
     for (const g of dupGroups) for (const id of g.nodeIds) m.set(id, g)
     return m
   }, [dupGroups])
+  // כפילויות בין הילדים מוצגות ברשימת הילדים עצמה (kidClusters) — כאן רק אלה שבשרשרת.
   const shownDups = useMemo(() => {
-    const ids = new Set([...path.map(n => n.id), ...(cur ? (kidsOf.get(cur.id) ?? []).map(k => k.id) : [])])
+    const ids = new Set(path.map(n => n.id))
     const onChain = new Set(plan?.merges.map(m => m.key) ?? [])
-    return dupGroups.filter(g => g.nodeIds.some(id => ids.has(id)) && !onChain.has(g.key))
-  }, [dupGroups, path, cur, kidsOf, plan])
+    return dupGroups.filter(g => g.nodeIds.some(id => ids.has(id)) && !onChain.has(g.key) && g.parentId !== cur?.id)
+  }, [dupGroups, path, cur, plan])
+
+  // 🔗 ילדים שנראים כמו אותו אדם (גם בכתיב שונה), ואחריהם השאר לפי שם.
+  const kidClusters = useMemo(() => (cur
+    ? clusterSimilarKids(kids, cur.name, notDup, dupGroups.filter(g => g.parentId === cur.id).map(g => g.nodeIds))
+    : []), [cur, kids, notDup, dupGroups])
+  const kidRest = useMemo(() => {
+    const inCluster = new Set(kidClusters.flatMap(c => c.ids))
+    const pName = cur?.name ?? ''
+    return kids.filter(k => !inCluster.has(k.id))
+      .sort((a, b) => kidSortKey(a.name, pName).localeCompare(kidSortKey(b.name, pName), 'he'))
+  }, [kids, kidClusters, cur])
+  const clusterOf = useCallback((id: string) => kidClusters.find(c => c.ids.includes(id)) ?? null, [kidClusters])
 
   const hits = useMemo(() => {
     const s = q.trim()
@@ -162,14 +179,29 @@ export default function NewTreePage() {
     const j = await post({ action: 'reject', nodeId: cur.id, reason })
     if (j) { setRejecting(false); setReason(''); setJust(new Set()); await load() }
   }
-  async function mergeGroup(g: DupGroup) {
-    const names = g.nodeIds.map(id => byId.get(id)?.name ?? '').join('\n')
-    if (!window.confirm(`למזג ${g.nodeIds.length} כפילויות לצומת אחד בשם:\n${g.suggestedName}\n\nהילדים והנרשמים יעברו לצומת שנשאר.\n\n${names}`)) return
-    const j = await post({
-      keepId: g.keepId, mergeIds: g.nodeIds.filter(id => id !== g.keepId), finalName: g.suggestedName,
-    }, '/api/admin/lineage/merge')
-    if (j) await load()
+  // השורד כברירת מחדל: מאושר > ממתין > נדחה, ואז מי שיש לו יותר צאצאים.
+  function openMerge(ids: string[]) {
+    const rank = (id: string) => {
+      const st = byId.get(id)?.status
+      const c = counts(id)
+      return [st === 'verified' ? 2 : st === 'rejected' ? 0 : 1, c.children + c.grand]
+    }
+    const keepId = [...ids].sort((a, b) => { const ra = rank(a), rb = rank(b); return rb[0] - ra[0] || rb[1] - ra[1] })[0]
+    setMenu(null)
+    setMergeDlg({ ids, keepId, name: byId.get(keepId)?.name ?? '' })
   }
+  async function doMerge() {
+    if (!mergeDlg || mergeDlg.name.trim().length < 2) return
+    const { ids, keepId, name } = mergeDlg
+    // אחים באותו דור — אין מה למזג כלפי מעלה (ההורה משותף).
+    const j = await post({ keepId, mergeIds: ids.filter(x => x !== keepId), finalName: name.trim(), cascadeUp: false }, '/api/admin/lineage/merge')
+    if (j) { setMergeDlg(null); setMarked(new Set()); await load() }
+  }
+  async function notSame(ids: string[]) {
+    const j = await post({ action: 'not-dup', nodeIds: ids })
+    if (j) { setMarked(new Set()); await load() }
+  }
+
   async function loadCands(id: string) {
     setCands({ forId: id, list: [], sel: new Set(), loading: true, progress: '' })
     const j = await post({ action: 'candidates', nodeId: id }) as { candidates?: Cand[] } | null
@@ -271,6 +303,22 @@ export default function NewTreePage() {
   const pendingKids = kids.filter(k => k.status !== 'verified').length
   const lit = (n: NewTreeNode) => stepIds.has(n.id) || just.has(n.id)
 
+  // שורת ילד: לחיצה מסמנת למיזוג, "פתח" עובר אליו, קליק ימני — התפריט.
+  const kidRow = (k: NewTreeNode) => (
+    <div key={k.id} className={`krow ${statusOf(k.status).cls}${marked.has(k.id) ? ' on' : ''}`}
+      role="checkbox" aria-checked={marked.has(k.id)} tabIndex={0}
+      onClick={() => !busy && toggleMark(k.id)}
+      onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !busy) { e.preventDefault(); toggleMark(k.id) } }}
+      onContextMenu={e => openMenu(e, k.id)}>
+      <span className="kchk" aria-hidden>{marked.has(k.id) ? '✓' : ''}</span>
+      <span className="kmain">
+        <bdi className="kname">{k.name}</bdi>
+        <Badges status={k.status} {...counts(k.id)} dup={false} />
+      </span>
+      <button className="kopen" onClick={e => { e.stopPropagation(); pick(k.id) }}>פתח ←</button>
+    </div>
+  )
+
   return (
     <div className="nt">
       <style>{NEW_TREE_CSS}</style>
@@ -287,7 +335,7 @@ export default function NewTreePage() {
           const canApprove = n.status !== 'rejected' && (p.steps.length > 0 || p.merges.some(m => m.selected))
           const canPending = planNewTreePending(nodes, n.id).length > 0
           const x = Math.min(menu.x, window.innerWidth - 240)
-          const y = Math.min(menu.y, window.innerHeight - 200)
+          const y = Math.max(8, Math.min(menu.y, window.innerHeight - (n.parent_id === cur.id ? 380 : 260)))
           return (
             <div className="ctx" role="menu" style={{ left: x, top: y }} onClick={e => e.stopPropagation()} onContextMenu={e => e.preventDefault()}>
               <div className="ctx-h"><bdi>{shortName(n.name)}</bdi><small>דור {n.generation} · {statusOf(n.status).label}</small></div>
@@ -299,6 +347,78 @@ export default function NewTreePage() {
               <button role="menuitem" className="find" disabled={busy || !n.parent_id}
                 onClick={() => { setMenu(null); pick(n.id); void loadCands(n.id) }}>🔍 מי כתב את השם הזה?</button>
               <button role="menuitem" className="wait" disabled={busy || !canPending} onClick={() => { setMenu(null); void menuPending(n.id) }}>⏳ החזר לממתין</button>
+              {n.parent_id === cur.id && (() => {
+                const cl = clusterOf(n.id)
+                const withMe = new Set([...marked, n.id])
+                return (
+                  <>
+                    <div className="ctx-sep" />
+                    <button role="menuitem" className="mrg" disabled={busy} onClick={() => { setMenu(null); toggleMark(n.id) }}>
+                      {marked.has(n.id) ? '☐ בטל סימון למיזוג' : '☑ סמן למיזוג'}
+                    </button>
+                    {withMe.size >= 2 && (
+                      <button role="menuitem" className="mrg" disabled={busy} onClick={() => openMerge([...withMe])}>🔗 מזג את המסומנים ({withMe.size})</button>
+                    )}
+                    {cl && (
+                      <button role="menuitem" className="mrg" disabled={busy} onClick={() => openMerge(cl.ids)}>🔗 מזג עם הדומים לו ({cl.ids.length})</button>
+                    )}
+                  </>
+                )
+              })()}
+            </div>
+          )
+        })()}
+
+        {mergeDlg && (() => {
+          const rows = mergeDlg.ids.map(id => byId.get(id)).filter((k): k is NewTreeNode => !!k)
+          const keep = byId.get(mergeDlg.keepId)
+          const moving = rows.filter(r => r.id !== mergeDlg.keepId).reduce((s, r) => s + counts(r.id).children, 0)
+          return (
+            <div className="mdl-bg" onClick={() => !busy && setMergeDlg(null)}
+              onKeyDown={e => { if (e.key === 'Escape' && !busy) setMergeDlg(null) }}>
+              <div className="mdl" role="dialog" aria-modal="true" aria-labelledby="mdl-t" onClick={e => e.stopPropagation()}>
+                <h3 id="mdl-t">מיזוג {rows.length} רשומות לאדם אחד</h3>
+                <p className="note" style={{ marginTop: 0 }}>בחר איזו רשומה נשארת. הילדים והמשפחות של כל השאר עוברים אליה.</p>
+                <div className="mdl-list">
+                  {rows.map(r => (
+                    <label key={r.id} className={`mdl-row${r.id === mergeDlg.keepId ? ' on' : ''}`}>
+                      <input type="radio" name="keep" checked={r.id === mergeDlg.keepId} disabled={busy}
+                        onChange={() => setMergeDlg({ ...mergeDlg, keepId: r.id, name: r.name })} />
+                      <span>
+                        <bdi>{r.name}</bdi>
+                        <Badges status={r.status} {...counts(r.id)} dup={false} />
+                      </span>
+                      {rows.length > 2 && (
+                        <button type="button" className="mdl-rm" disabled={busy} title="הוצא מהמיזוג" aria-label={`הוצא מהמיזוג: ${r.name}`}
+                          onClick={e => {
+                            e.preventDefault()
+                            const ids = mergeDlg.ids.filter(x => x !== r.id)
+                            const keepId = mergeDlg.keepId === r.id ? ids[0] : mergeDlg.keepId
+                            setMarked(prev => { const nx = new Set(prev); nx.delete(r.id); return nx })
+                            setMergeDlg({ ids, keepId, name: keepId === mergeDlg.keepId ? mergeDlg.name : byId.get(keepId)?.name ?? '' })
+                          }}>✕</button>
+                      )}
+                    </label>
+                  ))}
+                </div>
+                <label className="mdl-name">
+                  <b>השם שיישאר</b>
+                  <input value={mergeDlg.name} maxLength={200} disabled={busy}
+                    onChange={e => setMergeDlg({ ...mergeDlg, name: e.target.value })}
+                    onKeyDown={e => { if (e.key === 'Enter') void doMerge() }} />
+                </label>
+                {keep?.status === 'rejected' && (
+                  <p className="warn">⚠️ הרשומה שנשארת נדחתה, וכל מה שיתמזג אליה יהיה נדחה. בדרך כלל עדיף להשאיר רשומה ממתינה או מאושרת.</p>
+                )}
+                <p className="note">{moving > 0 ? `${fmt(moving)} ילדים יעברו אל הרשומה שנשארת. ` : ''}ילדים זהים יתאחדו גם הם.</p>
+                <div className="mdl-a">
+                  <button className="btn main" autoFocus disabled={busy || mergeDlg.name.trim().length < 2} onClick={() => void doMerge()}>
+                    {busy ? 'ממזג…' : `מזג ${rows.length} לאחד`}
+                  </button>
+                  <button className="btn" disabled={busy} onClick={() => setMergeDlg(null)}>ביטול</button>
+                </div>
+                {actionError && <p className="err" role="alert">{actionError}</p>}
+              </div>
             </div>
           )
         })()}
@@ -354,17 +474,43 @@ export default function NewTreePage() {
                 <div className="stem"><span /><i /></div>
                 <div className="trow">
                   <div className="g">דור {cur.generation + 1}<small>{genStat.get(cur.generation + 1) ? `${fmt(genStat.get(cur.generation + 1)!.approved)}/${fmt(genStat.get(cur.generation + 1)!.total)} בדור` : ''}</small></div>
-                  <div>
-                    <div className="tnodes">
-                      {kids.slice(0, KIDS_SHOWN).map(k => (
-                        <button key={k.id} className={`node kid ${statusOf(k.status).cls}`}
-                          onClick={() => pick(k.id)} onContextMenu={e => openMenu(e, k.id)}>
-                          <span className="dot" />
-                          <span><bdi>{k.name}</bdi><Badges status={k.status} {...counts(k.id)} dup={dupOf.has(k.id)} /></span>
-                        </button>
-                      ))}
-                      {kids.length > KIDS_SHOWN && <span className="more">ועוד {fmt(kids.length - KIDS_SHOWN)}</span>}
+                  <div className="kids">
+                    <div className="kids-h">
+                      <b>ילדי <bdi>{short}</bdi> · {fmt(kids.length)}</b>
+                      <span>לחיצה על שורה מסמנת למיזוג · ״פתח״ עובר אליו · קליק ימני לתפריט</span>
                     </div>
+
+                    {kidClusters.map(cl => (
+                      <div key={cl.key} className="kclu" role="group" aria-label="נראה כמו אותו אדם">
+                        <div className="kclu-h">
+                          <b>🔗 נראה כמו אותו אדם · {cl.ids.length} רשומות</b>
+                          <span className="kclu-a">
+                            {/* לחיצה צובעת את כולם כמסומנים; מוסיפים/מורידים בלחיצה על שורה, וממזגים מהסרגל. */}
+                            <button className="kbtn main" disabled={busy} onClick={() => setMarked(new Set(cl.ids))}>סמן את {cl.ids.length} למיזוג</button>
+                            <button className="kbtn" disabled={busy} onClick={() => void notSame(cl.ids)}>לא אותו אדם</button>
+                          </span>
+                        </div>
+                        {cl.ids.map(id => byId.get(id)).filter((k): k is NewTreeNode => !!k).map(k => kidRow(k))}
+                      </div>
+                    ))}
+
+                    {kidRest.length > 0 && (
+                      <div className="krest">
+                        {kidClusters.length > 0 && <div className="krest-h">שאר הילדים · לפי שם</div>}
+                        {kidRest.map(k => kidRow(k))}
+                      </div>
+                    )}
+
+                    {marked.size > 0 && (
+                      <div className="kbar" role="status">
+                        <b>{marked.size} מסומנים</b>
+                        <button className="kbtn main" disabled={busy || marked.size < 2} onClick={() => openMerge([...marked])}>
+                          {marked.size < 2 ? 'סמן עוד אחד כדי למזג' : `מזג ${marked.size} לאחד`}
+                        </button>
+                        {marked.size >= 2 && <button className="kbtn" disabled={busy} onClick={() => void notSame([...marked])}>לא אותו אדם</button>}
+                        <button className="kbtn" onClick={() => setMarked(new Set())}>נקה</button>
+                      </div>
+                    )}
                     <div className="kidnote"><b>לא משתנים:</b> הילדים נשארים ממתינים. כל אחד מהם מאושר בנפרד.</div>
                   </div>
                 </div>
@@ -439,7 +585,7 @@ export default function NewTreePage() {
                       <div>דור {g.generation}: {g.nodeIds.map((id, j) => (
                         <span key={id}>{j > 0 && ' · '}<bdi>{byId.get(id)?.name}</bdi></span>
                       ))}</div>
-                      <button className="btn merge" disabled={busy} onClick={() => mergeGroup(g)}>מזג לצומת אחד</button>
+                      <button className="btn merge" disabled={busy} onClick={() => openMerge(g.nodeIds)}>מזג לצומת אחד…</button>
                     </div>
                   ))}
                 </div>
