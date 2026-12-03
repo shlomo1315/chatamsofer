@@ -63,7 +63,10 @@ export async function register() {
         if (!url || !key) return
         const db = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } })
         const { runRefHeal } = await import('@/lib/lineageRefHeal')
-        await runRefHeal(db)
+        try { await runRefHeal(db) } catch (err) { console.error('[ref-heal] tick failed', err) }
+        // 🔴 (03.12) סדר דורות קצר מ-7 שיושב ב"ממתין" → בדיקה מעמיקה. ראו lib/shortChainToDeepReview.
+        const { runShortChainToDeepReview } = await import('@/lib/shortChainToDeepReview')
+        await runShortChainToDeepReview(db, { source: 'hourly' })
       } catch (err) { console.error('[ref-heal] tick failed', err) }
     }
     setTimeout(() => { void tickRefHeal(); setInterval(() => { void tickRefHeal() }, HOURLY_MS) }, INITIAL_DELAY_MS)

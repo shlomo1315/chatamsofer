@@ -111,7 +111,7 @@ export async function sendLineageFixLink(
   const base = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://chasamsofer.co.il').replace(/\/$/, '')
   const link = `${base}/lineage-review/${token}`
 
-  const mail = lineageOrderFixEmail({ recipientName, link })
+  const mail = lineageOrderFixEmail({ recipientName, link, incomplete: isTooFewReason(ben.deep_review_reason) })
   try {
     // מחלקת איגוד הצאצאים: התשובות צריכות להגיע לתיבה שמטפלת ביוחסין.
     await deliverMail(email, mail.subject, mail.html, [], { ...mailFor('igud'), transactional: true })

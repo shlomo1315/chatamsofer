@@ -222,7 +222,7 @@ export default function StatusControl({ id, status, advance, readOnly }: {
     // את המסמכים (כרטסת הלידה / ההלוואה), שם יודעים מה חסר ובשביל מה. התצוגה
     // של הסטטוס נשארה — משפחה שנמצאת במעגל התיקונים עדיין מוצגת כך כאן.
     // המסמכים והפרטים תקינים, רק היחוס צריך בדיקה — עובר לאחראי הבדיקה המעמיקה
-    { value: 'deep_review',  label: 'העבר לאישור מנהל לאחר בדיקת מסמכים', cls: 'text-orange-700 hover:bg-orange-50', icon: AlertTriangle },
+    { value: 'deep_review',  label: 'העבר לבדיקה מעמיקה', cls: 'text-orange-700 hover:bg-orange-50', icon: AlertTriangle },
     { value: 'pending',      label: 'החזר לממתין',      cls: 'text-amber-700 hover:bg-amber-50',  icon: Clock    },
   ]
 
