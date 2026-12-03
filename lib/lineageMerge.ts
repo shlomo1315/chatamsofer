@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { parseHebrewName } from './hebrewNames'
 import { fetchAllRows } from './fetchAllRows'
 import { getCachedLineageTree, type TreeNodeRow } from './lineageSync'
+import { mergedStatus, type MergeStatusRule } from './lineageMergeStatus'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // מנוע המיזוג בעץ הדורות — כולל המפל.
@@ -304,7 +305,7 @@ async function mergeOne(
   db: SupabaseClient,
   keepId: string,
   mergeIds: string[],
-  ctx: { batchId: string; userId?: string | null; source: 'manual' | 'cascade' },
+  ctx: { batchId: string; userId?: string | null; source: 'manual' | 'cascade'; statusRule?: MergeStatusRule },
 ): Promise<{ children: number; beneficiaries: number }> {
   let children = 0
   let beneficiaries = 0
@@ -318,11 +319,13 @@ async function mergeOne(
   //
   // אם *מישהו* מהקבוצה מאושר, השורד מאושר.
   let absorbedVerified = false
+  const absorbedStatuses: (string | null)[] = []
 
   // 🔴 מצב השורד *לפני* השלב — לביטול מלא (12.10). המיזוג משנה לשורד שם
   // וסטטוס (קידום ל-verified, שם נבחר), והביטול לא החזיר אותם.
+  // פרטי הדחייה נשמרים גם הם: הכלל 'any-verified' יכול להוציא שורד נדחה מהדחייה.
   const { data: keepBefore } = await db.from('lineage_nodes')
-    .select('name, status').eq('id', keepId).maybeSingle()
+    .select('name, status, rejection_reason, rejected_at, rejected_by').eq('id', keepId).maybeSingle()
 
   for (const mid of mergeIds) {
     // ⚡ שלוש הפעולות הראשונות עצמאיות זו מזו — רצות במקביל (Promise.all) במקום
@@ -348,7 +351,9 @@ async function mergeOne(
 
     children += kids?.length ?? 0
     beneficiaries += bens?.length ?? 0
-    if (((node as { status?: string | null } | null)?.status ?? '') === 'verified') absorbedVerified = true
+    const absorbedStatus = (node as { status?: string | null } | null)?.status ?? null
+    absorbedStatuses.push(absorbedStatus)
+    if (absorbedStatus === 'verified') absorbedVerified = true
 
     // ⚠️ הרישום נכתב לפני המחיקה. אם הכתיבה נכשלת — לא מוחקים, כי מחיקה בלי
     // רישום היא בדיוק המצב הבלתי-הפיך שהיומן נועד למנוע.
@@ -393,9 +398,21 @@ async function mergeOne(
     }
   }
 
-  // ⚠️ רק כלפי מעלה, ורק אם השורד אינו נדחה. צומת שנדחה בהחלטה מפורשת אינו
-  // מתאושש ממיזוג — דחייה היא הכרעה, לא מצב ביניים.
-  if (absorbedVerified) {
+  // 🔗 (03.12) כלל מפורש מהמסך "עץ הדורות": מאושר אם אחד מאושר, נדחה רק אם
+  // כולם נדחו, אחרת ממתין. מצב השורד הקודם נשמר ב-_keep_before, והביטול מחזיר אותו.
+  if (ctx.statusRule === 'any-verified') {
+    const final = mergedStatus([(keepBefore as { status?: string | null } | null)?.status ?? null, ...absorbedStatuses])
+    const { data: keepNow } = await db.from('lineage_nodes').select('status').eq('id', keepId).maybeSingle()
+    if (((keepNow as { status?: string | null } | null)?.status ?? '') !== final) {
+      const patch = final === 'rejected'
+        ? { status: final }
+        : { status: final, rejection_reason: null, rejected_at: null, rejected_by: null }
+      const { error } = await db.from('lineage_nodes').update(patch).eq('id', keepId)
+      if (error) console.error('[lineageMerge] עדכון הסטטוס אחרי המיזוג נכשל:', error.message)
+    }
+  // ⚠️ ברירת המחדל: רק כלפי מעלה, ורק אם השורד אינו נדחה. צומת שנדחה בהחלטה
+  // מפורשת אינו מתאושש ממיזוג — דחייה היא הכרעה, לא מצב ביניים.
+  } else if (absorbedVerified) {
     const { data: keep } = await db.from('lineage_nodes').select('status').eq('id', keepId).maybeSingle()
     const cur = (keep as { status?: string | null } | null)?.status ?? ''
     if (cur !== 'verified' && cur !== 'rejected') {
@@ -528,6 +545,11 @@ export async function mergeWithCascade(
      * מהשורש. הריצה האחת בסוף היא ביטוח, לא צורך.
      */
     skipRecalc?: boolean
+    /**
+     * כלל הסטטוס של המיזוג שהמשתמש ביקש (לא של המפל). נשלח רק מ"עץ הדורות"
+     * (app/admin/lineage/new-tree). בלעדיו — ההתנהגות הקיימת. ראו lib/lineageMergeStatus.
+     */
+    statusRule?: MergeStatusRule
   },
 ): Promise<MergeResult> {
   const ctx = { batchId: opts.batchId, userId: opts.userId }
@@ -540,6 +562,7 @@ export async function mergeWithCascade(
   for (const step of plan.steps) {
     const r = await mergeOne(db, step.keepId, step.mergeIds, {
       ...ctx, source: step.direction === 'requested' ? 'manual' : 'cascade',
+      statusRule: step.direction === 'requested' ? opts.statusRule : undefined,
     })
     children += r.children
     beneficiaries += r.beneficiaries
@@ -582,7 +605,10 @@ export async function undoMergeBatch(db: SupabaseClient, batchId: string): Promi
     const raw = (r as { merged_node: Record<string, unknown> }).merged_node
     if (!raw?.id) continue
     // שדות העזר אינם עמודות — מוסרים לפני השחזור.
-    const { _refs, _keep_before, ...node } = raw as Record<string, unknown> & { _refs?: MovedRefs; _keep_before?: { name?: string; status?: string } | null }
+    const { _refs, _keep_before, ...node } = raw as Record<string, unknown> & {
+      _refs?: MovedRefs
+      _keep_before?: { name?: string; status?: string; rejection_reason?: string | null; rejected_at?: string | null; rejected_by?: string | null } | null
+    }
     // ⚠️ upsert ולא insert: ריצת ביטול שנקטעה באמצע לא תיפול על "כבר קיים"
     // ותשאיר את שאר השרשרת בלי שחזור.
     const { error } = await db.from('lineage_nodes').upsert(node, { onConflict: 'id' })
@@ -604,7 +630,10 @@ export async function undoMergeBatch(db: SupabaseClient, batchId: string): Promi
     // ולכן המצב המוקדם ביותר הוא שנכתב אחרון.
     const keepId = (r as { keep_id?: string }).keep_id
     if (keepId && _keep_before?.name) {
-      await db.from('lineage_nodes').update({ name: _keep_before.name, status: _keep_before.status ?? 'pending' }).eq('id', keepId)
+      const patch: Record<string, unknown> = { name: _keep_before.name, status: _keep_before.status ?? 'pending' }
+      // פרטי הדחייה — רק ברשומות שנשמרו איתם (03.12 ואילך).
+      for (const k of ['rejection_reason', 'rejected_at', 'rejected_by'] as const) if (k in _keep_before) patch[k] = _keep_before[k] ?? null
+      await db.from('lineage_nodes').update(patch).eq('id', keepId)
     }
 
     await db.from('lineage_merge_log').update({ undone_at: new Date().toISOString() })
