@@ -22,7 +22,9 @@ describe('registrantGeneration / tooFewGenerations', () => {
   })
   it('פחות משבעה = טעות; שבעה ומעלה תקין; בלי שרשרת אין קביעה', () => {
     expect(tooFewGenerations(4)).toBe(true)
-    expect(tooFewGenerations(6)).toBe(true)
+    expect(tooFewGenerations(5)).toBe(true)
+    // 🔴 03.12 ערב: דור 6 לא נדחה (נשאר בממתין לאישור ראשוני)
+    expect(tooFewGenerations(6)).toBe(false)
     expect(tooFewGenerations(7)).toBe(false)
     expect(tooFewGenerations(null)).toBe(false)
   })
@@ -50,8 +52,8 @@ describe('generationsStatus', () => {
     expect(r).toEqual({ eligibility_status: 'deep_review', deep_review_reason: 'דור 3 אינו תואם' })
   })
   it('תיקון שעדיין פחות משבעה → נשאר נדחה', async () => {
-    const r = await generationsStatus({ status: 'rejected', reason: tooFewReason(4) }, 6, pass)
-    expect(r).toEqual({ eligibility_status: 'rejected', deep_review_reason: tooFewReason(6) })
+    const r = await generationsStatus({ status: 'rejected', reason: tooFewReason(4) }, 5, pass)
+    expect(r).toEqual({ eligibility_status: 'rejected', deep_review_reason: tooFewReason(5) })
   })
   it('נדחה מסיבה אחרת לא משתחרר ולא נדרס', async () => {
     expect(await generationsStatus({ status: 'rejected', reason: 'החלטת מזכירות' }, 8, pass)).toBeNull()
@@ -86,8 +88,9 @@ describe('registrationGeneration (דור הנרשם ברישום)', () => {
     expect(registrationGeneration(null, 5, 1)).toBe(6)
     expect(registrationGeneration(null, null, 0)).toBeNull()
   })
-  it('דור 6 אמיתי עדיין נדחה', async () => {
+  it('דור 5 נדחה, דור 6 לא (03.12 ערב)', async () => {
     const { registrationGeneration } = await import('./minGenerations')
-    expect(tooFewGenerations(registrationGeneration(chainTo(6), 5, 1))).toBe(true)
+    expect(tooFewGenerations(registrationGeneration(chainTo(5), 4, 1))).toBe(true)
+    expect(tooFewGenerations(registrationGeneration(chainTo(6), 5, 1))).toBe(false)
   })
 })

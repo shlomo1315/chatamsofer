@@ -12,6 +12,12 @@
 
 export const MIN_GENERATIONS = 7
 
+/**
+ * 🔴 שלמה, 03.12 ערב: בינתיים נדחה רק דור 5 ומטה. דור 6 נשאר ב"ממתין לאישור
+ * ראשוני" — ברישום, בתיקון מהקישור, בריצה השעתית ובחסימת ההגשה.
+ */
+export const REJECT_MAX_GENERATION = 5
+
 const REASON_PREFIX = 'פחות משבעה דורות'
 export const TOO_FEW_PREFIX = REASON_PREFIX
 
@@ -26,9 +32,9 @@ export function registrantGeneration(chain: unknown): number | null {
   return max > 0 ? max : null
 }
 
-/** true = דווח דור נמוך מ-7. בלי שרשרת אין קביעה (null → false). */
+/** true = דווח דור 5 ומטה (REJECT_MAX_GENERATION). בלי שרשרת אין קביעה (null → false). */
 export function tooFewGenerations(generation: number | null | undefined): boolean {
-  return typeof generation === 'number' && generation > 0 && generation < MIN_GENERATIONS
+  return typeof generation === 'number' && generation > 0 && generation <= REJECT_MAX_GENERATION
 }
 
 /** הסיבה שנשמרת ב-deep_review_reason של כרטסת שנדחתה. */

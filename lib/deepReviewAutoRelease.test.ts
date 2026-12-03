@@ -62,7 +62,7 @@ describe('autoReleaseDeepReview', () => {
       ben('ok-gate', 'n5', 'דילוג דורות'),
       ben('bad', 'y5', 'דילוג דורות'),
       ben('manual', 'n5', 'לבדוק מול הרב'),
-      ben('short', 'n5', 'דילוג דורות', [{ generation: 6, name: 'נרשם' }]),
+      ben('short', 'n5', 'דילוג דורות', [{ generation: 5, name: 'נרשם' }]),
     ])
     const r = await autoReleaseDeepReview(db, { userId: 'u1', source: 'test' })
     expect(r).toEqual({ released: 2, failed: 0 })

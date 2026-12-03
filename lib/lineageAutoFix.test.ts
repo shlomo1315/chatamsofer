@@ -66,10 +66,10 @@ describe('תיקון באזור האישי — לאן הכרטסת חוזרת', 
   })
 
   it('פחות משבעה דורות: נדחית ולא עוברת', async () => {
-    tree = nodes([1, 2, 3, 4, 5, 6])
-    applyChain.mockResolvedValue({ movedTo: 'n6' })
+    tree = nodes([1, 2, 3, 4, 5])
+    applyChain.mockResolvedValue({ movedTo: 'n5' })
     const { db, updates } = fakeDb('deep_review')
-    const r = await autoApplyLineageFix(db, 'b1', chainOf(6))
+    const r = await autoApplyLineageFix(db, 'b1', chainOf(5))
     expect(r.tooFew).toBe(true)
     expect(updates[0]).toMatchObject({ eligibility_status: 'rejected' })
   })

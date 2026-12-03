@@ -64,9 +64,9 @@ describe('planDeepReviewRecheck', () => {
 
   // 🔴 #642: תיקון תקין לפי הקובץ אבל פחות משבעה דורות — לא משתחרר.
   it('סדר דורות שעובר את השער אבל קצר משבעה דורות נשאר, עם הסיבה הנכונה', () => {
-    const p = planDeepReviewRecheck([ben('short', 'n6', WRONG_REASON)], byId, approved)
+    const p = planDeepReviewRecheck([ben('short', 'n5', WRONG_REASON)], byId, approved)
     expect(p.release).toEqual([])
-    expect(p.reasonUpdate).toEqual([{ ben: expect.objectContaining({ id: 'short' }), reason: 'פחות משבעה דורות (דווח דור 6, המינימום הוא דור 7)' }])
+    expect(p.reasonUpdate).toEqual([{ ben: expect.objectContaining({ id: 'short' }), reason: 'פחות משבעה דורות (דווח דור 5, המינימום הוא דור 7)' }])
   })
 
   it('דורות שהוקלדו ידנית מתחת לצומת נספרים', () => {
