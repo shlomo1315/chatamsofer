@@ -17,8 +17,8 @@ export const maxDuration = 60
 // וזיהוי לפי שם (Card/Magnetic, Amount/Balance).
 // ─────────────────────────────────────────────────────────────────────────────
 
-const cardKey = (k: string) => /magnetic|card/i.test(k) && !/id$/i.test(k)
-const amountKey = (k: string) => /freeamount|balance|yitra/i.test(k)
+const cardKey = (k: string) => /cardscount|magnetic/i.test(k)
+const amountKey = (k: string) => /^ytra$|freeamount|balance/i.test(k)
 
 export async function GET() {
   if (!(await requireStaff(['admin']))) return NextResponse.json({ error: 'אין הרשאה' }, { status: 403 })
@@ -49,13 +49,16 @@ export async function GET() {
   const byStatus: Record<string, number> = {}
   const groups: Record<string, number> = {}
   const top: { name: string; balance: number }[] = []
+  const hol = { families: 0, withCard: 0, cards: 0, withBalance: 0, balance: 0 }
   for (const r of rows) {
-    const hasCard = cKeys.some(k => String(r[k] ?? '').replace(/\D/g, '').length >= 6)
+    const g = String(r.Groupe ?? r.Group ?? r.GroupName ?? '')
+    // ⚠️ GetClient_Table מחזירה CardsCount (מספר) ולא את מספר הכרטיס עצמו.
+    const hasCard = Number(r.CardsCount ?? 0) > 0
     const bal = aKeys.reduce((s, k) => s + (parseNedarimAmount(r[k]) ?? 0), 0)
     if (hasCard) withCard++
     if (bal > 0) { withBalance++; totalBalance += bal; top.push({ name: String(r.ClientName ?? r.LastName ?? r.Name ?? ''), balance: bal }) }
-    const g = String(r.Groupe ?? r.Group ?? r.GroupName ?? '')
     groups[g] = (groups[g] ?? 0) + 1
+    if (g === 'חלוקת חגים') { hol.families++; if (hasCard) { hol.withCard++; hol.cards += Number(r.CardsCount ?? 0) || 1 } if (bal > 0) { hol.withBalance++; hol.balance += bal } }
     const zeout = normalizeZeout(r.Zeout ?? r.ZeoutNumber ?? r.Tz ?? '')
     const o = zeout ? ours.get(zeout) : undefined
     if (!o) notOurs++
@@ -63,6 +66,7 @@ export async function GET() {
   }
 
   return NextResponse.json({
+    mosadId: creds.mosadId, holidayGroup: { ...hol, balance: Math.round(hol.balance * 100) / 100 },
     total: rows.length, reportedTotal: table.total, keys, cardKeys: cKeys, amountKeys: aKeys,
     sample: rows[0] ? Object.fromEntries(Object.entries(rows[0]).map(([k, v]) => [k, /zeout|tz|phone|tel|mail|address|name/i.test(k) ? '***' : v])) : null,
     withCard, withBalance, totalBalance: Math.round(totalBalance * 100) / 100,
