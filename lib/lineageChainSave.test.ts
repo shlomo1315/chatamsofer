@@ -338,16 +338,12 @@ describe('תיקון שם בדור קיים וחישוב מחדש של הבדי�
     expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'pending', deep_review_reason: null }, id: 'b1' })
   })
 
-  it('קישור: תיקון בעייתי (פחות משבעה דורות) — נשאר בבדיקה מעמיקה עם הסיבה הנכונה', async () => {
-    const SHORT: Node[] = TREE
+  // 🔴 03.12 ערב: דור 6 כבר לא נדחה ולא נשאר בבדיקה מעמיקה — חוזר לממתין לאישור ראשוני.
+  it('קישור: תיקון שמגיע לדור 6 — חוזר לממתין לאישור ראשוני', async () => {
     const { db, updates } = fakeDb({ ...BEN, lineage_node_id: 'n6', eligibility_status: 'deep_review' })
-    const res = await saveChainFromLink(db, { ...deps(SHORT, 'n6'), gate: pass }, inv, chain('א', 'ב', 'ג', 'ד', 'ה'), approvedAll)
-    expect(res).toMatchObject({ ok: true, applied: true, status: 'deep_review' })
-    expect(updates).toContainEqual({
-      table: 'beneficiaries',
-      row: { eligibility_status: 'deep_review', deep_review_reason: 'פחות משבעה דורות (דווח דור 6, המינימום הוא דור 7)' },
-      id: 'b1',
-    })
+    const res = await saveChainFromLink(db, { ...deps(TREE, 'n6'), gate: pass }, inv, chain('א', 'ב', 'ג', 'ד', 'ה'), approvedAll)
+    expect(res).toMatchObject({ ok: true, applied: true, status: 'pending' })
+    expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'pending', deep_review_reason: null }, id: 'b1' })
   })
 
   it('קישור: דור משותף למעלה לא משתנה בעץ', async () => {

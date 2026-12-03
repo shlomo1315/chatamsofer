@@ -105,7 +105,7 @@ describe('דף העריכה: תיקון דור 5 שהוקלד ידנית', () =>
   })
 
   it('עריכה מאוחרת שמשאירה פחות משבעה דורות — נדחה', async () => {
-    const row = await save({ ...HIRSCH, lineage_chain: TYPED_CHAIN.slice(0, 6) }, { lineage_node_id: 'n5', lineage_manual: [] })
+    const row = await save({ ...HIRSCH, lineage_chain: TYPED_CHAIN.slice(0, 5) }, { lineage_node_id: 'n5', lineage_manual: [] })
     expect(row.eligibility_status).toBe('rejected')
     expect(row.deep_review_reason).toContain('פחות משבעה דורות')
   })
