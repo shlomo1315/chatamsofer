@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { Loader2, Check, X, Pencil, AlertTriangle } from 'lucide-react'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -81,11 +82,17 @@ export default function CenterCellEditor({
     )
   }
 
-  return (
-    <div className="relative">
-      <div className="absolute right-0 top-0 z-30 w-64 rounded-xl border border-slate-300 bg-white p-2.5 shadow-lg">
-        <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-[11px] font-extrabold text-slate-700">שיוך מוקד</span>
+  const close = () => { setOpen(false); setConfirmId(null) }
+
+  // 🔴 03.12: חלונית צמודה לשורה נחתכה בתוך הטבלה (overflow) — בשורה האחרונה
+  // אי אפשר היה לגלול לרשימת המוקדים. חלון באמצע המסך, ב-portal ל-body.
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
+      onClick={e => { e.stopPropagation(); if (e.target === e.currentTarget && !busy) close() }}>
+      <div dir="rtl" role="dialog" aria-modal="true"
+        className="flex max-h-[85vh] w-full max-w-sm flex-col rounded-2xl border border-slate-300 bg-white p-4 shadow-2xl">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-sm font-extrabold text-slate-700">שיוך מוקד</span>
           <button type="button" onClick={() => { setOpen(false); setConfirmId(null) }}
             className="rounded p-0.5 text-slate-400 hover:bg-slate-100" aria-label="סגירה">
             <X size={13} />
@@ -104,7 +111,7 @@ export default function CenterCellEditor({
           <p className="mb-1.5 rounded-lg bg-rose-50 px-2 py-1 text-[10.5px] font-semibold text-rose-700">{err}</p>
         )}
 
-        <div className="max-h-56 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {centers.length === 0 && (
             <p className="px-1 py-2 text-[11px] text-slate-400">אין מוקדים פתוחים בחלוקה זו</p>
           )}
@@ -142,6 +149,7 @@ export default function CenterCellEditor({
           </p>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
