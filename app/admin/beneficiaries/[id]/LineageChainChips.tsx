@@ -4,6 +4,7 @@ import { Loader2, AlertTriangle, Undo2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { genColor, asGenStatus } from '@/lib/lineageDeviation'
 import s from './LineageChainChips.module.css'
+import { clusterSimilarKids } from '@/lib/lineageKidClusters'
 // דור בשרשרת: שם, מספר דור, סטטוס הצומת בעץ, ותגית בן/חתן.
 export interface ChainGen {
   generation: number
@@ -91,19 +92,23 @@ export default function LineageChainChips({
   // שני הדורות שהוא באמת צריך (הנבחר + שמעליו) מ-/api/admin/lineage/generation.
   const [pickerNodes, setPickerNodes] = useState<TreeNode[]>([])
   const [loadingNodes, setLoadingNodes] = useState(false)
+  // 🔗 (03.12) מיזוג כפולים מתוך הבורר: סימון ידני + הצעות לפי דמיון שם.
+  const [mMarked, setMMarked] = useState<Set<string>>(new Set())
+  const [mForm, setMForm] = useState<{ ids: string[]; keepId: string; name: string } | null>(null)
+  const [merging, setMerging] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (pickerGen == null) return
     let cancelled = false
-    setLoadingNodes(true)
-    setPickerNodes([])
-    fetch(`/api/admin/lineage/generation?gen=${pickerGen}`)
+    void Promise.resolve().then(() => { if (!cancelled) setLoadingNodes(true) })
+    fetch(`/api/admin/lineage/generation?gen=${pickerGen}`, { cache: 'no-store' })
       .then(r => r.ok ? r.json() : { nodes: [] })
       .then(d => { if (!cancelled) setPickerNodes(d.nodes ?? []) })
       .catch(() => { if (!cancelled) setPickerNodes([]) })
       .finally(() => { if (!cancelled) setLoadingNodes(false) })
     return () => { cancelled = true }
-  }, [pickerGen])
+  }, [pickerGen, reloadKey])
 
   // צבע אוטומטי לפי סטטוס הצומת בעץ — בכל דור (כולל מעל 5). דור 1 (חתם סופר)
   // תמיד מאושר. override ידני ('green'→ירוק, 'red'→אדום) גובר.
@@ -193,6 +198,52 @@ export default function LineageChainChips({
       .slice(0, 60)
   }, [pickerGen, q, pickerNodes, prevGenNodeIds, prevGenUnresolved])
 
+  // 🔗 כפולים בין האפשרויות — לפי דמיון שם (גם "קורניצר"/"קורניצער"), רק
+  // בין אחים של אותו הורה. הקבוצות מוצגות ראשונות, וכל השאר אחריהן.
+  const pickerGroups = useMemo(() => {
+    const byParent = new Map<string, TreeNode[]>()
+    for (const n of pickerOptions) {
+      const k = n.parent_id ?? ''
+      byParent.set(k, [...(byParent.get(k) ?? []), n])
+    }
+    const prevName = pickerGen == null ? '' : gens.find(g => g.generation === pickerGen - 1)?.name ?? ''
+    const clusters: string[][] = []
+    for (const list of byParent.values()) {
+      if (list.length < 2) continue
+      for (const c of clusterSimilarKids(list.map(n => ({ id: n.id, name: n.name, status: n.status ?? null })), prevName))
+        clusters.push(c.ids)
+    }
+    const inCl = new Set(clusters.flat())
+    return { clusters, rest: pickerOptions.filter(n => !inCl.has(n.id)) }
+  }, [pickerOptions, pickerGen, gens])
+
+  const openPickerMerge = (ids: string[]) => {
+    const nodes = ids.map(id => pickerNodes.find(n => n.id === id)).filter((n): n is TreeNode => !!n)
+    if (nodes.length < 2) return
+    // השורד: מאושר קודם, אחר כך הנוכחי בשרשרת (אם הוא בקבוצה), אחר כך הראשון.
+    const curName = norm(pickerCur?.name ?? '')
+    const keep = nodes.find(n => n.status === 'verified') ?? nodes.find(n => norm(n.name) === curName) ?? nodes[0]
+    setMForm({ ids: nodes.map(n => n.id), keepId: keep.id, name: keep.name })
+    setErr('')
+  }
+  const doPickerMerge = async () => {
+    if (!mForm || mForm.name.trim().length < 2) return
+    setMerging(true); setErr('')
+    try {
+      const res = await fetch('/api/admin/lineage/merge', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keepId: mForm.keepId, mergeIds: mForm.ids.filter(x => x !== mForm.keepId), finalName: mForm.name.trim(), cascadeUp: false }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) { setErr(d.error ?? 'המיזוג נכשל'); return }
+      setMForm(null); setMMarked(new Set()); setSel(null)
+      setReloadKey(k => k + 1)
+      router.refresh()
+    } catch { setErr('שגיאת תקשורת') }
+    finally { setMerging(false) }
+  }
+  const toggleMMark = (id: string) => setMMarked(prev => { const nx = new Set(prev); if (nx.has(id)) nx.delete(id); else nx.add(id); return nx })
+
   // שיוך הצאצא לצומת שנבחר לדור מסוים — מחליף את הדור הזה ומעלה, ושומר את
   // הדורות שמתחת (atGeneration). השרשרת ממוזגת ונגזרת מחדש בשרת.
   const assign = async (nodeId: string) => {
@@ -249,7 +300,7 @@ export default function LineageChainChips({
   gens.forEach(g => { const c = colorOf(g); total[c === 'green' ? 'g' : c === 'orange' ? 'o' : 'r']++ })
   const pickerCur = pickerGen == null ? undefined : gens.find(g => g.generation === pickerGen)
   const pickerPrev = pickerGen == null ? undefined : gens.find(g => g.generation === pickerGen - 1)
-  const closePicker = () => { if (!assigning) { setPickerGen(null); setSel(null) } }
+  const closePicker = () => { if (!assigning && !merging) { setPickerGen(null); setSel(null); setMForm(null); setMMarked(new Set()) } }
   const confirmPick = () => {
     if (sel == null) { closePicker(); return }
     const n = pickerOptions.find(o => o.id === sel)
@@ -368,6 +419,33 @@ export default function LineageChainChips({
 
             {err && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-2">{err}</p>}
 
+            {mForm ? (
+              <div className={s.mform} role="region" aria-label="מיזוג כפולים">
+                <b>מיזוג {mForm.ids.length} רשומות לאדם אחד</b>
+                <span className={s.mhint}>בחר איזו רשומה נשארת. הילדים והמשפחות של השאר עוברים אליה.</span>
+                {mForm.ids.map(id => pickerNodes.find(n => n.id === id)).filter((n): n is TreeNode => !!n).map(n => (
+                  <button key={n.id} type="button" role="radio" aria-checked={mForm.keepId === n.id} disabled={merging}
+                    className={`${s.cand} ${mForm.keepId === n.id ? s.selM : ''}`}
+                    onClick={() => setMForm({ ...mForm, keepId: n.id, name: n.name })}>
+                    <span className={s.radio} /><b>{n.name}</b>
+                    <small>{(n.status ?? '') === 'verified' ? 'מאושר' : 'ממתין'}</small>
+                  </button>
+                ))}
+                <label className={s.mname}>
+                  <span>השם שיישאר</span>
+                  <input value={mForm.name} maxLength={200} disabled={merging}
+                    onChange={e => setMForm({ ...mForm, name: e.target.value })}
+                    onKeyDown={e => { if (e.key === 'Enter') void doPickerMerge() }} />
+                </label>
+                <div className={s.macts}>
+                  <button type="button" className={s.mgo} disabled={merging || mForm.name.trim().length < 2} onClick={() => void doPickerMerge()}>
+                    {merging ? 'ממזג…' : `מזג ${mForm.ids.length} לאחד`}
+                  </button>
+                  <button type="button" className={s.mx} disabled={merging} onClick={() => setMForm(null)}>חזרה</button>
+                </div>
+              </div>
+            ) : (
+            <>
             <div className={s.cands} role="radiogroup">
               {pickerCur && (
                 <button type="button" role="radio" aria-checked={sel == null}
@@ -379,22 +457,55 @@ export default function LineageChainChips({
                 <div className={s.empty}><Loader2 size={14} className="animate-spin" /> טוען צמתים…</div>
               ) : pickerOptions.length === 0 ? (
                 <div className={s.empty}>{q.trim() ? 'לא נמצאו צמתים תואמים' : `אין צמתים מאומתים בדור ${pickerGen}`}</div>
-              ) : pickerOptions.map(n => (
-                <button key={n.id} type="button" role="radio" aria-checked={sel === n.id} disabled={assigning}
-                  className={`${s.cand} ${sel === n.id ? s.sel : ''}`} onClick={() => setSel(n.id)}>
-                  <span className={s.radio} /><b>{n.name}</b>
-                  {/* ⚠️ הסטטוס גלוי: מאז שגם ממתינים מוצעים, צריך לדעת שהצומת
-                      שנבחר עדיין לא אושר — אחרת השיוך נראה סופי והוא לא. */}
-                  <small>{(n.status ?? '') === 'verified' ? 'מאושר' : 'ממתין'}</small>
-                </button>
-              ))}
+              ) : (() => {
+                const cand = (n: TreeNode) => (
+                  <div key={n.id} className={s.candRow}>
+                    <button type="button" role="radio" aria-checked={sel === n.id} disabled={assigning}
+                      className={`${s.cand} ${sel === n.id ? s.sel : ''}`} onClick={() => setSel(n.id)}>
+                      <span className={s.radio} /><b>{n.name}</b>
+                      {/* ⚠️ הסטטוס גלוי: מאז שגם ממתינים מוצעים, צריך לדעת שהצומת
+                          שנבחר עדיין לא אושר — אחרת השיוך נראה סופי והוא לא. */}
+                      <small>{(n.status ?? '') === 'verified' ? 'מאושר' : 'ממתין'}</small>
+                    </button>
+                    <button type="button" className={`${s.mchk} ${mMarked.has(n.id) ? s.mon : ''}`}
+                      aria-pressed={mMarked.has(n.id)} title="סמן למיזוג" aria-label={`סמן למיזוג: ${n.name}`}
+                      onClick={() => toggleMMark(n.id)}>{mMarked.has(n.id) ? '✓' : ''}</button>
+                  </div>
+                )
+                return (
+                  <>
+                    {pickerGroups.clusters.map(ids => (
+                      <div key={ids.join(',')} className={s.dupBox}>
+                        <div className={s.dupH}>
+                          <b>🔗 נראה כמו אותו אדם · {ids.length}</b>
+                          {/* לחיצה צובעת את כולם כמסומנים; מוסיפים/מורידים בריבוע שליד כל שם, וממזגים מהסרגל. */}
+                          <button type="button" className={s.mgo} disabled={assigning || merging} onClick={() => setMMarked(new Set(ids))}>סמן את {ids.length} למיזוג</button>
+                        </div>
+                        {ids.map(id => pickerOptions.find(n => n.id === id)).filter((n): n is TreeNode => !!n).map(cand)}
+                      </div>
+                    ))}
+                    {pickerGroups.rest.map(cand)}
+                  </>
+                )
+              })()}
             </div>
+            {mMarked.size > 0 && (
+              <div className={s.mbar}>
+                <b>{mMarked.size} מסומנים למיזוג</b>
+                <button type="button" className={s.mgo} disabled={mMarked.size < 2 || merging} onClick={() => openPickerMerge([...mMarked])}>
+                  {mMarked.size < 2 ? 'סמן עוד אחד' : `מזג ${mMarked.size} לאחד`}
+                </button>
+                <button type="button" className={s.mx} onClick={() => setMMarked(new Set())}>נקה</button>
+              </div>
+            )}
+            </>
+            )}
             </>
             )}
 
             <div className={s.acts}>
               <button type="button" className={s.x} onClick={closePicker} disabled={assigning}>ביטול</button>
-              <button type="button" className={s.go} onClick={confirmPick} disabled={assigning || prevGenUnresolved}>שייך לדור הזה</button>
+              <button type="button" className={s.go} onClick={confirmPick} disabled={assigning || merging || !!mForm || prevGenUnresolved}>שייך לדור הזה</button>
             </div>
           </div>
         </div>

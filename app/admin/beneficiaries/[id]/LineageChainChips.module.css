@@ -187,3 +187,27 @@
   font-size:var(--t-xs);font-weight:700;color:var(--ink-3);cursor:pointer}
 .addhere:hover{background:var(--paper);color:var(--ink)}
 .addhere:disabled{opacity:.4;cursor:not-allowed}
+
+/* ---- מיזוג כפולים מתוך הבורר (03.12) ---- */
+.candRow{display:flex;gap:6px;align-items:stretch}
+.candRow .cand{flex:1;min-width:0}
+.mchk{flex:none;width:44px;border:1.5px dashed #b9a9d6;border-radius:12px;background:var(--surface);color:#fff;font-weight:900;font-size:16px;cursor:pointer}
+.mchk:hover{border-color:#5b3a8c}
+.mchk.mon{background:#5b3a8c;border:1.5px solid #5b3a8c}
+.dupBox{border:2px solid #5b3a8c;background:#f4effa;border-radius:14px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.dupH{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px}
+.dupH b{color:#5b3a8c;font-size:var(--t-s)}
+.mgo{background:#5b3a8c;color:#fff;border:1px solid #5b3a8c;border-radius:10px;padding:6px 14px;font-weight:800;cursor:pointer;min-height:36px;font-size:var(--t-s)}
+.mgo:disabled{opacity:.5;cursor:default}
+.mx{background:var(--surface);border:1px solid var(--hair);border-radius:10px;padding:6px 14px;font-weight:700;cursor:pointer;min-height:36px;font-size:var(--t-s)}
+.mbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;background:#14213D;color:#fff;border-radius:12px;padding:8px 10px}
+.mbar b{margin-inline-end:auto;font-size:var(--t-s)}
+.mform{display:flex;flex-direction:column;gap:6px;max-height:340px;overflow-y:auto}
+.mform>b{font-size:var(--t-m);color:#5b3a8c}
+.mhint{font-size:var(--t-xs);color:var(--ink-3)}
+.cand.selM{border-color:#5b3a8c;background:#f4effa}
+.cand.selM .radio{box-shadow:inset 0 0 0 5px #5b3a8c}
+.mname{display:flex;flex-direction:column;gap:4px;font-size:var(--t-xs);font-weight:700;color:var(--ink-3);margin-top:4px}
+.mname input{margin-bottom:0}
+.macts{display:flex;gap:8px}
+.macts .mgo{flex:1;min-height:44px}

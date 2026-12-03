@@ -172,6 +172,27 @@ export async function POST(req: NextRequest) {
   if (loaded.error) return NextResponse.json({ error: 'שגיאה בטעינת העץ' }, { status: 500 })
   const nodes = loaded.rows
 
+  // 🔗 (03.12) "לא אותו אדם" — הצעת מיזוג לפי דמיון שם שהמנהל דחה. נשמר לכל
+  // זוג בקבוצה, כך שההצעה לא חוזרת. רק אחים (אותו הורה) — זו ההצעה היחידה שמוצגת.
+  if (body.action === 'not-dup') {
+    const raw = (body as { nodeIds?: unknown }).nodeIds
+    const ids = Array.isArray(raw) ? [...new Set(raw.filter((x): x is string => typeof x === 'string'))].slice(0, 50) : []
+    if (ids.length < 2) return NextResponse.json({ error: 'יש לבחור לפחות שניים' }, { status: 400 })
+    const sel = ids.map(id => nodes.find(n => n.id === id))
+    if (sel.some(n => !n)) return NextResponse.json({ error: 'אחד הדורות לא נמצא — המסך יתרענן' }, { status: 404 })
+    if (new Set(sel.map(n => n!.parent_id)).size !== 1) return NextResponse.json({ error: 'אפשר לסמן רק אחים תחת אותו אב' }, { status: 400 })
+    const rows: { node_a: string; node_b: string; created_by: string }[] = []
+    for (let i = 0; i < ids.length; i++)
+      for (let j = i + 1; j < ids.length; j++) {
+        const [a, b] = [ids[i], ids[j]].sort()
+        rows.push({ node_a: a, node_b: b, created_by: staff.userId })
+      }
+    const { error } = await admin.from('lineage_not_duplicates').upsert(rows, { onConflict: 'node_a,node_b' })
+    if (error) return NextResponse.json({ error: 'השמירה נכשלה' }, { status: 500 })
+    await logActivity(admin, { userId: staff.userId, action: 'lineage_not_duplicate', entityType: 'lineage_node', entityId: ids[0], details: { nodeIds: ids, source: 'new-tree' } }).catch(() => {})
+    return NextResponse.json({ ok: true })
+  }
+
   if (body.action === 'approve') {
     const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
     const self = nodes.find(n => n.id === nodeId)
