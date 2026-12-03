@@ -130,7 +130,7 @@ export default function AutoAssignButton({
           <div className="space-y-4">
             <p className="text-sm leading-relaxed text-slate-700">
               כל משפחה שטרם בחרה תשובץ למוקד <strong>בעיר שלה</strong>. בעיר עם כמה
-              מוקדים — למוקד המרכזי (זה שהכי הרבה בחרו בו).
+              מוקדים — לאחד מהם באקראי. בבני ברק — למוקד חזון איש.
             </p>
 
             {/* 🔴 התווית — הסיבה שאפשר להריץ את זה בלי לאבד מידע. */}
