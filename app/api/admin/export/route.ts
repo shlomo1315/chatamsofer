@@ -5,7 +5,7 @@ import { requirePermission, getServiceClient, forbidden } from '@/lib/apiAuth'
 import { buildXlsx, xlsxHeaders, todayStamp, type Column, type CellValue } from '@/lib/xlsx'
 import type { SectionKey } from '@/types'
 import { readAdvFilters, parseColFilters, SORT_COLUMNS, FILTER_COLUMNS } from '@/lib/listParams'
-import { applyAdvFilters } from '@/lib/beneficiariesList'
+import { applyAdvFilters, searchOrs } from '@/lib/beneficiariesList'
 import { BLANK } from '@/lib/tableSort'
 import { addressColumns, addressCells } from '@/lib/exportAddress'
 import { maternityStatusHe, cardMoneyCells } from '@/lib/maternityExport'
@@ -60,16 +60,8 @@ const MAX_ROWS = 50_000   // רשת ביטחון — קובץ גדול מזה א
 // אחרת הקובץ שיורד לא יתאים למה שמוצג במסך — וזה בדיוק הבאג שתוקן כאן.
 const BEN_PENDING_GROUP = ['pending', 'docs_pending', 'docs_returned', 'review']
 const BEN_PENDING_OR = `eligibility_status.in.(${BEN_PENDING_GROUP.join(',')}),eligibility_status.is.null`
-const BEN_SEARCH_COLUMNS = [
-  'full_name', 'family_name', 'id_number', 'phone', 'phone2', 'email',
-  'address', 'city', 'marital_status', 'spouse_name', 'spouse_id_number', 'nedarim_id',
-]
-// ⚠️ ניקוי פסיקים/סוגריים: ב-.or() של PostgREST הם תוחמי תחביר, ושם חיפוש
-// שמכיל אותם היה שובר את השאילתה.
-const benSearchOr = (term: string) => {
-  const safe = term.replace(/[(),]/g, ' ')
-  return BEN_SEARCH_COLUMNS.map(c => `${c}.ilike.%${safe}%`).join(',')
-}
+// החיפוש החופשי — searchOrs מ-lib/beneficiariesList (מילה-מילה), כדי שהקובץ
+// יחזיר בדיוק את מה שהמסך מציג.
 
 /** גיל מתאריך לידה — לעמודת הגיל בקובץ. ריק אם אין/פגום. */
 function ageOf(s?: string | null): number | null {
@@ -161,7 +153,7 @@ export async function GET(request: NextRequest) {
       if (status === 'pending') qy = qy.or(BEN_PENDING_OR)
       else if (status !== 'all') qy = qy.eq('eligibility_status', status)
       if (marital && marital !== 'all') qy = qy.in('marital_status', marital.split(',').filter(Boolean))
-      if (q) qy = qy.or(benSearchOr(q))
+      if (q) for (const f of searchOrs(q)) qy = qy.or(f)
       // 🔴 הסינונים המתקדמים מוחלים דרך *אותה* פונקציה שהמסך משתמש בה.
       // שכפול הלוגיקה כאן הוא בדיוק מה שגרם בעבר לקובץ שאינו תואם למסך.
       if (emailMode && emailMode !== 'all') qy = applyExportEmailFilter(qy as never, emailMode) as typeof qy

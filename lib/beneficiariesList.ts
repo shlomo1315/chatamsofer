@@ -43,8 +43,17 @@ function escapeOr(v: string) {
   return v.replace(/[,()]/g, ' ')
 }
 
-const searchOr = (term: string) =>
-  SEARCH_COLUMNS.map((c) => `${c}.ilike.%${escapeOr(term)}%`).join(',')
+/**
+ * 🔴 חיפוש לפי מילים: "נוימן שלמה" מתפצל ל"נוימן" ול"שלמה", וכל מילה צריכה
+ * להופיע באחת העמודות (בכל סדר). קודם חיפשנו את המחרוזת כולה בתוך עמודה
+ * אחת, ושם מלא עם רווח לא מצא אף תוצאה. כל .or() נפרד = AND ביניהם.
+ */
+export const searchTokens = (term: string) =>
+  escapeOr(term).split(/\s+/).filter(Boolean)
+
+/** מסנני החיפוש (אחד לכל מילה) — משותף למסך ולייצוא לאקסל. */
+export const searchOrs = (term: string) =>
+  searchTokens(term).map((t) => SEARCH_COLUMNS.map((c) => `${c}.ilike.%${t}%`).join(','))
 
 
 /**
@@ -333,7 +342,9 @@ async function getStatusCounts(
   const needsFullCount =
     hasAdvFilters(ctx.adv) ||
     Object.keys(ctx.colFilters).length > 0 ||
-    (ctx.email !== '' && ctx.email !== 'all')
+    (ctx.email !== '' && ctx.email !== 'all') ||
+    // ה-RPC מחפש את המחרוזת כולה; חיפוש של כמה מילים עובר למסלול המלא.
+    searchTokens(ctx.q || '').length > 1
 
   if (!needsFullCount && !countsRpcMissing && ctx.hasSpecialCol) {
     try {
@@ -386,7 +397,7 @@ async function getStatusCounts(
       if (status === 'pending') q = q.or(PENDING_OR)
       else if (status !== 'all') q = q.eq('eligibility_status', status) as StatusQ
       if (ctx.maritalValues.length) q = q.in('marital_status', ctx.maritalValues)
-      if (ctx.q) q = q.or(searchOr(ctx.q))
+      for (const f of searchOrs(ctx.q)) q = q.or(f)
       // 🔴 אותם פילטרים בדיוק כמו הטבלה — אחרת הכרטיס סותר את השורות.
       if (ctx.email && ctx.email !== 'all') q = applyEmailFilter(q as never, ctx.email) as StatusQ
       q = applyColFilters(q as never, ctx.colFilters) as StatusQ
@@ -441,7 +452,7 @@ export async function getBeneficiaries(p: ReturnType<typeof readListParams>, spe
   else if (p.status !== 'all') dataQ = dataQ.eq('eligibility_status', p.status)
   if (maritalValues.length) dataQ = dataQ.in('marital_status', maritalValues)
   if (p.email && p.email !== 'all') dataQ = applyEmailFilter(dataQ, p.email)
-  if (p.q) dataQ = dataQ.or(searchOr(p.q))
+  for (const f of searchOrs(p.q)) dataQ = dataQ.or(f)
   dataQ = applyColFilters(dataQ, p.colFilters)
   // ⚠️ הטיפוס מורחב במפורש — ראו CountQ. שרשור על ה-builder של Supabase
   // מייצר היררכיית טיפוסים עמוקה מדי ל-tsc (TS2589).
@@ -518,7 +529,7 @@ export async function getBeneficiaries(p: ReturnType<typeof readListParams>, spe
       else if (p.status !== 'all') cq = cq.eq('eligibility_status', p.status)
       if (maritalValues.length) cq = cq.in('marital_status', maritalValues)
       if (p.email && p.email !== 'all') cq = applyEmailFilter(cq, p.email)
-      if (p.q) cq = cq.or(searchOr(p.q))
+      for (const f of searchOrs(p.q)) cq = cq.or(f)
       cq = applyColFilters(cq, p.colFilters)
       cq = applyAdvFilters(cq as unknown as AdvQ, p.adv) as unknown as CountQ
       const { count, error: cErr } = await cq
