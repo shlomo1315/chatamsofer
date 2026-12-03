@@ -27,7 +27,9 @@ jobs:
   # 🔴 שער לפני פריסה: בדיקת טיפוסים + כל הבדיקות האוטומטיות.
   # הפריסה (needs) לא מתחילה אם אחת מהן נכשלה — גרסה שבורה לא עולה לאוויר.
   # (קודם בדיקת הטיפוסים רצה *במקביל* לפריסה ולא עצרה אותה, והבדיקות לא רצו בכלל.)
-  checks:
+  # ⚡ (03.12 ערב) בדיקת הטיפוסים והבדיקות האוטומטיות רצות כשני jobs במקביל
+  # (קודם ברצף: ~3.7 דקות → ~2.3).
+  typecheck:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,9 +37,19 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - name: בדיקת טיפוסים
         run: npx tsc --noEmit
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - name: בדיקות אוטומטיות
         run: npx vitest run
 
@@ -85,7 +97,7 @@ jobs:
 
   # 🔴 השער נשמר: החלפת השרת רק אחרי שגם הבדיקות וגם הבנייה הצליחו.
   deploy:
-    needs: [checks, build]
+    needs: [typecheck, tests, build]
     if: ${{ vars.AWS_DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     env:
@@ -113,4 +125,18 @@ jobs:
           task-definition: ${{ steps.render.outputs.task-definition }}
           service: ${{ env.ECS_SERVICE }}
           cluster: ${{ env.ECS_CLUSTER }}
-          wait-for-service-stability: true
+          # ⚡ (03.12 ערב) ההמתנה של ה-action מאטה את הבדיקה בהדרגה עד 2 דקות בין
+          # בדיקה לבדיקה: השרת היה יציב ב-14:39:49 והפריסה הסתיימה רק ב-14:42:15.
+          wait-for-service-stability: false
+
+      - name: המתנה לשרת החדש (בדיקה כל 10 שניות)
+        run: |
+          for i in $(seq 1 90); do
+            out=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" --query "services[0].deployments[?status=='PRIMARY']|[0].rolloutState" --output text)
+            n=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" --query "length(services[0].deployments)" --output text)
+            echo "$i: $out, deployments=$n"
+            if [ "$out" = "FAILED" ]; then echo "הפריסה נכשלה והוחזרה לגרסה הקודמת"; exit 1; fi
+            if [ "$out" = "COMPLETED" ] && [ "$n" = "1" ]; then exit 0; fi
+            sleep 10
+          done
+          echo "עבר זמן ההמתנה"; exit 1
