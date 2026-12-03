@@ -14,15 +14,20 @@ const ben = (id: string, status: string, node: string | null): GapBen => ({
 })
 
 describe('planShortChainToDeepReview', () => {
-  it('ממתין בדור 6 → בדיקה מעמיקה עם סיבה אוטומטית', () => {
-    const p = planShortChainToDeepReview([ben('a', 'pending', 'n6')], byId)
+  it('ממתין בדור 5 → בדיקה מעמיקה עם סיבה אוטומטית', () => {
+    const p = planShortChainToDeepReview([ben('a', 'pending', 'n5')], byId)
     expect(p.map(m => m.ben.id)).toEqual(['a'])
-    expect(p[0].generation).toBe(6)
+    expect(p[0].generation).toBe(5)
     expect(isAutoDeepReason(p[0].reason)).toBe(true)
   })
 
   it('גם "בבדיקה" ודור 3', () => {
     expect(planShortChainToDeepReview([ben('b', 'review', 'n3')], byId)).toHaveLength(1)
+  })
+
+  // 🔴 03.12 ערב: דור 6 נשאר בממתין לאישור ראשוני בינתיים.
+  it('דור 6 לא זז', () => {
+    expect(planShortChainToDeepReview([ben('f', 'pending', 'n6')], byId)).toHaveLength(0)
   })
 
   it('דור 7 ומעלה לא זז', () => {

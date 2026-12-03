@@ -46,7 +46,7 @@ export const dynamic = 'force-dynamic'
  * ⚠️ ההשוואה היא מול beneficiary_id שבסשן החתום — אותו דפוס בדיוק
  * שנעשה ב-holiday-voucher ובשאר נתיבי הפורטל.
  */
-export const REJECTED_ERROR = 'הרישום שלכם במערכת אינו מאושר, ולכן לא ניתן לבחור מוקד. לבירור ניתן לפנות למשרד.'
+export const REJECTED_ERROR = 'ישנה תקלה ברישום שלכם במערכת. עליכם לפנות למשרד.'
 
 async function loadOwnRecipient(
   db: NonNullable<ReturnType<typeof getServiceClient>>,
