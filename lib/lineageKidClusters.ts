@@ -42,22 +42,30 @@ export function wordSkeleton(w: string): string {
   return x.replace(/[אהויע]/g, '').replace(/ך/g, 'כ').replace(/ם/g, 'מ').replace(/ן/g, 'נ').replace(/ף/g, 'פ').replace(/ץ/g, 'צ')
 }
 
-/** מילות השלד של שם, אחרי השמטת תארים, מילות קשר ושמות ההורה. */
-export function nameSkeleton(name: string, parentName = ''): Set<string> {
+/** מילה בשם: הכתיב המקורי והשלד שלה. */
+export interface NameToken { raw: string; sk: string }
+
+/** מילות השם לפי הסדר (כולל חזרות), אחרי השמטת תארים, מילות קשר ושמות ההורה. */
+export function nameTokens(name: string, parentName = ''): NameToken[] {
   const parentWords = new Set(
     clean(parentName).split(' ').filter(w => w && !STOP.has(w)).map(wordSkeleton).filter(s => s.length >= 2),
   )
-  const out = new Set<string>()
+  const out: NameToken[] = []
   for (const raw of clean(name).split(' ')) {
     if (!raw || STOP.has(raw)) continue
     const noVav = raw.length > 2 && raw.startsWith('ו') ? raw.slice(1) : raw
     if (STOP.has(noVav)) continue
     const sk = wordSkeleton(raw)
-    if (sk.length < 2) continue           // "ישעיה" → "שה" נשאר; שלד של אות אחת חלש מדי
+    if (sk.length < 2) continue           // "ישעיהו"/"ישעיה" → "ש"; שלד של אות אחת חלש מדי
     if (parentWords.has(sk)) continue     // "של הרב אביגדור בוימגרטן" — שם ההורה, לא של האדם
-    out.add(sk)
+    out.push({ raw, sk })
   }
   return out
+}
+
+/** מילות השלד של שם, אחרי השמטת תארים, מילות קשר ושמות ההורה. */
+export function nameSkeleton(name: string, parentName = ''): Set<string> {
+  return new Set(nameTokens(name, parentName).map(t => t.sk))
 }
 
 export function nameSimilarity(a: Set<string>, b: Set<string>): { shared: number; ratio: number } {
@@ -112,6 +120,78 @@ export function clusterSimilarKids(
     .filter(g => g.length > 1)
     .map(ids => ({ key: [...ids].sort().join(','), ids }))
     .sort((a, b) => b.ids.length - a.ids.length)
+}
+
+/**
+ * נימוק להצעת מיזוג, כמו במוקאפ: "אותו שם פרטי (מאיר) ואותו שם משפחה (ורשנר)".
+ * high = דמיון גבוה: זוג שחולק 3 מילות שלד ומעלה (שם פרטי + עוד שתיים), או 4 רשומות ומעלה.
+ */
+export function describeCluster(names: string[], parentName = ''): { high: boolean; reason: string } {
+  const toks = names.map(n => nameTokens(n, parentName))
+  const sets = toks.map(t => new Set(t.map(x => x.sk)))
+  let maxPair = 0
+  for (let i = 0; i < sets.length; i++)
+    for (let j = i + 1; j < sets.length; j++) maxPair = Math.max(maxPair, nameSimilarity(sets[i], sets[j]).shared)
+  const high = maxPair >= 3 || names.length >= 4
+
+  const count = new Map<string, number>()
+  const pos = new Map<string, number>()
+  const raws = new Map<string, Map<string, number>>()
+  toks.forEach((t, i) => {
+    for (const sk of sets[i]) count.set(sk, (count.get(sk) ?? 0) + 1)
+    t.forEach((x, j) => {
+      pos.set(x.sk, Math.min(pos.get(x.sk) ?? Infinity, j))
+      const m = raws.get(x.sk) ?? new Map<string, number>()
+      m.set(x.raw, (m.get(x.raw) ?? 0) + 1)
+      raws.set(x.sk, m)
+    })
+  })
+  // הכתיב הנפוץ ביותר (בתיקו — הראשון שנראה)
+  const rawOf = (sk: string) => [...(raws.get(sk) ?? new Map<string, number>())].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sk
+  const shared = [...count].filter(([, c]) => c >= 2).map(([sk]) => sk)
+  if (shared.length >= 2) {
+    const first = [...shared].sort((a, b) => pos.get(a)! - pos.get(b)!)[0]
+    const fam = shared.filter(s => s !== first)
+      .sort((a, b) => count.get(b)! - count.get(a)! || pos.get(b)! - pos.get(a)!)[0]
+    return { high, reason: `אותו שם פרטי (${rawOf(first)}) ואותו שם משפחה (${rawOf(fam)})` }
+  }
+  if (shared.length === 1) return { high, reason: `שם דומה (${rawOf(shared[0])})` }
+  return { high, reason: 'אותו שם אחרי ניקוי התארים' }
+}
+
+/**
+ * חיפוש שמוצא גם כתיב אחר: "קורניצער" מוצא "קורניצר", "ישעיהו ורשנר" מוצא "ישעיה רשנר".
+ * כל מילה בחיפוש צריכה להופיע בשם (לפי השלד); המילה האחרונה יכולה להיות תחילת מילה (בזמן הקלדה).
+ */
+export function nameMatcher(query: string): (name: string) => boolean {
+  const q = String(query ?? '').trim()
+  if (q.length < 2) return () => false
+  const qs = nameTokens(q).map(t => t.sk)
+  return (name: string) => {
+    if (name.includes(q)) return true
+    if (!qs.length) return false
+    const ns = [...nameSkeleton(name)]
+    return qs.every((s, i) => ns.some(w => w === s || (i === qs.length - 1 && s.length >= 3 && w.startsWith(s))))
+  }
+}
+
+/**
+ * הצעות לשם נקי בחלון המיזוג: "רבי " + השם בלי תארים, בלי שם האישה ובלי "בנו החורג של…".
+ * לא מציעים שם שכבר קיים כמו שהוא, ולא שם שעדיין מכיל "בנו"/"חורג".
+ */
+export function cleanNameSuggestions(names: string[], max = 3): string[] {
+  const out: string[] = []
+  for (const n of names) {
+    const core = String(n ?? '').trim()
+      .replace(/^((רבי|הרב|הר|ר'|ר׳|ר)\s+)+/, '')
+      .split(/ ומרת | - |\(| בנו | בן חורג|-בן/)[0].trim()
+    if (core.length < 2 || core.length > 40 || /בנו|חורג/.test(core)) continue
+    const s = `רבי ${core}`
+    if (names.some(x => String(x ?? '').trim() === s) || out.includes(s)) continue
+    out.push(s)
+    if (out.length >= max) break
+  }
+  return out
 }
 
 /** מפתח מיון "לפי שם" — השלד בלי תארים, כך שהדומים יושבים זה ליד זה. */

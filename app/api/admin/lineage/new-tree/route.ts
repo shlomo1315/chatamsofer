@@ -174,6 +174,21 @@ export async function POST(req: NextRequest) {
 
   // 🔗 (03.12) "לא אותו אדם" — הצעת מיזוג לפי דמיון שם שהמנהל דחה. נשמר לכל
   // זוג בקבוצה, כך שההצעה לא חוזרת. רק אחים (אותו הורה) — זו ההצעה היחידה שמוצגת.
+  // ביטול "לא אותו אדם" (מההודעה בתחתית) — מוחק רק את הזוגות שנוספו באותה פעולה.
+  if (body.action === 'not-dup-undo') {
+    const raw = (body as { pairs?: unknown }).pairs
+    const pairs = Array.isArray(raw)
+      ? raw.filter((p): p is [string, string] => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'string')).slice(0, 200)
+      : []
+    if (!pairs.length) return NextResponse.json({ error: 'אין מה לבטל' }, { status: 400 })
+    for (const [x, y] of pairs) {
+      const [a, b] = [x, y].sort()
+      const { error } = await admin.from('lineage_not_duplicates').delete().eq('node_a', a).eq('node_b', b)
+      if (error) return NextResponse.json({ error: 'הביטול נכשל' }, { status: 500 })
+    }
+    return NextResponse.json({ ok: true })
+  }
+
   if (body.action === 'not-dup') {
     const raw = (body as { nodeIds?: unknown }).nodeIds
     const ids = Array.isArray(raw) ? [...new Set(raw.filter((x): x is string => typeof x === 'string'))].slice(0, 50) : []
@@ -187,10 +202,13 @@ export async function POST(req: NextRequest) {
         const [a, b] = [ids[i], ids[j]].sort()
         rows.push({ node_a: a, node_b: b, created_by: staff.userId })
       }
+    // הזוגות שכבר היו שמורים — כדי שהביטול ימחק רק את מה שנוסף עכשיו.
+    const before = await loadNotDup(admin)
+    const added = rows.filter(r => !before.set.has(`${r.node_a}|${r.node_b}`)).map(r => [r.node_a, r.node_b])
     const { error } = await admin.from('lineage_not_duplicates').upsert(rows, { onConflict: 'node_a,node_b' })
     if (error) return NextResponse.json({ error: 'השמירה נכשלה' }, { status: 500 })
     await logActivity(admin, { userId: staff.userId, action: 'lineage_not_duplicate', entityType: 'lineage_node', entityId: ids[0], details: { nodeIds: ids, source: 'new-tree' } }).catch(() => {})
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true, added })
   }
 
   if (body.action === 'approve') {

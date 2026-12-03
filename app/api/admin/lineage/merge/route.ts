@@ -31,6 +31,8 @@ export async function POST(request: NextRequest) {
     keepId?: string; mergeIds?: string[]; cascadeDown?: boolean; cascadeUp?: boolean
     cascadeUpApprox?: boolean
     finalName?: string; names?: Record<string, string>
+    /** 'any-verified' — נשלח רק מ"עץ הדורות" (ראו lib/lineageMergeStatus). */
+    statusRule?: string
   }
   try { body = await request.json() } catch { return NextResponse.json({ error: 'בקשה לא תקינה' }, { status: 400 }) }
   const keepId = body.keepId
@@ -87,6 +89,7 @@ export async function POST(request: NextRequest) {
       // ⚠️ מיזוג אחורנית גם כשהניסוח שונה — רק כשנשלח במפורש. השרשרת שהתפצלה
       // נרשמה בכל ענף בניסוח אחר, ובלי זה האבות נשארו כפולים אחרי מיזוג הבנים.
       cascadeUpApprox: body.cascadeUpApprox === true,
+      statusRule: body.statusRule === 'any-verified' ? 'any-verified' : undefined,
     })
   } catch (e) {
     return NextResponse.json(

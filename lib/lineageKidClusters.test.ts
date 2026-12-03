@@ -1,6 +1,6 @@
 // הצעות מיזוג בין אחים לפי דמיון שם — המקרה האמיתי מילדי רבי אביגדור בוימגרטן (03.12).
 import { describe, expect, it } from 'vitest'
-import { clusterSimilarKids, nameSkeleton } from './lineageKidClusters'
+import { clusterSimilarKids, cleanNameSuggestions, describeCluster, nameMatcher, nameSkeleton } from './lineageKidClusters'
 import { pairKey } from './lineageDupGroups'
 
 const PARENT = 'רבי אביגדור בוימגרטן'
@@ -46,5 +46,59 @@ describe('clusterSimilarKids', () => {
   it('קבוצה מהכלל המחמיר מצטרפת גם בלי דמיון שלד', () => {
     const out = clusterSimilarKids([kids[5], kids[6]], PARENT, new Set(), [['f', 'g']])
     expect([...out[0].ids].sort()).toEqual(['f', 'g'])
+  })
+
+  it('קורניצר/קורניצער (ע) ו-ישעיהו/ישעיה מזוהים כאותו אדם', () => {
+    const out = clusterSimilarKids([
+      { id: '1', name: 'רבי עקיבא ומרת רייזל קורניצר', status: 'pending' },
+      { id: '2', name: 'רבי עקיבא קורניצער', status: 'pending' },
+      { id: '3', name: 'רבי יואל וחוה סופר', status: 'pending' },
+    ], 'רבי שמעון סופר')
+    expect(out.map(c => [...c.ids].sort())).toEqual([['1', '2']])
+  })
+})
+
+describe('describeCluster', () => {
+  it('נימוק לפי השם הפרטי ושם המשפחה, בכתיב הנפוץ', () => {
+    const r = describeCluster(kids.slice(0, 5).map(k => k.name), PARENT)
+    expect(r.reason).toBe('אותו שם פרטי (מאיר) ואותו שם משפחה (ורשנר)')
+    expect(r.high).toBe(true)
+  })
+
+  it('שתי רשומות עם שם פרטי ומשפחה בלבד — דמיון בינוני', () => {
+    const r = describeCluster(['רבי עקיבא קורניצר', 'רבי עקיבא קורניצער'], 'רבי שמעון סופר')
+    expect(r).toEqual({ high: false, reason: 'אותו שם פרטי (עקיבא) ואותו שם משפחה (קורניצר)' })
+  })
+
+  it('גם שם האישה משותף — דמיון גבוה', () => {
+    expect(describeCluster(['רבי עקיבא ומרת רייזל קורניצר', 'רבי עקיבא ורייזל קורניצער']).high).toBe(true)
+  })
+})
+
+describe('nameMatcher', () => {
+  it('מוצא כתיב אחר', () => {
+    expect(nameMatcher('קורניצער')('רבי עקיבא קורניצר')).toBe(true)
+    expect(nameMatcher('ישעיהו ורשנר')('רבי הר מאיר ישעיה ומרת רשנר בן חורג')).toBe(true)
+    expect(nameMatcher('וורעשנער')('רבי מאיר ורשנר')).toBe(true)
+  })
+
+  it('תחילת מילה בזמן הקלדה, ולא מילה שאינה בשם', () => {
+    expect(nameMatcher('עקיבא קורני')('רבי עקיבא קורניצר')).toBe(true)
+    expect(nameMatcher('משה קורניצר')('רבי עקיבא קורניצר')).toBe(false)
+  })
+
+  it('חיפוש קצר מדי לא מחזיר כלום', () => {
+    expect(nameMatcher('ק')('רבי עקיבא קורניצר')).toBe(false)
+  })
+})
+
+describe('cleanNameSuggestions', () => {
+  it('בלי תארים כפולים, שם האישה ו"בנו החורג"', () => {
+    expect(cleanNameSuggestions(kids.slice(0, 4).map(k => k.name)))
+      .toEqual(['רבי מאיר ישעיהו ורשנר', 'רבי מאיר ישעיה', 'רבי מאיר ורשנר'])
+  })
+
+  it('לא מציע שם שכבר קיים כמו שהוא', () => {
+    expect(cleanNameSuggestions(['רבי מאיר ורשנר', 'רבי מאיר ורשנר - בנו החורג'])).toEqual([])
   })
 })
