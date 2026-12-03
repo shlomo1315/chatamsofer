@@ -19,11 +19,21 @@ describe('buildAssignPlan — התאמה לפי עיר', () => {
     ])
   })
 
-  // 🔴 בערים גדולות המוקדים הם שכונות. איזון עומסים היה שולח משפחה
-  // לקצה השני של העיר, ולכן נבחר המוקד שהכי הרבה בחרו בו.
-  it('בעיר עם כמה מוקדים — לגדול ביותר', () => {
-    const p = buildAssignPlan([rec('a', 'ירושלים')], centers)
-    expect(p.rows[0].centerId).toBe('jm-big')
+  // 🔴 שלמה, 03.12: בעיר עם כמה מוקדים — אחד מהם באקראי.
+  it('בעיר עם כמה מוקדים — באקראי ביניהם', () => {
+    const low = buildAssignPlan([rec('a', 'ירושלים')], centers, { random: () => 0 })
+    const high = buildAssignPlan([rec('a', 'ירושלים')], centers, { random: () => 0.99 })
+    expect(new Set([low.rows[0].centerId, high.rows[0].centerId])).toEqual(new Set(['jm-big', 'jm-small']))
+  })
+
+  it('בני ברק — רק חזון איש, גם כשיש שם מוקדים גדולים יותר', () => {
+    const bb: AssignCenter[] = [
+      { id: 'sk', name: 'אזור סקולוב', city: 'בני ברק', taken: 500 },
+      { id: 'ch', name: 'אזור חזון איש', city: 'בני ברק', taken: 10 },
+    ]
+    for (const x of [0, 0.5, 0.99]) {
+      expect(buildAssignPlan([rec('a', 'בני ברק')], bb, { random: () => x }).rows[0].centerId).toBe('ch')
+    }
   })
 
   it('גרשיים ורווחים כפולים אינם מונעים התאמה', () => {
@@ -32,10 +42,15 @@ describe('buildAssignPlan — התאמה לפי עיר', () => {
     expect(p.rows.every(r => r.centerId === 'bb')).toBe(true)
   })
 
+  it('מוקד "לוד - אחיסמך" משרת את תושבי לוד', () => {
+    const p = buildAssignPlan([rec('a', 'לוד')], [{ id: 'lod', name: 'לוד - אחיסמך', city: 'לוד - אחיסמך', taken: 3 }])
+    expect(p.rows[0]?.centerId).toBe('lod')
+  })
+
   it('עיר ללא מוקד — מדווחת ואינה משובצת', () => {
-    const p = buildAssignPlan([rec('a', 'לוד'), rec('b', 'לוד'), rec('c', 'ערד')], centers)
+    const p = buildAssignPlan([rec('a', 'דימונה'), rec('b', 'דימונה'), rec('c', 'ערד')], centers)
     expect(p.rows).toHaveLength(1)
-    expect(p.noCenterInCity).toEqual([{ city: 'לוד', count: 2 }])
+    expect(p.noCenterInCity).toEqual([{ city: 'דימונה', count: 2 }])
   })
 
   it('כרטסת ללא עיר נספרת בנפרד', () => {
@@ -71,7 +86,7 @@ describe('buildAssignPlan — התצוגה המקדימה', () => {
   it('מסכם לפי מוקד, מהגדול לקטן', () => {
     const p = buildAssignPlan([
       rec('a', 'ירושלים'), rec('b', 'ירושלים'), rec('c', 'ערד'),
-    ], centers)
+    ], centers, { random: () => 0 })
     expect(p.byCenter).toEqual([
       { centerId: 'jm-big', centerName: 'אזור מאה שערים', count: 2, taken: 439 },
       { centerId: 'arad', centerName: 'ערד', count: 1, taken: 46 },
@@ -84,15 +99,14 @@ describe('buildAssignPlan — התצוגה המקדימה', () => {
     expect(p.byCenter).toHaveLength(0)
   })
 
-  // ⚠️ בלי שובר-שוויון יציב אותה הרצה נותנת תוצאה אחרת בכל פעם,
-  // לפי הסדר שהמסד החזיר.
-  it('תיקו בין מוקדים נשבר לפי שם, ולא לפי סדר הקלט', () => {
+  // ⚠️ אותו random — אותה תוצאה, בלי קשר לסדר שהמסד החזיר.
+  it('הבחירה אינה תלויה בסדר הקלט', () => {
     const tied: AssignCenter[] = [
       { id: 'b', name: 'בית', city: 'עיר', taken: 10 },
       { id: 'a', name: 'אלף', city: 'עיר', taken: 10 },
     ]
-    const p1 = buildAssignPlan([rec('x', 'עיר')], tied)
-    const p2 = buildAssignPlan([rec('x', 'עיר')], [...tied].reverse())
+    const p1 = buildAssignPlan([rec('x', 'עיר')], tied, { random: () => 0 })
+    const p2 = buildAssignPlan([rec('x', 'עיר')], [...tied].reverse(), { random: () => 0 })
     expect(p1.rows[0].centerId).toBe(p2.rows[0].centerId)
   })
 })

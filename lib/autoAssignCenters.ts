@@ -50,6 +50,19 @@ export interface AssignPlan {
   skippedStillOpen: number
 }
 
+/** עיר שבה משבצים רק למוקד אחד (לפי חלק משמו), גם כשיש בה כמה. */
+export const CITY_FIXED_CENTER: Record<string, string> = {
+  'בני ברק': 'חזון איש',
+}
+
+/**
+ * מפתח העיר של מוקד. ⚠️ "לוד - אחיסמך" / "נוף הגליל - הר יונה": שם העיר
+ * לפני המקף, אחרת משפחה מלוד לא מוצאת את המוקד של עירה.
+ */
+export function centerCityKey(city: string | null | undefined): string {
+  return normalizeCityName(String(city ?? '').split(/\s+-\s+/)[0])
+}
+
 /**
  * בונה את תוכנית השיבוץ.
  *
@@ -60,28 +73,30 @@ export interface AssignPlan {
 export function buildAssignPlan(
   recipients: AssignRecipient[],
   centers: AssignCenter[],
-  opts: { skipExtended?: boolean } = {},
+  opts: { skipExtended?: boolean; random?: () => number } = {},
 ): AssignPlan {
   const skipExtended = opts.skipExtended !== false
+  const random = opts.random ?? Math.random
 
-  // ── המוקד הנבחר לכל עיר ──
+  // ── המוקדים של כל עיר ──
   //
-  // 🔴 המוקד עם הכי הרבה משובצים, ולא הריק ביותר.
-  //
-  // ⚠️ בערים הגדולות המוקדים הם שכונות (ירושלים: מאה שערים מול רמות פולין).
-  // איזון עומסים היה שולח משפחה לקצה השני של העיר. המוקד שהכי הרבה בחרו בו
-  // הוא המרכזי בפועל, והוא ההימור הבטוח כשאיננו יודעים מה המשפחה מעדיפה.
-  const byCity = new Map<string, AssignCenter>()
+  // 🔴 שלמה, 03.12: בעיר עם כמה מוקדים — אחד מהם באקראי (ירושלים, בית שמש,
+  // מודיעין עילית). קודם הכול נשלח למוקד הגדול, ו-118 משפחות בירושלים
+  // הוצפו כולן למאה שערים.
+  // 🔴 עיר עם מוקד קבוע (CITY_FIXED_CENTER) — רק אליו: בני ברק → חזון איש.
+  const byCity = new Map<string, AssignCenter[]>()
   for (const c of centers) {
-    const key = normalizeCityName(c.city ?? '')
+    const key = centerCityKey(c.city)
     if (!key) continue
-    const cur = byCity.get(key)
-    // ⚠️ שובר-שוויון לפי שם: בלעדיו הבחירה תלויה בסדר השורות מהמסד,
-    // ואותה הרצה הייתה נותנת תוצאה אחרת בכל פעם.
-    if (!cur || c.taken > cur.taken
-      || (c.taken === cur.taken && (c.name ?? '') < (cur.name ?? ''))) {
-      byCity.set(key, c)
-    }
+    const list = byCity.get(key)
+    if (list) list.push(c)
+    else byCity.set(key, [c])
+  }
+  for (const [key, list] of byCity) {
+    const fixed = CITY_FIXED_CENTER[key]
+    const only = fixed ? list.filter(c => (c.name ?? '').includes(fixed)) : []
+    // ⚠️ סדר יציב לפי מזהה: אותו random נותן אותה תוצאה בלי קשר לסדר מהמסד.
+    byCity.set(key, (only.length ? only : list).sort((a, b) => a.id.localeCompare(b.id)))
   }
 
   const rows: AssignPlanRow[] = []
@@ -98,7 +113,10 @@ export function buildAssignPlan(
     const key = normalizeCityName(r.city ?? '')
     if (!key) { noCity++; continue }
 
-    const center = byCity.get(key)
+    const options = byCity.get(key)
+    const center = options?.length
+      ? options[Math.min(options.length - 1, Math.floor(random() * options.length))]
+      : null
     if (!center) {
       missing.set(r.city ?? '', (missing.get(r.city ?? '') ?? 0) + 1)
       continue
