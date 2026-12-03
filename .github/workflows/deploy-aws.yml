@@ -41,10 +41,13 @@ jobs:
       - name: בדיקות אוטומטיות
         run: npx vitest run
 
-  deploy:
-    needs: checks
+  # ⚡ (03.12) הבנייה רצה *במקביל* לבדיקות (חוסך ~3.5 דקות). ה-image נדחף ל-ECR
+  # בתגית ה-sha — אבל לא עולה לאוויר עד שהבדיקות עוברות (job deploy למטה).
+  build:
     if: ${{ vars.AWS_DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.img.outputs.image }}
     steps:
       - uses: actions/checkout@v4
 
@@ -76,8 +79,22 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: קביעת ה-image לפריסה
-        run: echo "IMAGE=${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}" >> "$GITHUB_ENV"
+      - id: img
+        name: קביעת ה-image לפריסה
+        run: echo "image=${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+  # 🔴 השער נשמר: החלפת השרת רק אחרי שגם הבדיקות וגם הבנייה הצליחו.
+  deploy:
+    needs: [checks, build]
+    if: ${{ vars.AWS_DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ${{ needs.build.outputs.image }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: הורדת הגדרת המשימה הנוכחית
         run: |
