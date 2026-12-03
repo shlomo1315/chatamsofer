@@ -27,6 +27,12 @@ import { linkSentRecently } from './lineageInquiryTag'
 export const SHORT_CHAIN_STATUSES = ['pending', 'review'] as const
 export const SHORT_CHAIN_ACTION = 'short_chain_to_deep_review'
 
+/**
+ * 🔴 שלמה, 03.12 ערב: "מי שבדור 5 ומטה — מיד בסטטוס נדחה". דור 6 נשאר ב"ממתין
+ * לאישור ראשוני" בינתיים (243 משפחות דור 6 הועברו ב-12:00 לבדיקה מעמיקה והוחזרו).
+ */
+export const SHORT_CHAIN_MAX_GENERATION = 5
+
 export interface ShortChainMove { ben: GapBen; generation: number; reason: string }
 
 export function planShortChainToDeepReview(bens: GapBen[], byId: Map<string, GapNode>): ShortChainMove[] {
@@ -35,7 +41,7 @@ export function planShortChainToDeepReview(bens: GapBen[], byId: Map<string, Gap
   for (const b of bens) {
     if (!open.has(String(b.eligibility_status ?? ''))) continue
     const generation = benGeneration(b, byId)
-    if (generation == null || !tooFewGenerations(generation)) continue
+    if (generation == null || !tooFewGenerations(generation) || generation > SHORT_CHAIN_MAX_GENERATION) continue
     out.push({ ben: b, generation, reason: tooFewReason(generation) })
   }
   return out
@@ -62,7 +68,7 @@ export async function runShortChainToDeepReview(
     let moved = 0, failed = 0
     for (const m of plan) {
       const { data, error } = await db.from('beneficiaries')
-        .update({ eligibility_status: 'deep_review', deep_review_reason: m.reason, updated_at: now })
+        .update({ eligibility_status: 'rejected', deep_review_reason: m.reason, updated_at: now })
         .eq('id', m.ben.id).eq('eligibility_status', String(m.ben.eligibility_status))
         .select('id')
       if (error) { failed++; continue }
@@ -87,7 +93,7 @@ export async function runShortChainToDeepReview(
       if (!isTooFewReason(r.deep_review_reason) || linkSentRecently(r.lineage_link_sent_at)) continue
       if (await autoSendLineageFixLink(db, r.id, opts.userId ?? null)) linksSent++
     }
-    if (moved || failed || linksSent) console.log(`[short-chain] ${moved} עברו לבדיקה מעמיקה, ${failed} נכשלו, ${linksSent} קישורים נשלחו (${opts.source})`)
+    if (moved || failed || linksSent) console.log(`[short-chain] ${moved} נדחו (דור 5 ומטה), ${failed} נכשלו, ${linksSent} קישורים נשלחו (${opts.source})`)
     return { moved, failed }
   } catch (e) {
     console.error('[short-chain]', e instanceof Error ? e.message : e)
