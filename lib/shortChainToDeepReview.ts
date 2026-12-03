@@ -19,8 +19,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from './fetchAllRows'
 import { benGeneration } from './deepReviewRecheck'
 import type { GapBen, GapNode } from './deepReviewGaps'
-import { tooFewGenerations, tooFewReason } from './minGenerations'
+import { TOO_FEW_PREFIX, isTooFewReason, tooFewGenerations, tooFewReason } from './minGenerations'
 import { logActivity } from './activityLog'
+import { autoSendLineageFixLink } from './lineageInquiry'
+import { linkSentRecently } from './lineageInquiryTag'
 
 export const SHORT_CHAIN_STATUSES = ['pending', 'review'] as const
 export const SHORT_CHAIN_ACTION = 'short_chain_to_deep_review'
@@ -71,7 +73,21 @@ export async function runShortChainToDeepReview(
         details: { prevStatus: m.ben.eligibility_status, generation: m.generation, source: opts.source },
       })
     }
-    if (moved || failed) console.log(`[short-chain] ${moved} עברו לבדיקה מעמיקה, ${failed} נכשלו (${opts.source})`)
+    // 🔴 (03.12, שלמה) כל מי שקצר מ-7 מקבל קישור: "סדר הדורות אינו מעודכן, חובה לעדכן".
+    // כולל מי שכבר ישב בבדיקה מעמיקה או נדחה מאותה סיבה. autoSendLineageFixLink
+    // מדלג על מי שאין לו מייל תקין או שכבר קיבל קישור בתוקף (30 יום) — אין כפילויות.
+    const toLink = await fetchAllRows<{ id: string; deep_review_reason: string | null; lineage_link_sent_at: string | null }>((f, t) =>
+      db.from('beneficiaries')
+        .select('id, deep_review_reason, lineage_link_sent_at')
+        .in('eligibility_status', ['deep_review', 'rejected'])
+        .like('deep_review_reason', `${TOO_FEW_PREFIX}%`)
+        .order('id').range(f, t))
+    let linksSent = 0
+    for (const r of toLink.rows) {
+      if (!isTooFewReason(r.deep_review_reason) || linkSentRecently(r.lineage_link_sent_at)) continue
+      if (await autoSendLineageFixLink(db, r.id, opts.userId ?? null)) linksSent++
+    }
+    if (moved || failed || linksSent) console.log(`[short-chain] ${moved} עברו לבדיקה מעמיקה, ${failed} נכשלו, ${linksSent} קישורים נשלחו (${opts.source})`)
     return { moved, failed }
   } catch (e) {
     console.error('[short-chain]', e instanceof Error ? e.message : e)

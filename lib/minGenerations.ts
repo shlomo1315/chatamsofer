@@ -13,6 +13,7 @@
 export const MIN_GENERATIONS = 7
 
 const REASON_PREFIX = 'פחות משבעה דורות'
+export const TOO_FEW_PREFIX = REASON_PREFIX
 
 /** הדור של הנרשם לפי השרשרת (הדור הגבוה בה), או null כשאין שרשרת. */
 export function registrantGeneration(chain: unknown): number | null {

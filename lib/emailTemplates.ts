@@ -1545,13 +1545,17 @@ export function recoveryRealizedEmail(opts: {
 export function lineageOrderFixEmail(opts: {
   recipientName: string
   link: string
+  /** 🔴 (03.12) פחות משבעה דורות: לא "רישום שגוי" אלא סדר דורות שאינו מעודכן וחסרים בו דורות. */
+  incomplete?: boolean
 }): { subject: string; html: string } {
   // ⚠️ escapeHtml על שם הנמען: shell() אינו מנקה את body, ושם משפחה עם תו
   // מיוחד היה נשבר או נפתח להזרקה. (נתיב השיתוף הישן משרשר שם גולמי.)
   const body = `
     <p style="margin:0 0 14px;color:#0f172a;font-size:18px;font-weight:800;">לכבוד משפחת ${escapeHtml(opts.recipientName)},</p>
     <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">
-      המערכת האוטומטית שלנו זיהתה רישום שגוי ב<strong>סדר הדורות</strong> שלכם.
+      ${opts.incomplete
+        ? 'סדר הדורות שלכם במערכת <strong>אינו מעודכן</strong>: חסרים בו דורות. כדי שנוכל לטפל ברישום, חובה לעדכן ולהשלים את סדר הדורות המלא.'
+        : 'המערכת האוטומטית שלנו זיהתה רישום שגוי ב<strong>סדר הדורות</strong> שלכם.'}
     </p>
     <p style="margin:0 0 16px;color:#0f172a;font-size:15px;line-height:1.8;font-weight:700;">
       שימו לב: עד לתיקון סדר הדורות הנכון, דור אחר דור עד לרבינו החתם סופר, לא נוכל לאשר את רישומכם באיגוד הצאצאים.
@@ -1573,9 +1577,11 @@ export function lineageOrderFixEmail(opts: {
     <p style="margin:10px 0 0;color:#cbd5e1;font-size:11px;">אין להשיב למייל זה. לפניות: <a href="mailto:igud@chasamsofer.info" style="color:#a5b4fc;text-decoration:none;">igud@chasamsofer.info</a></p>
   `
   return {
-    subject: 'תיקון סדר הדורות — איגוד צאצאי החתם סופר',
+    subject: opts.incomplete ? 'עדכון סדר הדורות — חובה להשלים' : 'תיקון סדר הדורות — איגוד צאצאי החתם סופר',
     html: shell({
-      preheader: 'זוהה רישום שגוי בסדר הדורות. עד לתיקון לא נוכל לאשר את הרישום באיגוד',
+      preheader: opts.incomplete
+        ? 'סדר הדורות שלכם אינו מעודכן. עד להשלמתו לא נוכל לאשר את הרישום באיגוד'
+        : 'זוהה רישום שגוי בסדר הדורות. עד לתיקון לא נוכל לאשר את הרישום באיגוד',
       accent: '#4f46e5',
       title: 'תיקון סדר הדורות',
       subtitle: 'איגוד צאצאי החתם סופר',
