@@ -1,3 +1,4 @@
+import { voucherFamilyName } from '@/lib/voucherFamilyName'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requireStaff, unauthorized, getServiceClient } from '@/lib/apiAuth'
 import { buildHolidayVoucher, holidayDistributionLabel, HOLIDAY_VOUCHER_DEFAULTS, type HolidayVoucherData } from '@/lib/holidayVoucher'
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
   // ברירת מחדל — נתוני דוגמה, כדי שאפשר יהיה לראות את העיצוב גם לפני
   // שמישהו בחר מוקד.
   let data: HolidayVoucherData = {
-    familyName: 'משפחת ישראלי',
+    familyName: 'משפחת ישראלי משה ושרה',
     centerLabel: 'ירושלים · אזור נווה צבי',
     centerAddress: 'רחוב לדוגמה 12, ירושלים',
     centerHours: "יום ג' י״ב אלול · 10:00–14:00",
@@ -56,12 +57,12 @@ export async function GET(request: NextRequest) {
   if (recipientId) {
     if (db) {
       const { data: row } = await db.from('distribution_recipients')
-        .select('center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name)')
+        .select('center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, spouse_name, gender)')
         .eq('id', recipientId).maybeSingle()
 
       const r = row as {
         center?: { city: string; name: string; address: string | null; hours: string | null; phone: string | null } | null
-        beneficiary?: { family_name: string | null; full_name: string | null } | null
+        beneficiary?: { family_name: string | null; full_name: string | null; spouse_name?: string | null; gender?: string | null } | null
       } | null
 
       // Supabase מחזיר יחסי join כמערך — ראו holiday-load.
@@ -70,7 +71,7 @@ export async function GET(request: NextRequest) {
 
       if (center) {
         data = {
-          familyName: [ben?.family_name, ben?.full_name].filter(Boolean).join(' ') || 'משפחה',
+          familyName: voucherFamilyName(ben),
           centerLabel: center.city === center.name ? center.city : `${center.city} · ${center.name}`,
           centerAddress: center.address,
           centerHours: center.hours,

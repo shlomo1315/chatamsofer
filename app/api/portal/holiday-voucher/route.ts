@@ -1,3 +1,4 @@
+import { voucherFamilyName } from '@/lib/voucherFamilyName'
 import { NextResponse, type NextRequest } from 'next/server'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
 import { getServiceClient } from '@/lib/apiAuth'
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
   if (!active) return NextResponse.json({ error: 'אין חלוקה פעילה' }, { status: 404 })
 
   const { data } = await db.from('distribution_recipients')
-    .select('id, card_number, amount, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, phone, phone2)')
+    .select('id, card_number, amount, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, spouse_name, gender, phone, phone2)')
     .eq('distribution_id', active.id)
     .eq('beneficiary_id', sessionId)
     .maybeSingle()
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
   const texts = await loadHolidayVoucherTexts(db).catch(() => HOLIDAY_VOUCHER_DEFAULTS)
 
   const pdf = await buildHolidayVoucher({
-    familyName: [ben?.family_name, ben?.full_name].filter(Boolean).join(' ') || 'משפחה',
+    familyName: voucherFamilyName(ben),
     centerLabel: center
       ? (center.city === center.name ? center.city : `${center.city} · ${center.name}`)
       : 'טרם נבחר מוקד',

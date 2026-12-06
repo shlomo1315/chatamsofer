@@ -41,7 +41,11 @@ export const PHONE_MAP: MapExt[] = [
     id: 'main/holidays', press: '1', name: 'חלוקות חגים', how: 'תפריט ראשי · 1', source: 'holiday',
     // 🔴 הסדר כאן = סדר ההשמעה בשלב הנוכחי (בחירת מוקדים, חנוכה תשפ"ז): מקש 1 בחירת מוקד, מקש 2 זכאות.
     stages: [
-      { title: 'פתיחת השלוחה: עכשיו (שלב בחירת המוקדים)', when: 'זה מה שנשמע עכשיו: מקש 1 בחירת מוקד, מקש 2 זכאות. מקשים 3, 4 ו-5 פעילים אבל לא מוכרזים', keys: ['phase_menu_centers'] },
+      { title: 'שלב "החלוקה פתוחה": פתיחת השלוחה', when: 'מ-06.12: תפריט 4 מקשים — 1 שיוך כרטיס, 2 המוקד וימי החלוקה, 3 כתובת המייל, 4 שובר בפקס', keys: ['phase_menu_dist'] },
+      { title: 'שלב "החלוקה פתוחה" · מקש 1 שיוך כרטיס', when: 'רק מהטלפון הרשום, ואז ת״ז של הבעל או האשה', keys: ['card_phone_unknown', 'activation_ask_id'] },
+      { title: 'שלב "החלוקה פתוחה" · מקש 2 המוקד שלכם', when: 'זיהוי לפי הטלפון (ת״ז רק בטלפון משותף או לא מזוהה), ואז המוקד, הכתובת והימים בשבוע — משפט מוקלט לכל מוקד — והאזהרה', keys: ['center_ask_id', 'center_ask_id_multi', 'center_assigned', 'center_strict_warning', 'center_none'] },
+      { title: 'שלב "החלוקה פתוחה" · מקש 3 כתובת המייל', when: 'ת״ז, ואז תחילת הכתובת והדומיין בקול רגיל', keys: ['email_ask_id', 'email_sent_to', 'email_will_send', 'email_none'] },
+      { title: 'פתיחת השלוחה: שלב בחירת המוקדים', when: 'זה מה שנשמע עכשיו: מקש 1 בחירת מוקד, מקש 2 זכאות. מקשים 3, 4 ו-5 פעילים אבל לא מוכרזים', keys: ['phase_menu_centers'] },
       { title: 'מקש 1 · בחירת מוקד: זיהוי', when: 'הקשת ת״ז, ואז סירוב למי שאינו בסטטוס ממתין, מאושר או ממתין למסמכים', keys: ['centers_ask_id', 'id_invalid', 'not_found', 'phase_not_registered', 'centers_deep_review', 'centers_not_pending', 'family_rejected'] },
       { title: 'מקש 1 · בחירת מוקד: סירובים', when: 'בחירה סגורה, מועד שחלף, או מי שכבר בחר (ואז מוקראים פרטי המוקד שלו)', keys: ['centers_closed', 'pending_approval', 'centers_deadline_over', 'center_already', 'center_hours_later'] },
       { title: 'מקש 1 · בחירת מוקד: רשימת הערים', when: 'נשמע ברצף בסדר הזה. מיד אחריו המערכת מקריאה בעצמה "ל[עיר] הקישו [מספר]" לפי מספר העיר במסך המוקדים. בעיר עם כמה מוקדים מוקראת גם רשימת המוקדים', keys: ['identify', 'centers_intro', 'centers_countdown', 'ask_city_intro', 'ask_city_item'], cityList: true },

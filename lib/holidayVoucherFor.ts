@@ -1,3 +1,4 @@
+import { voucherFamilyName } from '@/lib/voucherFamilyName'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { buildHolidayVoucher, holidayDistributionLabel } from '@/lib/holidayVoucher'
 import { loadHolidayVoucherTexts } from '@/lib/holidayVoucherTexts'
@@ -10,7 +11,7 @@ import { loadHolidayVoucherTexts } from '@/lib/holidayVoucherTexts'
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface CenterRel { city: string; name: string; address: string | null; hours: string | null; phone: string | null }
-interface BenRel { family_name: string | null; full_name: string | null; email: string | null; eligibility_status?: string | null }
+interface BenRel { family_name: string | null; full_name: string | null; spouse_name?: string | null; gender?: string | null; email: string | null; eligibility_status?: string | null }
 
 const one = <T,>(v: T | T[] | null | undefined): T | null =>
   Array.isArray(v) ? (v[0] ?? null) : (v ?? null)
@@ -29,7 +30,7 @@ export async function holidayVoucherFor(
   opts: { fax?: boolean } = {},
 ): Promise<VoucherForResult> {
   const { data } = await db.from('distribution_recipients')
-    .select('id, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, email, eligibility_status)')
+    .select('id, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, spouse_name, gender, email, eligibility_status)')
     .eq('distribution_id', distributionId)
     .eq('beneficiary_id', beneficiaryId)
     .maybeSingle()
@@ -47,7 +48,7 @@ export async function holidayVoucherFor(
   // ⚠️ numeric מגיע כמחרוזת מ-PostgREST.
   const amount = dist?.amount_per_family != null ? Number(dist.amount_per_family) : null
 
-  const familyName = [b?.family_name, b?.full_name].filter(Boolean).join(' ') || 'משפחה'
+  const familyName = voucherFamilyName(b)
   const centerLabel = centerLabelOf(c)
   const pdf = await buildHolidayVoucher({
     familyName,

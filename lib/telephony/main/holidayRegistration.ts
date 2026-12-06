@@ -367,6 +367,13 @@ export async function phoneFaxVoucher(k: RegKit, distId: string): Promise<TlResu
   if (!ben) return fail(`id${idStage.attempt}`, 'id not found', () => idStage.retry('fax_not_found'))
   if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
 
+  // 🔴 06.12: לא רשום (או לא אושר) לחלוקה — נאמר מיד אחרי הת"ז, לפני תאריך הלידה.
+  const early = await getRecipient(distId, ben.id, 'id, center_id, approval_status')
+  if (!early || early.approval_status !== 'approved') {
+    console.log(`${LOG} callId=${callId} ben=${ben.id} fax: not registered/approved (${early?.approval_status ?? 'none'})`)
+    return k.end('fax_not_registered')
+  }
+
   // ── תאריך לידה: נשואים — של הבעל או של האשה; אחרים — של בעל הת"ז ──
   const birthPrompt = asksParentBirth(ben) ? 'reg_ask_birth_couple' : 'reg_ask_birth'
   const bdStage = stage(k, FAX_VARS.birth, (name, lead) =>
@@ -405,7 +412,8 @@ export async function phoneFaxVoucher(k: RegKit, distId: string): Promise<TlResu
 
   const fxStage = stage(k, FAX_VARS.fax, (name, lead) =>
     askDigits(name, 10, [...lead, ...k.files('fax_ask_number')], { min: 1, post: true }),
-  [...k.files('fax_greeting', { name: nameFile(readableName(ben)) }), ...k.files('fax_warning')])
+  // 06.12: בלי fax_warning כאן — ההמלצה להוריד מהמייל נאמרת בסוף (fax_queued).
+  k.files('fax_greeting', { name: nameFile(readableName(ben)) }))
   if ('reply' in fxStage) return fxStage.reply
   if (!validFaxNumber(fxStage.value)) return fail(`fx${fxStage.attempt}`, 'invalid fax number', () => fxStage.retry('fax_invalid_number'))
 

@@ -1,3 +1,4 @@
+import { voucherFamilyName } from '@/lib/voucherFamilyName'
 import { NextResponse, type NextRequest } from 'next/server'
 import { unauthorized, getServiceClient, requirePermission } from '@/lib/apiAuth'
 import { fetchAllRows } from '@/lib/fetchAllRows'
@@ -27,7 +28,7 @@ export const maxDuration = 300
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface CenterRel { city: string; name: string; address: string | null; hours: string | null; phone: string | null }
-interface BenRel { family_name: string | null; full_name: string | null; email: string | null; eligibility_status?: string | null }
+interface BenRel { family_name: string | null; full_name: string | null; spouse_name?: string | null; gender?: string | null; email: string | null; eligibility_status?: string | null }
 
 /** ⚠️ Supabase מטפס יחסי join כמערך גם כשהם יחידים — ראו holiday-load. */
 interface Row {
@@ -59,7 +60,7 @@ async function loadRows(
   // ⚠️ fetchAllRows — תקרת 1,000 השקטה הייתה חותכת את הרשימה.
   const { rows } = await fetchAllRows<Row>((from, to) => db
     .from('distribution_recipients')
-    .select('id, email_sent_at, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, email, eligibility_status)')
+    .select('id, email_sent_at, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, spouse_name, gender, email, eligibility_status)')
     .eq('distribution_id', distributionId)
     .range(from, to))
 
@@ -71,7 +72,7 @@ async function loadRows(
       id: r.id,
       alreadySent: !!r.email_sent_at,
       email: (b?.email ?? '').trim(),
-      familyName: [b?.family_name, b?.full_name].filter(Boolean).join(' ') || 'משפחה',
+      familyName: voucherFamilyName(b),
       center: c,
     }
   })
