@@ -48,6 +48,19 @@ export async function loadVoucherTargets(db: SupabaseClient, distributionId: str
   })
 }
 
+/** נמען יחיד (תיבת החגים / שלוחה 5): רק מאושר, ו"נדחה" בצאצאים — לא. center=null ⇒ טרם בחר מוקד. */
+export async function voucherTargetFor(db: SupabaseClient, distributionId: string, beneficiaryId: string): Promise<SendTarget | null> {
+  const { data } = await db.from('distribution_recipients')
+    .select('id, email_sent_at, approval_status, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, spouse_name, gender, id_number, spouse_id_number, phone, phone2, spouse_phone, email, eligibility_status)')
+    .eq('distribution_id', distributionId).eq('beneficiary_id', beneficiaryId).maybeSingle()
+  const r = data as { id: string; email_sent_at: string | null; approval_status: string | null
+    center: VoucherCenter | VoucherCenter[] | null; beneficiary: (VoucherBen & { eligibility_status?: string | null }) | (VoucherBen & { eligibility_status?: string | null })[] | null } | null
+  if (!r || r.approval_status !== 'approved') return null
+  const b = one(r.beneficiary)
+  if (b?.eligibility_status === 'rejected') return null
+  return { id: r.id, email: String(b?.email ?? '').trim(), alreadySent: !!r.email_sent_at, ben: b, center: one(r.center) }
+}
+
 export async function readJob(db: SupabaseClient, distId: string): Promise<VoucherJob | null> {
   const { data } = await db.from('app_settings').select('value').eq('key', jobKey(distId)).maybeSingle()
   try { return data?.value ? JSON.parse(String(data.value)) as VoucherJob : null } catch { return null }

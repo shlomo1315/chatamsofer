@@ -387,7 +387,7 @@ describe('הקו לפי שלב החלוקה — תפריט 4 מקשים', () => 
     expect(text(closed)).toContain('לבחירת המוקד הקישו 1')
     phase('distribution')
     const dist4 = await call({ menu_pick: '' })
-    expect(first(dist4)).toMatchObject({ type: 'simpleMenu', enabledKeys: '1,2,3,4' })
+    expect(first(dist4)).toMatchObject({ type: 'simpleMenu', enabledKeys: '1,2,3,4,5' })
     expect(text(dist4)).toContain('תפריט החלוקה')
     for (const p of ['setup', 'registration']) {
       phase(p)

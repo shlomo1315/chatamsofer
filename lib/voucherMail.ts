@@ -90,7 +90,8 @@ export function voucherMailHtml(o: {
   <tr><td style="padding:16px 26px 4px;color:#1e293b;font-size:15px;line-height:1.8;">
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px;">
       <strong>לאחר קבלת הכרטיס</strong> — יש לשייך אותו בטלפון <strong dir="ltr" style="unicode-bidi:embed;">${CARD_ACTIVATION_PHONE}</strong> שלוחה <strong>1</strong>,
-      ולהתקשר <u>מהטלפון הרשום אצלנו</u> בלבד. לשמיעת פרטי המוקד בטלפון — שלוחה 1 ואז מקש 2.
+      ולהתקשר <u>מהטלפון הרשום אצלנו</u> בלבד. לשמיעת פרטי המוקד בטלפון — שלוחה 1 ואז מקש 2.<br/>
+      <strong>לקבלת השובר שוב</strong> — שלחו מייל לכתובת <strong dir="ltr" style="unicode-bidi:embed;">c@chasamsofer.info</strong> ובשורת הנושא כתבו רק את מספר הזהות (כולל ספרת ביקורת). השובר יחזור אליכם בתוך מספר דקות.
     </div>
   </td></tr>
   <tr><td style="padding:20px 26px 24px;color:#1e293b;font-size:15px;line-height:1.8;">

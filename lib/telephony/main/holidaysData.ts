@@ -122,6 +122,33 @@ export async function getRecipient(distributionId: string, beneficiaryId: string
   return (data as Recipient | null) ?? null
 }
 
+/**
+ * מקש 5 (06.12): השובר (צבעוני + שחור-לבן) לכתובת הרשומה של המשפחה.
+ * מצב בדיקה ⇒ לכתובת הבדיקה בלבד, בלי סימון.
+ */
+export async function sendVoucherToRegisteredEmail(distributionId: string, beneficiaryId: string): Promise<'sent' | 'no_email' | 'no_target' | 'failed'> {
+  const { voucherTargetFor } = await import('@/lib/voucherMailJob')
+  const { loadDistInfo, sendVoucherMail } = await import('@/lib/voucherMail')
+  const { resolveTestMode, recipientForTestMail } = await import('@/lib/holidayTestMode')
+  const admin = db()
+  const t = await voucherTargetFor(admin, distributionId, beneficiaryId)
+  if (!t || !t.center) return 'no_target'
+  if (!t.email) return 'no_email'
+  const { data: dRow } = await admin.from('distributions').select('test_mode, test_email').eq('id', distributionId).maybeSingle()
+  const testMode = resolveTestMode(dRow as { test_mode?: boolean | null; test_email?: string | null } | null)
+  const to = recipientForTestMail(testMode, t.email)
+  if (!to) return 'failed'
+  const res = await sendVoucherMail({ to, recipientId: t.id, ben: t.ben, center: t.center, dist: await loadDistInfo(admin, distributionId), subjectPrefix: testMode.active ? '[בדיקה] ' : '' })
+  if (!res.ok) return 'failed'
+  if (!testMode.active) {
+    const at = new Date().toISOString()
+    await admin.from('distribution_recipients').update({
+      email_sent_at: at, email_error: null, voucher_mail_id: res.id ?? null, voucher_mail_status: 'sent', voucher_mail_status_at: at,
+    }).eq('id', t.id)
+  }
+  return 'sent'
+}
+
 /** כתובת המייל שאליה נשלח השובר (beneficiaries.email, כמו במסלול השליחה) והאם כבר נשלח. */
 export async function getVoucherEmail(distributionId: string, beneficiaryId: string): Promise<{ email: string | null; sent: boolean }> {
   const [{ data: ben }, { data: rec }] = await Promise.all([

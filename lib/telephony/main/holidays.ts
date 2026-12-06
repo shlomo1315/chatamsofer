@@ -30,7 +30,7 @@ import { nameFile } from '../voiceFiles'
 import type { TlContext, TlFile, TlResponse, TlResult } from '../types'
 import {
   centerCapacities, centerOpening, clearFailedCard, findMemberById, findMemberByPassportDigits, findMembersByPhone, getCenter,
-  getRecipient, getSpokenCenter, getVoucherEmail, latestDistribution, loadCard, memberCanRegister, openCenters,
+  getRecipient, getSpokenCenter, getVoucherEmail, sendVoucherToRegisteredEmail, latestDistribution, loadCard, memberCanRegister, openCenters,
   pickupEverStarted, readableName, saveCenterChoice, type Member, type SpokenCenter,
 } from './holidaysData'
 
@@ -540,21 +540,28 @@ async function activateCard(k: Kit, live: LiveDistribution): Promise<TlResult> {
 // ─────────────────────────────────────────────────────────────────────────────
 const DC_ID_VARS = ['dc_id', 'dc_id2', 'dc_id3']
 const EMAIL_ID_VARS = ['em_id', 'em_id2', 'em_id3']
+const MAILV_ID_VARS = ['mv_id', 'mv_id2', 'mv_id3']
 
 async function distributionLine(k: Kit, live: LiveDistribution, choice: string): Promise<TlResult> {
-  if (!choice) return menu(MENU_VAR, ['1', '2', '3', '4'], k.files('phase_menu_dist'), { timeout: 7 })
+  if (!choice) return menu(MENU_VAR, ['1', '2', '3', '4', '5'], k.files('phase_menu_dist'), { timeout: 7 })
   console.log(`${LOG} callId=${k.ctx.callId} phase=distribution key=${choice}`)
   if (choice === '1') return await activateCard(k, live)
   if (choice === '2') return await assignedCenterRoute(k, live)
   if (choice === '3') return await voucherEmailRoute(k, live)
   if (choice === '4') return await phoneFaxVoucher(k, live.id)
+  if (choice === '5') return await voucherByEmailRoute(k, live)
   return k.end('reg_goodbye')
 }
 
 type RecRow = { id: string; center_id: string | null; approval_status: string | null }
 
-async function assignedCenterRoute(k: Kit, live: LiveDistribution): Promise<TlResult> {
-  const { params, callId, phone } = k.ctx
+/**
+ * זיהוי המשפחה בשלב החלוקה (מקשים 2 ו-5): לפי הטלפון; ת"ז רק בטלפון משותף
+ * (הכרעה בין משפחות אותו מספר) או כשהטלפון לא מזוהה.
+ */
+async function identifyRecipient(k: Kit, live: LiveDistribution, vars: string[], promptKey: string, multiKey: string):
+  Promise<{ ben: Member; rec: RecRow } | { reply: TlResult }> {
+  const { params, phone } = k.ctx
   const cols = 'id, center_id, approval_status'
   const onPhone = await findMembersByPhone(phone)
   const withRec: { ben: Member; rec: RecRow }[] = []
@@ -568,34 +575,66 @@ async function assignedCenterRoute(k: Kit, live: LiveDistribution): Promise<TlRe
     hit = withRec[0]
   } else if (withRec.length > 1) {
     // טלפון משותף — ההכרעה רק בין המשפחות של אותו מספר.
-    const attempt = lastAttempt(params, DC_ID_VARS)
+    const attempt = lastAttempt(params, vars)
     const ask = (name: string, lead: TlFile[]) =>
-      askDigits(name, ID_DIGITS, [...lead, ...k.files('center_ask_id_multi')], { min: 1, maskLog: true, post: true })
-    if (attempt < 0) return ask(DC_ID_VARS[0], [])
-    const m = matchFamilyByPhoneAndId(withRec.map(x => x.ben), digitsOnly(params[DC_ID_VARS[attempt]]))
+      askDigits(name, ID_DIGITS, [...lead, ...k.files(multiKey)], { min: 1, maskLog: true, post: true })
+    if (attempt < 0) return { reply: ask(vars[0], []) }
+    const m = matchFamilyByPhoneAndId(withRec.map(x => x.ben), digitsOnly(params[vars[attempt]]))
     if (!m.ok) {
-      return attempt + 1 < DC_ID_VARS.length ? ask(DC_ID_VARS[attempt + 1], k.files('card_id_not_on_phone')) : k.end('card_id_not_on_phone')
+      return { reply: attempt + 1 < vars.length ? ask(vars[attempt + 1], k.files('card_id_not_on_phone')) : k.end('card_id_not_on_phone') }
     }
     hit = withRec.find(x => x.ben.id === m.familyId) ?? null
   } else {
     // הטלפון אינו מזוהה (או שאף משפחה עליו אינה רשומה) — ת"ז.
-    const id = await identifyById(k, DC_ID_VARS, 'center_ask_id')
-    if ('reply' in id) return id.reply
+    const id = await identifyById(k, vars, promptKey)
+    if ('reply' in id) return id
     hit = { ben: id.ben, rec: await getRecipient(live.id, id.ben.id, cols) }
   }
-  if (!hit) return k.end('failed')
+  if (!hit) return { reply: k.end('failed') }
   const { ben, rec } = hit
-  if (ben.eligibility_status === 'rejected') return k.end('family_rejected')
-  if (!rec || rec.approval_status === 'rejected') return k.end('phase_not_registered')
-  if (rec.approval_status !== 'approved') return k.end('pending_approval')
+  if (ben.eligibility_status === 'rejected') return { reply: k.end('family_rejected') }
+  if (!rec || rec.approval_status === 'rejected') return { reply: k.end('phase_not_registered') }
+  if (rec.approval_status !== 'approved') return { reply: k.end('pending_approval') }
+  return { ben, rec }
+}
+
+async function assignedCenterRoute(k: Kit, live: LiveDistribution): Promise<TlResult> {
+  const id = await identifyRecipient(k, live, DC_ID_VARS, 'center_ask_id', 'center_ask_id_multi')
+  if ('reply' in id) return id.reply
+  const { ben, rec } = id
   if (!rec.center_id) return k.end('center_none')
 
   const c = await getSpokenCenter(rec.center_id)
-  console.log(`${LOG} callId=${callId} ben=${ben.id} hear assigned center=${rec.center_id}`)
+  console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} hear assigned center=${rec.center_id}`)
   return [{
     type: 'simpleMessage',
-    files: [...k.files('center_assigned', assignedCenterVars(c)), ...k.files('center_strict_warning')],
+    // 🔴 06.12 (שלמה): האזהרה קודם, ורק אחריה המוקד, הכתובת והימים.
+    files: [...k.files('center_strict_warning'), ...k.files('center_assigned', assignedCenterVars(c))],
   }, hangup()]
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// מקש 5 (06.12): שליחת השובר למייל הרשום, והסבר איך לקבל אותו לכל כתובת —
+// מייל לתיבת החגים עם ת"ז בלבד בנושא (lib/holidayVoucherMail, בלי הגבלה).
+// ⚠️ שליחה אחת לכל שיחה: המרכזיה עלולה לשלוח את אותה פנייה פעמיים.
+// ─────────────────────────────────────────────────────────────────────────────
+const _emailSendDedup = new Map<string, number>()
+
+async function voucherByEmailRoute(k: Kit, live: LiveDistribution): Promise<TlResult> {
+  const id = await identifyRecipient(k, live, MAILV_ID_VARS, 'mailv_ask_id', 'mailv_ask_id_multi')
+  if ('reply' in id) return id.reply
+  const { ben, rec } = id
+  if (!rec.center_id) return k.end('center_none')
+  const key = `${k.ctx.callId || 'nocall'}:${rec.id}`
+  const now = Date.now()
+  for (const [kk, at] of _emailSendDedup) if (now - at > 10 * 60_000) _emailSendDedup.delete(kk)
+  if (_emailSendDedup.has(key)) return k.end('mailv_sent')
+  _emailSendDedup.set(key, now)
+  const r = await sendVoucherToRegisteredEmail(live.id, ben.id)
+  console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} voucher by email: ${r}`)
+  if (r === 'no_email') return k.end('mailv_no_email')
+  if (r !== 'sent') return k.end('mailv_failed')
+  return k.end('mailv_sent')
 }
 
 async function voucherEmailRoute(k: Kit, live: LiveDistribution): Promise<TlResult> {
