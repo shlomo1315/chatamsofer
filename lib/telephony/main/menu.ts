@@ -3,7 +3,7 @@
 // הטעינה החודשית למוקדים כבר לא בטלפון: היא רצה אוטומטית ב-cron (center-monthly-load).
 // ההודעות נערכות במסך הניהול (app_settings, אותו מפתח של התפריט הקיים).
 import { getMainMenuMessages } from '@/lib/mainMenuPhone'
-import { say, menu, goodbye, message } from '../modules'
+import { say, menu, message } from '../modules'
 import type { TlHandler } from '../types'
 import { holidays } from './holidays'
 import { maternity } from './maternity'
@@ -15,7 +15,8 @@ export const mainMenu: TlHandler = async (ctx) => {
   const keys = ['1', '2', '9']
   const menuFiles = () => say(text('menu'))
   if (!choice || choice === 'ERROR') return menu('menuChoice', keys, say(text('temp_notice'), text('welcome'), text('menu')))
-  if (choice === '9') return goodbye(text('notice'))
+  // 🔴 06.12 (שלמה): אחרי ההודעה — חזרה לתפריט הראשי, לא ניתוק.
+  if (choice === '9') return [message(text('notice')), menu('menuChoice', keys, menuFiles())]
   if (choice === '1') return holidays(ctx)
   if (choice === '2') return maternity(ctx)
   return [message(text('invalid')), menu('menuChoice', keys, menuFiles())]

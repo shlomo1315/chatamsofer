@@ -101,9 +101,9 @@ describe('תפריט ראשי', () => {
     const r = await call({ PBXphone: '0501234567' })
     expect(r.body).toMatchObject({ type: 'simpleMenu', name: 'menuChoice', enabledKeys: '1,2,9' })
   })
-  it('מקש 9 — הודעה וניתוק', async () => {
+  it('מקש 9 — הודעה ואז חזרה לתפריט הראשי (06.12)', async () => {
     const r = await call({ menuChoice: '9' })
-    expect(Array.isArray(r.body) && r.body.at(-1)).toEqual({ type: 'hangup' })
+    expect(Array.isArray(r.body) && r.body.at(-1)).toMatchObject({ type: 'simpleMenu', name: 'menuChoice' })
   })
   it('מקש 1 — מפעיל ישירות את מטפל החגים', async () => {
     expect(JSON.stringify((await call({ menuChoice: '1' })).body)).toContain('חגים')
