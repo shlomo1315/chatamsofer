@@ -447,6 +447,15 @@ export async function phoneFaxVoucher(k: RegKit, distId: string): Promise<TlResu
     await db.from('app_settings').delete().eq('key', dayKey)
     return queueRequest('send_failed')
   }
-  console.log(`${LOG} callId=${callId} ben=${ben.id} fax queued`)
+  // MyFax מחזיר קוד מעקב: נרשם ברשימת המשרד כ"בשליחה", ואם המסירה תיכשל (תפוס/מספר שגוי)
+  // הבקשה תחזור לממתינים — במקום שהמשפחה פשוט לא תקבל כלום.
+  const faxCode = typeof res.data.faxCode === 'string' ? res.data.faxCode : ''
+  if (faxCode) {
+    await saveFaxRequest(db, {
+      distributionId: distId, beneficiaryId: ben.id, recipientId: v.recipientId, familyName: v.familyName,
+      idLast3: idKey.slice(-3), fax: fxStage.value, center: v.centerLabel, reason: 'phone_sent',
+    }, faxCode).catch(() => false)
+  }
+  console.log(`${LOG} callId=${callId} ben=${ben.id} fax queued${faxCode ? ` code=${faxCode}` : ''}`)
   return k.end('fax_sent')
 }

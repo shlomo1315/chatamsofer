@@ -95,6 +95,28 @@ describe('ניהול בקשות פקס', () => {
     expect(m.voucherFor).not.toHaveBeenCalled()
   })
 
+  it('שליחת כל הממתינים: שולח רק ממתינים, עם קוד מעקב → "בשליחה"', async () => {
+    await seed('b1'); await seed('b2'); await seed('b3')
+    await post({ distribution_id: 'd1', action: 'mark_sent', beneficiary_id: 'b3' })
+    m.sendFax.mockResolvedValue({ ok: true, data: { faxCode: 'F1' } })
+    const d = await (await post({ distribution_id: 'd1', action: 'send_all' })).json()
+    expect(d).toMatchObject({ sent: 2, failed: 0, remaining: 0 })
+    expect(m.sendFax).toHaveBeenCalledTimes(2)
+    const rows = await listFaxRequests(m.db as never, 'd1')
+    expect(rows.filter(r => r.status === 'sending').map(r => r.faxCode)).toEqual(['F1', 'F1'])
+  })
+
+  it('שליחת כל הממתינים: כשל נשאר ממתין עם סיבה, ולא נשלח שוב מיד', async () => {
+    await seed('b1')
+    m.sendFax.mockResolvedValue({ ok: false, error: 'MyFax: no credit' })
+    expect(await (await post({ distribution_id: 'd1', action: 'send_all' })).json()).toMatchObject({ sent: 0, failed: 1 })
+    const [r] = await listFaxRequests(m.db as never, 'd1')
+    expect(r).toMatchObject({ status: 'pending', lastError: 'MyFax: no credit', attempts: 1 })
+    // קריאה שנייה מיד אחריה — בתוך חלון ההמתנה, לא נשלח שוב (כך הלולאה במסך נעצרת)
+    expect(await (await post({ distribution_id: 'd1', action: 'send_all' })).json()).toMatchObject({ sent: 0, failed: 0, remaining: 0 })
+    expect(m.sendFax).toHaveBeenCalledTimes(1)
+  })
+
   it('הורדת PDF בגרסת פקס לבקשה קיימת', async () => {
     await seed()
     const r = await get('distribution_id=d1&beneficiary_id=b1&pdf=1')

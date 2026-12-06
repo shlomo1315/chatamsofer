@@ -6,6 +6,7 @@
 import { ProxyAgent, fetch as undiciFetch } from 'undici'
 import { accountConfig, getSystem } from './systems'
 import type { TelephonySystemId } from './types'
+import { myfaxConfigured, myfaxSend } from '../fax/myfax'
 
 const BASE = 'https://api.tlivr.com'
 
@@ -102,7 +103,13 @@ export async function accountApi(action: string, body?: Json): Promise<ApiResult
  * ⚠️ דורש בחשבון: שירות פקס פעיל עם מכסה, ו"כתיבה דרך API" מופעלת באיזור האישי
  * (אחרת api_writes_disabled). המפתח הוא מפתח החשבון — אותו של accountApi.
  */
+// 06.12: כשמוגדר חשבון MyFax (MYFAX_EMAIL+MYFAX_PASSWORD) הפקס יוצא דרכו, ומוחזר faxCode למעקב
+// מצב (faxStatus). בלי החשבון: טכנוליין, כמו קודם.
 export async function sendFax(input: { to: string; pdfBase64: string; fileName: string; ref?: string; subject?: string }): Promise<ApiResult<Json>> {
+  if (myfaxConfigured()) {
+    const r = await myfaxSend(input)
+    return r.ok ? { ok: true, data: { faxCode: r.faxCode, provider: 'myfax' } } : { ok: false, error: r.error, code: 'myfax' }
+  }
   const { accountKey } = accountConfig()
   if (!accountKey) return { ok: false, error: 'חסר מפתח חשבון טכנוליין', code: 'not_configured' }
   return send(`${BASE}/faxApi.php?action=send`, {
