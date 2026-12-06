@@ -494,6 +494,8 @@ describe('הקו לפי שלב החלוקה — תפריט 4 מקשים', () => 
     expect(r).toContain('משובצים למוקד עפולה'); expect(r).toContain('רחוב יצחק שמיר 145')
     expect(r).toContain('שלישי ורביעי, משעה 19:00'); expect(r).not.toContain('כסליו')
     expect(r).toContain('אין לבוא בימים אחרים'); expect(r).not.toContain('dc_id')
+    // האזהרה נשמעת לפני פרטי המוקד
+    expect(r.indexOf('אין לבוא בימים אחרים')).toBeLessThan(r.indexOf('משובצים למוקד'))
   })
 
   it('החלוקה פתוחה · 2: טלפון לא מזוהה ⇒ בקשת ת"ז; לא רשום ⇒ הודעה', async () => {

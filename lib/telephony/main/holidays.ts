@@ -594,7 +594,8 @@ async function assignedCenterRoute(k: Kit, live: LiveDistribution): Promise<TlRe
   console.log(`${LOG} callId=${callId} ben=${ben.id} hear assigned center=${rec.center_id}`)
   return [{
     type: 'simpleMessage',
-    files: [...k.files('center_assigned', assignedCenterVars(c)), ...k.files('center_strict_warning')],
+    // 🔴 06.12 (שלמה): האזהרה קודם, ורק אחריה המוקד, הכתובת והימים.
+    files: [...k.files('center_strict_warning'), ...k.files('center_assigned', assignedCenterVars(c))],
   }, hangup()]
 }
 
