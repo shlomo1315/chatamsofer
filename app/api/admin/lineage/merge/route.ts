@@ -5,6 +5,7 @@ import { requirePermission, forbidden } from '@/lib/apiAuth'
 import { mergeWithCascade } from '@/lib/lineageMerge'
 import { invalidateLineageCache } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
+import { releaseDeepReviewInBackground } from '@/lib/deepReviewAutoRelease'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 
 export const dynamic = 'force-dynamic'
@@ -118,5 +119,7 @@ export async function POST(request: NextRequest) {
     },
   }).catch(() => {})
 
+  // משפחות שהיו בבדיקה מעמיקה רק בגלל הכפילות — משתחררות (ברקע, לא מעכב).
+  releaseDeepReviewInBackground(admin, { userId: staff.userId, source: 'lineage_merge' })
   return NextResponse.json({ ok: true, ...result })
 }

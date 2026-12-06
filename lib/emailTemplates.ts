@@ -1590,6 +1590,33 @@ export function lineageOrderFixEmail(opts: {
   }
 }
 
+// ─── דור שנדחה בעץ: "לא קיים כזה דור בצאצאי החתם סופר" + הסיבה ─────────────
+// הטקסטים ניתנים לעריכה (מסך "הודעות מייל", מזהה lineage_rejected).
+export function lineageRejectedEmail(opts: { recipientName: string; reason?: string | null }): BuiltEmail {
+  const t = (k: string) => textFor('lineage_rejected', k)
+  const reason = (opts.reason ?? '').trim()
+  const mail = 'igud@chasamsofer.info'
+  const mailLink = `<a href="mailto:${mail}" style="color:#4f46e5;font-weight:700;text-decoration:none;">${mail}</a>`
+  const body = `
+    <p style="margin:0 0 14px;color:#0f172a;font-size:18px;font-weight:800;">לכבוד משפחת ${escapeHtml(opts.recipientName)},</p>
+    <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">${escapeHtml(t('intro'))}</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;">
+      <tr><td style="background:#fef2f2;border:1px solid #fecaca;border-radius:12px;padding:16px 20px;">
+        <p style="margin:0 0 8px;color:#b91c1c;font-size:16px;font-weight:900;">${escapeHtml(t('box_title'))}</p>
+        <p style="margin:0;color:#991b1b;font-size:15px;line-height:1.8;">${escapeHtml(t('box_text'))}</p>
+      </td></tr>
+    </table>
+    ${reason ? `<p style="margin:0 0 6px;color:#0f172a;font-size:15px;font-weight:800;">${escapeHtml(t('reason_label'))}</p>
+    <p style="margin:0 0 16px;color:#334155;font-size:15px;line-height:1.8;white-space:pre-line;">${escapeHtml(reason)}</p>` : ''}
+    <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">${escapeHtml(t('contact_note')).replace(/\{מייל\}/g, mailLink)}</p>
+    <p style="margin:0;color:#0f172a;font-size:15px;font-weight:700;line-height:1.9;">בברכה,<br/>איגוד צאצאי החתם סופר</p>
+    <p style="margin:10px 0 0;color:#cbd5e1;font-size:11px;">אין להשיב למייל זה. לפניות: ${mailLink}</p>`
+  return {
+    subject: t('subject'),
+    html: shell({ preheader: t('preheader'), accent: '#dc2626', title: t('title'), subtitle: t('subtitle'), body }),
+  }
+}
+
 // ─── הודעה למשפחות בבדיקה מעמיקה: התגלתה תקלה בסדר הדורות ─────────────────
 // הנוסח ניתן לעריכה מלאה, ולכן הבנייה ב-lib/lineageFaultEmail.ts (צד שרת בלבד,
 // כי היא מנקה HTML עם sanitize-html, וקובץ זה נטען גם בדפדפן).

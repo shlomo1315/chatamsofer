@@ -4,6 +4,7 @@ import { requirePermission, forbidden } from '@/lib/apiAuth'
 import { undoMergeBatch, recalcGenerations } from '@/lib/lineageMerge'
 import { invalidateLineageCache } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
+import { releaseDeepReviewInBackground } from '@/lib/deepReviewAutoRelease'
 
 export const dynamic = 'force-dynamic'
 
@@ -88,5 +89,6 @@ export async function POST(request: NextRequest) {
   // מופיעים חזרה במסך עד שה-TTL פג.
   invalidateLineageCache()
 
+  releaseDeepReviewInBackground(admin, { userId: staff.userId, source: 'lineage_merge_undo' })
   return NextResponse.json({ ok: true, restored })
 }

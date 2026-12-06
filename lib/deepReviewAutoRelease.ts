@@ -23,6 +23,16 @@ import type { GapNode } from './deepReviewGaps'
 
 export interface AutoReleaseResult { released: number; failed: number }
 
+/**
+ * אותו שחרור, בלי לעכב את התשובה למסך (השרת ב-ECS רץ ברציפות, כך שההבטחה
+ * ממשיכה גם אחרי שהתשובה נשלחה). כשל נרשם ללוג בלבד.
+ */
+export function releaseDeepReviewInBackground(db: SupabaseClient, opts: { userId?: string | null; source: string }): void {
+  void autoReleaseDeepReview(db, opts)
+    .then(r => { if (r.released || r.failed) console.log(`[deep-review-auto-release] ${opts.source}: שוחררו ${r.released}, נכשלו ${r.failed}`) })
+    .catch(e => console.error('[deep-review-auto-release]', e))
+}
+
 /** משחרר את כל התקינים שבבדיקה מעמיקה. userId = מי הפעיל את הפעולה שגרמה לכך. */
 export async function autoReleaseDeepReview(
   db: SupabaseClient,
