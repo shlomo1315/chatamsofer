@@ -116,7 +116,7 @@ describe('ההודעה קיימת וניתנת להקלטה', () => {
     expect(m!.defaultText).not.toContain('{center}')
     expect(m!.allowAudio).toBe(true)
     // ⚠️ עדיין חייבת לומר *מה* קרה, אחרת היא חסרת תוכן.
-    expect(m!.defaultText).toContain('טרם החל')
+    expect(m!.defaultText).toContain('עדיין לא התחילה החלוקה')
   })
 
   it('🔴 card_center_ended ניתנת להקלטה — בלי שם מוקד', () => {
