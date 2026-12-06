@@ -171,9 +171,10 @@ const CSS = `
 .hv-btn{border:0;border-radius:12px;min-height:46px;padding:10px 20px;font:inherit;font-weight:800;font-size:15px;display:inline-flex;align-items:center;gap:8px;justify-content:center;cursor:pointer;text-decoration:none;transition:transform .15s}
 .hv-btn:active{transform:scale(.98)}
 .hv-btn:focus-visible,.hv-x:focus-visible{outline:2px solid #17153B;outline-offset:2px}
-.hv-ink{background:var(--hv-ink);color:#fff}
-.hv-gold{background:var(--hv-gold);color:#fff}
-.hv-gh{background:#fff;color:var(--hv-ink);border:1px solid var(--hv-line)}.hv-gh:hover{background:var(--hv-bg)}
+/* ⚠️ !important: עיצוב כללי של האזור האישי דרס את צבע הטקסט בכפתור (06.12) */
+.hv-ink,.hv-ink:hover,.hv-ink:visited{background:#17153B!important;color:#fff!important}
+.hv-gold,.hv-gold:hover,.hv-gold:visited{background:#C9A24A!important;color:#fff!important}
+.hv-gh,.hv-gh:visited{background:#fff!important;color:#17153B!important;border:1px solid #E6E2D8!important}.hv-gh:hover{background:#F3F1EA!important}
 .hv-card{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;background:#fff;border:1px solid var(--hv-line);border-radius:22px;padding:24px;margin-bottom:16px;color:var(--hv-ink)}
 .hv-card .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--hv-em50);color:var(--hv-em)}
 .hv-card .ic.warn{background:var(--hv-gold50);color:var(--hv-gold)}
