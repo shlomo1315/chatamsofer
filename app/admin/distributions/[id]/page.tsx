@@ -3,7 +3,8 @@ import Link from 'next/link'
 import { ArrowRight, Gift, CalendarDays, Pencil } from 'lucide-react'
 import { notFound } from 'next/navigation'
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
-import { requirePermission } from '@/lib/apiAuth'
+import { requirePermission, getServiceClient } from '@/lib/apiAuth'
+import { attachFaxStatus } from '@/lib/holidayFaxRequests'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { approvalLabelOf } from '@/lib/approvalLabel'
 import type { Distribution } from '@/types'
@@ -118,7 +119,11 @@ async function getData(id: string) {
 
   // ⚠️ ההמרה ב-lib/distributionRow: אותה פונקציה משמשת את הרשימה
   // שנטענת ברקע, ושני מימושים היו יוצרים שורות שונות.
-  const rows: RegistrationRow[] = recRes.rows.map(toRegistrationRow)
+  // 06.12 — מצב פקס השובר: אותה הצמדה כמו בנתיב הרקע, ובלקוח השירות כמו
+  // שם (בקשות הפקס ב-app_settings; ההרשאה כבר נבדקה בעמוד).
+  const baseRows: RegistrationRow[] = recRes.rows.map(toRegistrationRow)
+  const svc = getServiceClient()
+  const rows: RegistrationRow[] = svc ? await attachFaxStatus(svc, id, baseRows) : baseRows
 
   // 🔴 מספר הנרשמים האמיתי, ולא rows.length.
   //

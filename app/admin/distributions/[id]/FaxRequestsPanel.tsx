@@ -19,7 +19,15 @@ interface Req {
   reason: 'register_only' | 'send_failed' | 'phone_sent'
   lastError?: string | null
   attempts?: number
+  sentAt?: string | null
+  dispatchedAt?: string | null
+  lastAttemptAt?: string | null
 }
+
+// 06.12 — השעה שליד הסטטוס: נשלח = אישור המסירה, בשליחה = היציאה לספק.
+const statusAt = (r: Req) =>
+  r.status === 'sent' ? (r.sentAt ?? r.dispatchedAt ?? null)
+    : r.status === 'sending' ? (r.dispatchedAt ?? r.lastAttemptAt ?? null) : null
 
 const STATUS_TEXT: Record<Req['status'], string> = { pending: 'ממתין', sending: 'בשליחה — ממתין לאישור', sent: 'נשלח' }
 
@@ -165,6 +173,7 @@ export default function FaxRequestsPanel({ distributionId }: { distributionId: s
                   <td className="pe-3">{when(r.requestedAt)}</td>
                   <td className="pe-3">
                     {STATUS_TEXT[r.status] ?? r.status}
+                    {statusAt(r) && <span className="block text-xs text-slate-500">{when(statusAt(r) as string)}</span>}
                     {r.status === 'pending' && r.lastError && (
                       <span className="block text-xs text-red-700">{r.lastError}{r.attempts ? ` · ניסיון ${r.attempts}` : ''}</span>
                     )}

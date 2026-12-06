@@ -25,6 +25,8 @@ vi.mock('@/lib/apiAuth', () => ({
 }))
 vi.mock('@/lib/telephony/interaction', () => ({ sendFax: m.sendFax }))
 vi.mock('@/lib/holidayVoucherFor', () => ({ holidayVoucherFor: m.voucherFor }))
+const faxStatus = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/fax/myfax', async (orig) => ({ ...await orig<typeof import('@/lib/fax/myfax')>(), myfaxStatus: faxStatus }))
 
 import { GET, POST } from '@/app/api/admin/holiday-fax/route'
 import { saveFaxRequest, listFaxRequests } from '@/lib/holidayFaxRequests'
@@ -104,6 +106,21 @@ describe('ניהול בקשות פקס', () => {
     expect(m.sendFax).toHaveBeenCalledTimes(2)
     const rows = await listFaxRequests(m.db as never, 'd1')
     expect(rows.filter(r => r.status === 'sending').map(r => r.faxCode)).toEqual(['F1', 'F1'])
+    expect(rows.filter(r => r.status === 'sending').every(r => !!r.dispatchedAt)).toBe(true)
+  })
+
+  it('בדיקת מצב מסירה: נמסר → "נשלח" עם שעת מסירה', async () => {
+    await seed('b1')
+    m.sendFax.mockResolvedValue({ ok: true, data: { faxCode: 'F1' } })
+    await post({ distribution_id: 'd1', action: 'send_now', beneficiary_id: 'b1' })
+    faxStatus.mockResolvedValueOnce({ ok: true, result: { state: 'sent' } })
+    expect(await (await post({ distribution_id: 'd1', action: 'check_status' })).json())
+      .toMatchObject({ ok: true, delivered: 1, failed: 0, waiting: 0 })
+    expect(faxStatus).toHaveBeenCalledWith('F1')
+    const [r] = await listFaxRequests(m.db as never, 'd1')
+    expect(r.status).toBe('sent')
+    expect(r.sentAt).toBeTruthy()
+    expect(r.dispatchedAt).toBeTruthy()
   })
 
   it('שליחת כל הממתינים: כשל נשאר ממתין עם סיבה, ולא נשלח שוב מיד', async () => {
