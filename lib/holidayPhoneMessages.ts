@@ -757,7 +757,7 @@ export const HOLIDAY_MESSAGE_META: HolidayMsgMeta[] = [
   // ── מקש 5 (06.12): השובר במייל ──
   {
     key: 'mailv_ask_id', label: 'השובר במייל: בקשת ת"ז (טלפון לא מזוהה)', allowAudio: true,
-    defaultText: 'לקבלת השובר במייל, הקישו את מספר תעודת הזהות של הבעל או של האשה, ולסיום סולמית',
+    defaultText: 'לקבלת השובר במייל, נא הקישו את מספר הזהות, כולל ספרת ביקורת, ולסיום הקישו סולמית',
   },
   {
     key: 'mailv_ask_id_multi', label: 'השובר במייל: טלפון משותף — בקשת ת"ז', allowAudio: true,
@@ -776,8 +776,13 @@ export const HOLIDAY_MESSAGE_META: HolidayMsgMeta[] = [
     defaultText: 'אירעה תקלה בשליחת השובר. ניתן לשלוח מייל לכתובת: סי, שטרודל, חתם סופר, נקודה, אינפו. ובשורת הנושא לכתוב את מספר הזהות בלבד, ובתוך מספר דקות המערכת תחזיר לכם את השובר. תודה ולהתראות',
   },
   {
-    key: 'activation_ask_id', label: 'שיוך כרטיס: בקשת ת"ז', allowAudio: true,
+    key: 'activation_ask_id', label: 'שיוך כרטיס: בקשת ת"ז (נשואים)', allowAudio: true,
     defaultText: 'לשיוך הכרטיס, נא הקישו את מספר תעודת הזהות של הבעל או של האשה, כולל ספרת ביקורת, ולסיום סולמית',
+    hint: 'נשמע רק כשכל המשפחות על מספר המתקשר בסטטוס נשואים.',
+  },
+  {
+    key: 'activation_ask_id_single', label: 'שיוך כרטיס: בקשת ת"ז (לא נשואים)', allowAudio: true,
+    defaultText: 'לשיוך הכרטיס, נא הקישו את מספר הזהות, כולל ספרת ביקורת, ולסיום הקישו סולמית',
   },
   {
     key: 'center_assigned', label: 'המוקד שלכם: שם, כתובת וימים (מוקלט לכל מוקד)', allowAudio: false,
@@ -791,7 +796,7 @@ export const HOLIDAY_MESSAGE_META: HolidayMsgMeta[] = [
   },
   {
     key: 'center_ask_id', label: 'המוקד שלכם: בקשת ת"ז (טלפון לא מזוהה)', allowAudio: true,
-    defaultText: 'לשמיעת המוקד שלכם, הקישו את מספר תעודת הזהות של הבעל או של האשה, ולסיום סולמית',
+    defaultText: 'לשמיעת המוקד שלכם, נא הקישו את מספר הזהות, כולל ספרת ביקורת, ולסיום הקישו סולמית',
   },
   {
     key: 'center_ask_id_multi', label: 'המוקד שלכם: טלפון משותף — בקשת ת"ז', allowAudio: true,
@@ -799,7 +804,7 @@ export const HOLIDAY_MESSAGE_META: HolidayMsgMeta[] = [
   },
   {
     key: 'email_ask_id', label: 'כתובת המייל: בקשת ת"ז', allowAudio: true,
-    defaultText: 'לשמיעת כתובת המייל שאליה נשלח השובר, הקישו את מספר תעודת הזהות של הבעל או של האשה, ולסיום סולמית',
+    defaultText: 'לשמיעת כתובת המייל שאליה נשלח השובר, נא הקישו את מספר הזהות, כולל ספרת ביקורת, ולסיום הקישו סולמית',
   },
   {
     key: 'email_sent_to', label: 'כתובת המייל: השובר נשלח', allowAudio: false, placeholders: ['email'],
