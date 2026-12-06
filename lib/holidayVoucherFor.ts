@@ -11,7 +11,7 @@ import { loadHolidayVoucherTexts } from '@/lib/holidayVoucherTexts'
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface CenterRel { city: string; name: string; address: string | null; hours: string | null; phone: string | null }
-interface BenRel { family_name: string | null; full_name: string | null; spouse_name?: string | null; gender?: string | null; email: string | null; eligibility_status?: string | null }
+interface BenRel { family_name: string | null; full_name: string | null; spouse_name?: string | null; gender?: string | null; email: string | null; eligibility_status?: string | null; phone?: string | null; phone2?: string | null; spouse_phone?: string | null }
 
 const one = <T,>(v: T | T[] | null | undefined): T | null =>
   Array.isArray(v) ? (v[0] ?? null) : (v ?? null)
@@ -27,10 +27,10 @@ export async function holidayVoucherFor(
   db: SupabaseClient,
   distributionId: string,
   beneficiaryId: string,
-  opts: { fax?: boolean } = {},
+  opts: { fax?: boolean; color?: boolean } = {},
 ): Promise<VoucherForResult> {
   const { data } = await db.from('distribution_recipients')
-    .select('id, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, spouse_name, gender, email, eligibility_status)')
+    .select('id, center:holiday_centers(city, name, address, hours, phone), beneficiary:beneficiaries(family_name, full_name, spouse_name, gender, email, eligibility_status, phone, phone2, spouse_phone)')
     .eq('distribution_id', distributionId)
     .eq('beneficiary_id', beneficiaryId)
     .maybeSingle()
@@ -55,11 +55,13 @@ export async function holidayVoucherFor(
     centerLabel,
     centerAddress: c.address,
     centerHours: c.hours,
-    centerPhone: c.phone,
+    // 06.12: טלפון המוקד הוסר מהשובר; טלפוני המשפחה (להפעלה) נוספו.
+    centerPhone: null,
+    phones: [...new Set([b?.phone, b?.phone2, b?.spouse_phone].map(x => String(x ?? '').trim()).filter(Boolean))],
     distributionName: holidayDistributionLabel(dist?.name, dist?.year),
     amount: Number.isFinite(amount) ? amount : null,
     texts: await loadHolidayVoucherTexts(db),
     fax: opts.fax,
-  })
+  }, { color: opts.color })
   return { ok: true, pdf, recipientId: row.id, centerLabel, center: c, familyName, email: (b?.email ?? '').trim() }
 }

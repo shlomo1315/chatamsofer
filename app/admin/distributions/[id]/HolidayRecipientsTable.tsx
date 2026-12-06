@@ -56,12 +56,39 @@ export interface HolidayRow {
   /** מצב טעינת ה-500₪. ⚠️ הטעינה רצה רק מכפתור מפורש. */
   load_status?: string | null
   load_error?: string | null
+  /** 06.12 — מעקב מייל השובר: שליחה, סטטוס מסירה (Resend), פתיחה והורדה מהקישור. */
+  email_sent_at?: string | null
+  email_error?: string | null
+  voucher_mail_status?: string | null
+  voucher_opened_at?: string | null
+  voucher_open_count?: number | null
+  voucher_downloaded_at?: string | null
+  voucher_download_count?: number | null
 }
 
 const APPROVAL_LABEL: Record<string, string> = { pending: 'ממתין לאישור', approved: 'מאושר', rejected: 'נדחה' }
 
 // ⚠️ תוויות ולא הקודים הגולמיים: תפריט הסינון מציג את מה שהעמודה מציגה,
 // ורשימה של loaded/failed/pending הייתה מחייבת לתרגם בראש.
+// 06.12 — סטטוס מייל השובר (מסודר מהטוב לגרוע לצורך מיון/סינון).
+const MAIL_LABEL: Record<string, string> = {
+  delivered: 'נמסר', sent: 'נשלח', delayed: 'מתעכב', bounced: 'חזר', complained: 'סומן כספאם', failed: 'נכשל',
+}
+const MAIL_STYLE: Record<string, string> = {
+  delivered: 'text-emerald-700', sent: 'text-sky-700', delayed: 'text-amber-700',
+  bounced: 'text-rose-700', complained: 'text-rose-700', failed: 'text-rose-700',
+}
+export const voucherMailLabel = (r: { email_sent_at?: string | null; email_error?: string | null; voucher_mail_status?: string | null; email?: string | null; center_id?: string | null; approval_status?: string }) => {
+  if (r.voucher_mail_status && MAIL_LABEL[r.voucher_mail_status]) return MAIL_LABEL[r.voucher_mail_status]
+  if (r.email_sent_at) return 'נשלח'
+  if (r.email_error) return 'נכשל'
+  if (r.approval_status !== 'approved') return '—'
+  if (!(r.email ?? '').trim()) return 'אין מייל'
+  if (!r.center_id) return 'בלי מוקד'
+  return 'טרם נשלח'
+}
+const heDateTime = (iso: string) => new Date(iso).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
+
 const LOAD_LABEL: Record<string, string> = {
   loaded: 'נטען', pending: 'בתהליך', failed: 'נכשל', '': 'טרם',
 }
@@ -109,7 +136,7 @@ type ColKey =
   | 'family_name' | 'first_name' | 'id_number' | 'approval_label' | 'spouse_name'
   | 'approval' | 'card' | 'phone' | 'email' | 'address' | 'city'
   | 'age' | 'children' | 'source' | 'registered_at' | 'amount' | 'message'
-  | 'center' | 'load'
+  | 'center' | 'load' | 'voucher_mail' | 'voucher_opened' | 'voucher_downloaded'
 
 // ⚠️ ColDef מיובא מ-components/ui/TableColumns — הטיפוס המקומי שהיה כאן
 // לא כלל value/kind/filterable, ולכן לא איפשר מיון וסינון מהכותרת.
@@ -143,6 +170,11 @@ const COLUMNS: ColDef<ColKey, HolidayRow>[] = [
   // שאלה משני צדדים, והפרדתם מכריחה לקרוא שתי עמודות כדי לדעת מה לעשות.
   { key: 'load', label: 'טעינה', def: true, kind: 'enum', filterable: true,
     value: r => LOAD_LABEL[r.load_status ?? ''] ?? 'טרם' },
+  { key: 'voucher_mail', label: 'מייל השובר', def: true, kind: 'enum', filterable: true, value: r => voucherMailLabel(r) },
+  { key: 'voucher_opened', label: 'נפתח', def: false, kind: 'enum', filterable: true,
+    value: r => (r.voucher_opened_at ? 'נפתח' : r.email_sent_at ? 'לא נפתח' : '—') },
+  { key: 'voucher_downloaded', label: 'הורד מהקישור', def: false, kind: 'enum', filterable: true,
+    value: r => (r.voucher_downloaded_at ? 'הורד' : r.email_sent_at ? 'לא הורד' : '—') },
   { key: 'age', label: 'גיל', def: false, align: 'center', kind: 'number', value: r => r.age },
   { key: 'children', label: 'ילדים', def: true, align: 'center', kind: 'number', value: r => r.children_count },
   { key: 'source', label: 'ערוץ', def: true, kind: 'enum', filterable: true,
@@ -305,6 +337,35 @@ export default function HolidayRecipientsTable({
         )
         if (r.card_link_error) return <span className="text-[11px] font-bold text-rose-700" title={r.card_link_error}>נכשל</span>
         return <span className="text-[11px] text-slate-400">{r.approval_status === 'approved' ? 'ממתין לשיוך' : '—'}</span>
+      case 'voucher_mail': {
+        const label = voucherMailLabel(r)
+        const tip = [
+          r.email_sent_at ? `נשלח: ${heDateTime(r.email_sent_at)}` : '',
+          r.email_error ? `שגיאה: ${r.email_error}` : '',
+          r.voucher_opened_at ? `נפתח לראשונה: ${heDateTime(r.voucher_opened_at)} (${r.voucher_open_count ?? 1} פעמים)` : '',
+          r.voucher_downloaded_at ? `הורד לראשונה: ${heDateTime(r.voucher_downloaded_at)} (${r.voucher_download_count ?? 1} פעמים)` : '',
+        ].filter(Boolean).join('\n')
+        return (
+          <div className="flex flex-col gap-0.5 text-[11px] leading-tight" title={tip || undefined}>
+            <span className={`font-bold ${MAIL_STYLE[r.voucher_mail_status ?? ''] ?? (r.email_sent_at ? 'text-sky-700' : r.email_error ? 'text-rose-700' : 'text-slate-400')}`}>{label}</span>
+            {r.email_sent_at && (
+              <span className="text-slate-500">
+                {r.voucher_opened_at ? <span className="font-semibold text-emerald-700">נפתח{(r.voucher_open_count ?? 0) > 1 ? ` ×${r.voucher_open_count}` : ''}</span> : 'לא נפתח'}
+                {' · '}
+                {r.voucher_downloaded_at ? <span className="font-semibold text-emerald-700">הורד{(r.voucher_download_count ?? 0) > 1 ? ` ×${r.voucher_download_count}` : ''}</span> : 'לא הורד'}
+              </span>
+            )}
+          </div>
+        )
+      }
+      case 'voucher_opened':
+        return r.voucher_opened_at
+          ? <span className="text-[11px] font-bold text-emerald-700" title={heDateTime(r.voucher_opened_at)}>נפתח{(r.voucher_open_count ?? 0) > 1 ? ` ×${r.voucher_open_count}` : ''}</span>
+          : <span className="text-[11px] text-slate-400">{r.email_sent_at ? 'לא נפתח' : '—'}</span>
+      case 'voucher_downloaded':
+        return r.voucher_downloaded_at
+          ? <span className="text-[11px] font-bold text-emerald-700" title={heDateTime(r.voucher_downloaded_at)}>הורד{(r.voucher_download_count ?? 0) > 1 ? ` ×${r.voucher_download_count}` : ''}</span>
+          : <span className="text-[11px] text-slate-400">{r.email_sent_at ? 'לא הורד' : '—'}</span>
       case 'load': {
         // ⚠️ אותם כללים כמו eligibleForLoad בשרת: מאושר + יש ת"ז + טרם
         // נטען. כפתור שמוצג למי שאינו זכאי מייצר לחיצה שתמיד נכשלת.

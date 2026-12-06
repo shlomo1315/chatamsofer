@@ -93,13 +93,13 @@ async function getData(id: string) {
 
   const fetchWithLabel = () => fetchAllRows<Record<string, unknown>>((from, to) => supabase
       .from('distribution_recipients')
-      .select('id, source, registered_at, phone, notified_at, amount, beneficiary_id, approval_status, approved_at, card_number, card_linked_at, card_link_error, notify_error, center_id, center_source, load_status, load_error, center:holiday_centers(id, city, name), beneficiary:beneficiaries(id, full_name, family_name, spouse_name, id_number, phone, phone2, email, address, city, community_affiliation, children_count, birth_date, spouse_birth_date, approval_label:approval_labels(id, name, color, notes))')
+      .select('id, source, registered_at, phone, notified_at, amount, beneficiary_id, approval_status, approved_at, card_number, card_linked_at, card_link_error, notify_error, center_id, center_source, load_status, load_error, email_sent_at, email_error, voucher_mail_status, voucher_opened_at, voucher_open_count, voucher_downloaded_at, voucher_download_count, center:holiday_centers(id, city, name), beneficiary:beneficiaries(id, full_name, family_name, spouse_name, id_number, phone, phone2, email, address, city, community_affiliation, children_count, birth_date, spouse_birth_date, approval_label:approval_labels(id, name, color, notes))')
       .eq('distribution_id', id)
       .order('registered_at', { ascending: false })
       .range(from, Math.min(to, FIRST_PAGE - 1)))
   const fetchPlain = () => fetchAllRows<Record<string, unknown>>((from, to) => supabase
       .from('distribution_recipients')
-      .select('id, source, registered_at, phone, notified_at, amount, beneficiary_id, approval_status, approved_at, card_number, card_linked_at, card_link_error, notify_error, center_id, center_source, load_status, load_error, center:holiday_centers(id, city, name), beneficiary:beneficiaries(id, full_name, family_name, spouse_name, id_number, phone, phone2, email, address, city, community_affiliation, children_count, birth_date, spouse_birth_date)')
+      .select('id, source, registered_at, phone, notified_at, amount, beneficiary_id, approval_status, approved_at, card_number, card_linked_at, card_link_error, notify_error, center_id, center_source, load_status, load_error, email_sent_at, email_error, voucher_mail_status, voucher_opened_at, voucher_open_count, voucher_downloaded_at, voucher_download_count, center:holiday_centers(id, city, name), beneficiary:beneficiaries(id, full_name, family_name, spouse_name, id_number, phone, phone2, email, address, city, community_affiliation, children_count, birth_date, spouse_birth_date)')
       .eq('distribution_id', id)
       .order('registered_at', { ascending: false })
       .range(from, Math.min(to, FIRST_PAGE - 1)))

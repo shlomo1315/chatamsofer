@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { NextRequest } from 'next/server'
 
-// שליחת שוברי החגים במייל: דוח (נשלחו / נכשלו / דולגו), נעילה מפני שליחה כפולה, ונתוני דמה בלבד.
+// שליחת שוברי החגים במייל (06.12): שליחה לכולם = עבודת רקע; שורות בודדות = מיידי.
+// שני קבצים מצורפים (צבעוני + שחור-לבן), נעילה מפני שליחה כפולה, ונתוני דמה בלבד.
 const m = vi.hoisted(() => {
   const settings = new Map<string, string>()
   const updates: { id: string; patch: Record<string, unknown> }[] = []
@@ -12,15 +13,21 @@ const m = vi.hoisted(() => {
         if (settings.has(row.key)) return { error: { code: '23505' } }
         settings.set(row.key, row.value); return { error: null }
       },
+      upsert: async (row: { key: string; value: string }) => { settings.set(row.key, row.value); return { error: null } },
       delete: () => ({ eq: async (_c: string, key: string) => { settings.delete(key); return { error: null } } }),
       select: () => ({
         eq: (_c: string, key: string) => ({
           maybeSingle: async () => table === 'app_settings'
-            ? { data: settings.has(key) ? { value: settings.get(key) } : null }
-            : { data: { name: 'חנוכה', year: 'תשפ״ז', amount_per_family: '300', test_mode: false, test_email: null } },
+            ? { data: settings.has(key) ? { key, value: settings.get(key) } : null }
+            : { data: { name: 'חנוכה', year: 'תשפ״ז', amount_per_family: '250', test_mode: false, test_email: null } },
         }),
       }),
-      update: (patch: Record<string, unknown>) => ({ eq: async (_c: string, id: string) => { updates.push({ id, patch }); return { error: null } } }),
+      update: (patch: Record<string, unknown>) => ({
+        eq: async (_c: string, id: string) => {
+          if (table === 'distribution_recipients') updates.push({ id, patch })
+          return { error: null }
+        },
+      }),
     }),
   }
   return { db, rows: [] as unknown[], deliverMail: vi.fn() }
@@ -33,7 +40,6 @@ vi.mock('@/lib/apiAuth', () => ({
 vi.mock('@/lib/fetchAllRows', () => ({ fetchAllRows: async () => ({ rows: m.rows }) }))
 vi.mock('@/lib/distributionEnabled', () => ({ distributionDisabledError: async () => null }))
 vi.mock('@/lib/sendMail', () => ({ deliverMail: m.deliverMail }))
-vi.mock('@/lib/departments', () => ({ mailFor: () => 'holidays@test' }))
 vi.mock('@/lib/holidayVoucherTexts', () => ({ loadHolidayVoucherTexts: async () => ({}) }))
 vi.mock('@/lib/holidayVoucher', () => ({
   buildHolidayVoucher: async () => new Uint8Array([1, 2, 3]),
@@ -44,16 +50,17 @@ import { GET, POST } from '@/app/api/admin/holiday-voucher/send/route'
 
 const center = { city: 'ירושלים', name: 'ירושלים', address: 'רחוב א', hours: '10-12', phone: null }
 const row = (id: string, email: string | null, c: unknown, sentAt: string | null = null) => ({
-  id, email_sent_at: sentAt, center: c,
-  beneficiary: { family_name: 'כהן', full_name: id, email },
+  id, email_sent_at: sentAt, approval_status: 'approved', center: c,
+  beneficiary: { family_name: 'כהן', full_name: id, spouse_name: 'שרה', gender: 'male', id_number: '123456782', email },
 })
 const post = (body: unknown) => POST({ json: async () => body } as unknown as NextRequest)
 const get = () => GET({ nextUrl: new URL('http://x/api?distribution_id=d1') } as unknown as NextRequest)
+const jobState = () => JSON.parse(m.db.settings.get('holiday_voucher_job:d1') ?? '{}')
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   m.db.settings.clear(); m.db.updates.length = 0
-  m.deliverMail.mockReset().mockResolvedValue({ ok: true })
+  m.deliverMail.mockReset().mockResolvedValue({ ok: true, id: 'resend-1' })
   // נתוני דמה: 2 לשליחה, אחד בלי מוקד, אחד בלי מייל, אחד שכבר קיבל.
   m.rows = [
     row('a', 'a@test', center), row('b', 'b@test', center),
@@ -63,7 +70,7 @@ beforeEach(() => {
 
 describe('שליחת שוברים במייל', () => {
   it('GET: סטטיסטיקה לחלון האישור', async () => {
-    expect(await (await get()).json()).toEqual({ total: 5, registered: 5, released: false, withCenter: 4, sendable: 2, alreadySent: 1, noCenter: 1, noEmail: 1 })
+    expect(await (await get()).json()).toMatchObject({ total: 5, released: false, withCenter: 4, sendable: 2, alreadySent: 1, noCenter: 1, noEmail: 1 })
   })
 
   it('בלי confirm → 400 ולא נשלח דבר', async () => {
@@ -71,13 +78,22 @@ describe('שליחת שוברים במייל', () => {
     expect(m.deliverMail).not.toHaveBeenCalled()
   })
 
-  it('דוח: נשלחו, נכשלו, דולגו בלי מוקד / מייל / כבר קיבלו', async () => {
-    m.deliverMail.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, error: 'תיבה מלאה' })
+  it('שליחה לכולם = עבודת רקע: מייל אישי עם שני שוברים, סימון מזהה Resend, ושחרור לאזור האישי', async () => {
+    m.deliverMail.mockResolvedValueOnce({ ok: true, id: 'r-a' }).mockResolvedValueOnce({ ok: false, error: 'תיבה מלאה' })
     const d = await (await post({ distribution_id: 'd1', confirm: true })).json()
-    expect(d).toMatchObject({ sent: 1, failed: 1, skippedNoCenter: 1, skippedNoEmail: 1, skippedAlreadySent: 1 })
-    expect(d.failures).toHaveLength(1)
-    // הנעילה שוחררה, ונשאר רק סימון "השוברים שוחררו" לאזור האישי
-    expect([...m.db.settings.keys()]).toEqual(['holiday_voucher_released:d1'])
+    expect(d).toMatchObject({ background: true, job: { total: 2, skipped: 3 } })
+    await vi.waitFor(() => expect(jobState().state).toBe('done'), { timeout: 3000 })
+    expect(jobState()).toMatchObject({ sent: 1, failed: 1 })
+    const [to, subject, html, attachments] = m.deliverMail.mock.calls[0]
+    expect(to).toBe('a@test')
+    expect(subject).toContain('משפחת כהן a ושרה')
+    expect(html).toContain('לכבוד'); expect(html).toContain('123456782'); expect(html).toContain('חובה להביא את השובר מודפס')
+    expect(html).toContain('/api/track/voucher/a/open.gif')
+    expect((attachments as { filename: string }[]).map(x => x.filename)).toEqual(['שובר-צבעוני.pdf', 'שובר-שחור-לבן.pdf'])
+    expect(m.db.updates.find(u => u.id === 'a')?.patch).toMatchObject({ voucher_mail_id: 'r-a', voucher_mail_status: 'sent' })
+    expect(m.db.updates.find(u => u.id === 'b')?.patch).toMatchObject({ voucher_mail_status: 'failed', email_error: 'תיבה מלאה' })
+    // הנעילה שוחררה; נשארו סימון השחרור ומצב העבודה
+    expect([...m.db.settings.keys()].sort()).toEqual(['holiday_voucher_job:d1', 'holiday_voucher_released:d1'])
   })
 
   it('שליחה שנייה בזמן שהראשונה רצה → 409, בלי מיילים', async () => {
@@ -96,14 +112,15 @@ describe('שליחת שוברים במייל', () => {
     expect(m.db.updates).toHaveLength(0)
   })
 
-  it('שליחה לשורות נבחרות לא משחררת את השוברים באזור האישי', async () => {
-    await post({ distribution_id: 'd1', confirm: true, ids: ['a'] })
+  it('שליחה לשורות נבחרות: מיידית, ולא משחררת את השוברים באזור האישי', async () => {
+    const d = await (await post({ distribution_id: 'd1', confirm: true, ids: ['a'] })).json()
+    expect(d).toMatchObject({ sent: 1, failed: 0 })
     expect(m.db.settings.has('holiday_voucher_released:d1')).toBe(false)
   })
 
   it('נעילה תקועה מלפני שעה לא חוסמת', async () => {
     m.db.settings.set('holiday_voucher_send_lock:d1', new Date(Date.now() - 60 * 60_000).toISOString())
     expect((await post({ distribution_id: 'd1', confirm: true })).status).toBe(200)
-    expect(m.deliverMail).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(m.deliverMail).toHaveBeenCalledTimes(2), { timeout: 3000 })
   })
 })

@@ -1,7 +1,7 @@
 'use client'
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import PdfCanvasView from '@/components/ui/PdfCanvasView'
-import { Loader2, FileText, Send, Check, X, Eye, Mail } from 'lucide-react'
+import { Loader2, FileText, Send, Check, X, Eye, Mail, Square, RefreshCw } from 'lucide-react'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // שליחת שוברי החגים.
@@ -34,6 +34,16 @@ interface Report {
 
 const fmt = (n: number) => new Intl.NumberFormat('he-IL').format(n)
 
+// 🔴 06.12: השליחה לכולם רצה ברקע בשרת — המסך רק מציג את ההתקדמות (כל 4 שניות).
+interface Job {
+  state: 'running' | 'done' | 'stopped' | 'failed'
+  total: number; sent: number; failed: number; skipped: number
+  startedAt: string; heartbeat: string; finishedAt?: string | null; error?: string | null
+  failures?: { id: string; email: string; error: string }[]
+}
+interface StatusJob { state: string; done: number; total: number }
+const JOB_LABEL: Record<Job['state'], string> = { running: 'שולח עכשיו…', done: 'השליחה הסתיימה', stopped: 'השליחה נעצרה', failed: 'השליחה נכשלה' }
+
 export default function SendVouchersPanel({ distributionId }: { distributionId: string }) {
   const [stats, setStats] = useState<Stats | null>(null)
   const [busy, setBusy] = useState(false)
@@ -44,6 +54,36 @@ export default function SendVouchersPanel({ distributionId }: { distributionId: 
   const [testMsg, setTestMsg] = useState('')
   // 🔴 הגנה מלחיצה כפולה: ref מתעדכן מיד, בניגוד ל-state שמתעדכן ברינדור הבא.
   const sending = useRef(false)
+  const [job, setJob] = useState<Job | null>(null)
+  const [running, setRunning] = useState(false)
+  const [statusJob, setStatusJob] = useState<StatusJob | null>(null)
+
+  const pollJob = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/admin/holiday-voucher/send?distribution_id=${encodeURIComponent(distributionId)}&job=1`, { cache: 'no-store' })
+      if (!res.ok) return
+      const d = await res.json() as { job: Job | null; running: boolean; statusJob: StatusJob | null }
+      setJob(d.job); setRunning(d.running); setStatusJob(d.statusJob)
+    } catch { /* רשת — ננסה שוב בסבב הבא */ }
+  }, [distributionId])
+
+  useEffect(() => {
+    // setTimeout(0) כמו בשאר המסכים — הכלל set-state-in-effect מסמן קריאה ישירה.
+    const first = setTimeout(() => { void pollJob() }, 0)
+    const t = setInterval(() => { void pollJob() }, 4000)
+    return () => { clearTimeout(first); clearInterval(t) }
+  }, [pollJob])
+
+  async function post(body: object) {
+    const res = await fetch('/api/admin/holiday-voucher/send', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ distribution_id: distributionId, confirm: true, ...body }),
+    })
+    const d = await res.json().catch(() => ({}))
+    if (!res.ok) setErr(d.error ?? 'הפעולה נכשלה')
+    void pollJob()
+    return res.ok
+  }
 
   async function loadStats(): Promise<Stats | null> {
     const res = await fetch(`/api/admin/holiday-voucher/send?distribution_id=${encodeURIComponent(distributionId)}`,
@@ -96,6 +136,7 @@ export default function SendVouchersPanel({ distributionId }: { distributionId: 
       const d = await res.json()
       setConfirmOpen(false)
       if (!res.ok) { setErr(d.error ?? 'השליחה נכשלה'); return }
+      if (d.background) { setStats(null); void pollJob(); return }
       setReport({
         sent: d.sent ?? 0, failed: d.failed ?? 0,
         skippedNoCenter: d.skippedNoCenter ?? 0, skippedNoEmail: d.skippedNoEmail ?? 0,
@@ -115,7 +156,7 @@ export default function SendVouchersPanel({ distributionId }: { distributionId: 
         <strong className="text-slate-700"> נשלח רק למי שבחר מוקד.</strong>
       </p>
 
-      <button type="button" onClick={openConfirm} disabled={busy}
+      <button type="button" onClick={openConfirm} disabled={busy || running}
         className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl bg-navy px-4 py-3 text-sm font-extrabold text-white hover:bg-navy-dark disabled:opacity-40">
         {busy && !stats ? <Loader2 size={16} className="animate-spin" /> : <Mail size={16} />}
         שלח שוברים לכולם במייל
@@ -135,6 +176,49 @@ export default function SendVouchersPanel({ distributionId }: { distributionId: 
           בדיקה לפני שליחה
         </button>
       </div>
+
+      {job && (
+        <div className={`mt-3 rounded-xl border p-3.5 ${running ? 'border-sky-200 bg-sky-50' : job.state === 'done' ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-sm font-extrabold text-slate-800">
+              {running ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+              {running ? JOB_LABEL.running : job.state === 'running' ? 'השליחה נקטעה (השרת התחלף) — אפשר להמשיך' : JOB_LABEL[job.state]}
+            </p>
+            {running && (
+              <button type="button" onClick={() => void post({ action: 'stop' })}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50">
+                <Square size={11} /> עצירה
+              </button>
+            )}
+          </div>
+          <div className="mb-2 h-2.5 overflow-hidden rounded-full bg-white">
+            <div className="h-full rounded-full bg-navy transition-all"
+              style={{ width: `${job.total ? Math.round(((job.sent + job.failed) / job.total) * 100) : 100}%` }} />
+          </div>
+          <p className="text-xs text-slate-700">
+            נשלחו <strong>{fmt(job.sent)}</strong> מתוך <strong>{fmt(job.total)}</strong>
+            {job.failed > 0 && <> · <span className="font-bold text-rose-700">{fmt(job.failed)} נכשלו</span></>}
+            {job.skipped > 0 && <> · {fmt(job.skipped)} דולגו (כבר קיבלו / בלי מוקד / בלי מייל)</>}
+          </p>
+          {job.error && <p className="mt-1 text-xs font-semibold text-rose-700">{job.error}</p>}
+          {!running && (job.failures?.length ?? 0) > 0 && (
+            <ul className="mt-2 flex max-h-32 flex-col gap-0.5 overflow-y-auto text-[11px] text-rose-700">
+              {job.failures!.map(f => <li key={f.id}>{f.email}: {f.error}</li>)}
+            </ul>
+          )}
+          {!running && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => void post({ action: 'refresh_status' })}
+                disabled={statusJob?.state === 'running'}
+                className="inline-flex items-center gap-1 rounded-lg border border-line-strong bg-white px-2.5 py-1 text-xs font-bold text-navy-dark hover:bg-sand disabled:opacity-50">
+                <RefreshCw size={11} className={statusJob?.state === 'running' ? 'animate-spin' : ''} />
+                {statusJob?.state === 'running' ? `בודק מסירה… ${fmt(statusJob.done)}/${fmt(statusJob.total)}` : 'בדיקת סטטוס מסירה (נמסר / חזר)'}
+              </button>
+              <span className="text-[11px] text-slate-500">הפתיחות וההורדות מתעדכנות בטבלת הנרשמים אוטומטית.</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {stats && (
         <div className="mt-3 rounded-xl border border-line-strong bg-white p-3.5">
@@ -218,6 +302,8 @@ export default function SendVouchersPanel({ distributionId }: { distributionId: 
             <ul className="mb-4 flex list-disc flex-col gap-0.5 ps-5 text-xs text-slate-600">
               <li>באותו רגע השובר נפתח באזור האישי של {fmt(stats.withCenter)} המשפחות שבחרו מוקד.</li>
               {stats.noCenter > 0 && <li>{fmt(stats.noCenter)} משפחות שלא בחרו מוקד לא יקבלו כלום.</li>}
+              <li>כל משפחה מקבלת מייל אישי עם שובר צבעוני ושובר בשחור-לבן.</li>
+              <li>השליחה רצה ברקע בשרת (כשעה ל-6,000) — אפשר לסגור את המסך. ההתקדמות מוצגת כאן.</li>
               <li>אי אפשר לבטל שליחת מייל. מי שכבר קיבל לא יקבל פעמיים.</li>
             </ul>
             {testMsg && <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">{testMsg}</p>}
