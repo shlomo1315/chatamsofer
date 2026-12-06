@@ -65,6 +65,8 @@ const Icon = ({ children }: { children: ReactNode }) => (
 export default function HolidayVoucherCard({ onPickCenter }: { onPickCenter?: () => void }) {
   const [s, setS] = useState<VoucherState | null>(null)
   const [open, setOpen] = useState(false)
+  // 🔴 06.12: חלונית צד שקופצת בכל כניסה — "ממתין לכם שובר" / "כבר הפעלתם את הכרטיס".
+  const [side, setSide] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -73,8 +75,9 @@ export default function HolidayVoucherCard({ onPickCenter }: { onPickCenter?: ()
       .then((d: VoucherState | null) => {
         if (!alive || !d) return
         setS(d)
-        // קופצת בכל כניסה עד שהמשפחה הדפיסה.
-        if (d.state === 'released' && !d.printed) setOpen(true)
+        if (d.state === 'released' || d.cardLinked) setSide(true)
+        // קופצת בכל כניסה עד שהמשפחה הדפיסה — ולא למי שכבר הפעיל כרטיס (כבר היה במוקד).
+        if (d.state === 'released' && !d.printed && !d.cardLinked) setOpen(true)
       })
       .catch(() => {})
     return () => { alive = false }
@@ -102,6 +105,23 @@ export default function HolidayVoucherCard({ onPickCenter }: { onPickCenter?: ()
   return (
     <>
       <style>{CSS}</style>
+      {side && !open && (
+        <aside className={`hv-side-note ${s.cardLinked ? 'ok' : ''}`} role="status" aria-live="polite">
+          <button type="button" className="hv-x" onClick={() => setSide(false)} aria-label="סגירה">×</button>
+          {s.cardLinked ? (
+            <>
+              <b>✓ הכרטיס שלכם פעיל</b>
+              <p>המערכת מזהה שכבר הפעלתם את הכרטיס שלכם ב{s.distributionName}. אין צורך בפעולה נוספת. חג שמח!</p>
+            </>
+          ) : (
+            <>
+              <b>שימו לב! ממתין לכם שובר ל{s.distributionName}</b>
+              <p>הדפיסו אותו והביאו למוקד {c?.label}. ללא שובר מודפס לא יינתן הכרטיס.</p>
+              <button type="button" className="hv-btn hv-em" onClick={() => { setSide(false); setOpen(true) }}>הצגת השובר</button>
+            </>
+          )}
+        </aside>
+      )}
       {s.state === 'released' && (
         <section className="hv-card" aria-label="שובר חלוקת החגים">
           <span className="ic"><Icon><path d="M6 9V2h12v7" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></Icon></span>
@@ -225,4 +245,13 @@ const CSS = `
   .hv-card .hv-btn{grid-column:1/-1}
 }
 @media (prefers-reduced-motion:reduce){.hv-modal{animation:none}.hv-btn{transition:none}}
+/* 06.12 — חלונית הצד בכניסה */
+.hv-side-note{--hv-ink:#17162B;--hv-mut:#5D6170;--hv-em:#0E5242;--hv-bg:#F4F2EC;position:fixed;z-index:999;inset-block-end:24px;inset-inline-start:24px;max-width:340px;background:#fff;border:2px solid #B47137;border-radius:16px;box-shadow:0 20px 50px -18px rgba(23,22,43,.45);padding:18px 18px 16px;color:var(--hv-ink);display:flex;flex-direction:column;gap:8px;animation:hv-pop .3s cubic-bezier(.2,.7,.2,1)}
+.hv-side-note.ok{border-color:#0E5242}
+.hv-side-note b{font-size:17px;font-weight:900;line-height:1.3;padding-inline-end:28px}
+.hv-side-note.ok b{color:#0E5242}
+.hv-side-note p{margin:0;color:var(--hv-mut);font-size:14px;line-height:1.5}
+.hv-side-note .hv-x{inset-block-start:6px;inset-inline-end:6px;width:34px;height:34px;font-size:20px}
+@media (max-width:560px){.hv-side-note{inset-inline:12px;inset-block-end:12px;max-width:none}}
+@media (prefers-reduced-motion:reduce){.hv-side-note{animation:none}}
 `

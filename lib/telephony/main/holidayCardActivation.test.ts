@@ -21,7 +21,7 @@ vi.mock('@/lib/holidayCards', () => cards)
 vi.mock('@/lib/holidayDistRules', async (orig) => ({ ...(await orig<typeof import('@/lib/holidayDistRules')>()), ...rules }))
 vi.mock('@/lib/holidayPhoneMessages', () => ({
   getHolidayMessages: async () => Object.fromEntries(Object.entries({
-    phase_menu: 'תפריט רגיל', phase_menu_dist: 'תפריט החלוקה', activation_ask_id: 'לשיוך הקישו תז', identify: 'שלום {name}', failed: 'תקלה',
+    phase_menu: 'תפריט רגיל', phase_menu_dist: 'תפריט החלוקה', activation_ask_id: 'לשיוך הקישו תז של הבעל או האשה', activation_ask_id_single: 'לשיוך הקישו את מספר הזהות', identify: 'שלום {name}', failed: 'תקלה',
     card_phone_unknown: 'המספר אינו רשום', card_id_not_on_phone: 'הזהות אינה על המספר',
     card_pickup_closed: 'האיסוף טרם נפתח', card_ask: 'הקישו את מספר הכרטיס', card_readback: 'הקשתם {card}, לאישור 1',
     card_success: 'הכרטיס חובר ונטען', card_failed: 'החיבור נכשל {reason}', card_invalid: 'מספר כרטיס שגוי',
@@ -77,6 +77,12 @@ describe('הפעלת כרטיס בקו החגים', () => {
   it('שלב החלוקה: תפריט 4 המקשים, ומקש 1 מבקש ת"ז לשיוך (גם בלי הדגל)', async () => {
     expect(text(await call())).toContain('תפריט החלוקה')
     expect(text(await call({ menu_pick: '1' }))).toContain('act_id')
+  })
+
+  it('06.12: נשואים שומעים "הבעל או האשה", אחרים — נוסח כללי', async () => {
+    expect(text(await call({ menu_pick: '1' }))).toContain('לשיוך הקישו את מספר הזהות')
+    data.findMembersByPhone.mockResolvedValue([{ ...ben, marital_status: 'נשוי' }])
+    expect(text(await call({ menu_pick: '1' }))).toContain('של הבעל או האשה')
   })
 
   it('טלפון לא רשום — הודעה, בלי בקשת כרטיס', async () => {

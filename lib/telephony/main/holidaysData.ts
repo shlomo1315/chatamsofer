@@ -15,6 +15,8 @@ export type Member = {
   id_number: string | null; spouse_id_number: string | null
   is_active: boolean | null; eligibility_status: string | null
   nedarim_id_holiday?: string | null
+  /** רק ב-findMembersByPhone — לנוסח בקשת הת"ז ("של הבעל או של האשה" לנשואים בלבד). */
+  marital_status?: string | null
 }
 export type Recipient = {
   id: string; center_id: string | null; approval_status: string | null
@@ -97,7 +99,7 @@ export async function findMembersByPhone(callerPhone: string): Promise<Member[]>
   if (caller.length < 9) return []
   const last7 = caller.slice(-7)
   const { data } = await db().from('beneficiaries')
-    .select(`${MEMBER_COLS}, phone, phone2, spouse_phone, nedarim_id_holiday`)
+    .select(`${MEMBER_COLS}, phone, phone2, spouse_phone, nedarim_id_holiday, marital_status`)
     .eq('is_active', true)
     .or(`phone.ilike.%${last7}%,phone2.ilike.%${last7}%,spouse_phone.ilike.%${last7}%`)
     .limit(50)

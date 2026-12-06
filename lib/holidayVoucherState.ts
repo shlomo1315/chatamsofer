@@ -19,6 +19,8 @@ import { centerLabelOf } from '@/lib/holidayVoucherFor'
 export interface VoucherState {
   state: 'none' | 'no_center' | 'pending' | 'released'
   printed: boolean
+  /** 06.12: כבר שויך והופעל כרטיס בחלוקה הזו (card_number + card_linked_at). */
+  cardLinked: boolean
   distributionName: string
   familyName: string
   email: string
@@ -32,7 +34,7 @@ const one = <T,>(v: T | T[] | null | undefined): T | null =>
   Array.isArray(v) ? (v[0] ?? null) : (v ?? null)
 
 const EMPTY: VoucherState = {
-  state: 'none', printed: false, distributionName: '', familyName: '', email: '', center: null,
+  state: 'none', printed: false, cardLinked: false, distributionName: '', familyName: '', email: '', center: null,
 }
 
 export async function holidayVoucherState(
@@ -41,13 +43,13 @@ export async function holidayVoucherState(
   beneficiaryId: string,
 ): Promise<VoucherState> {
   const { data } = await db.from('distribution_recipients')
-    .select('id, center:holiday_centers(city, name, address, hours), beneficiary:beneficiaries(family_name, full_name, spouse_name, gender, email)')
+    .select('id, card_number, card_linked_at, center:holiday_centers(city, name, address, hours), beneficiary:beneficiaries(family_name, full_name, spouse_name, gender, email)')
     .eq('distribution_id', distributionId)
     .eq('beneficiary_id', beneficiaryId)
     .maybeSingle()
   if (!data) return EMPTY
 
-  const row = data as { center: CenterRel | CenterRel[] | null; beneficiary: BenRel | BenRel[] | null }
+  const row = data as { card_number?: string | null; card_linked_at?: string | null; center: CenterRel | CenterRel[] | null; beneficiary: BenRel | BenRel[] | null }
   const c = one(row.center)
   const b = one(row.beneficiary)
 
@@ -59,6 +61,7 @@ export async function holidayVoucherState(
     distributionName: holidayDistributionLabel(dist?.name, dist?.year) ?? 'חלוקת חגים',
     familyName: voucherFamilyName(b),
     email: (b?.email ?? '').trim(),
+    cardLinked: !!(row.card_number && row.card_linked_at),
   }
   if (!c) return { ...EMPTY, ...base, state: 'no_center' }
 

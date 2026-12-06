@@ -23,6 +23,7 @@ import { centerLabel } from '@/lib/holidayCenterPick'
 import { CENTER_VARS, buildChoiceList, nextCenterStep } from '@/lib/holidayCenterIvr'
 import { CENTER_ITEM_DEFAULT, CITY_ITEM_DEFAULT, fillItem } from '@/lib/holidayCityMenu'
 import { getDistRules, isTestCaller, type DistRules } from '@/lib/holidayDistRules'
+import { asksParentBirth } from '@/lib/holidayPhoneRegistrationRules'
 import { spokenCenterName } from '@/lib/holidayCenterSpeech'
 import { phoneRegistration, phoneEligibility, phoneHearCenter, phonePickCenter, phoneFaxVoucher } from './holidayRegistration'
 import { askDigits, digits, fill, hangup, menu, say } from '../modules'
@@ -515,8 +516,10 @@ async function activateCard(k: Kit, live: LiveDistribution): Promise<TlResult> {
     return k.end('card_phone_unknown')
   }
   const attempt = lastAttempt(params, ACT_ID_VARS)
+  // 🔴 06.12 (שלמה): "של הבעל או של האשה" רק כשכל המשפחות על המספר נשואות; אחרת נוסח כללי.
+  const askKey = candidates.every(c => asksParentBirth(c)) ? 'activation_ask_id' : 'activation_ask_id_single'
   const ask = (name: string, lead: TlFile[]) =>
-    askDigits(name, ID_DIGITS, [...lead, ...k.files('activation_ask_id')], { min: 1, maskLog: true, post: true })
+    askDigits(name, ID_DIGITS, [...lead, ...k.files(askKey)], { min: 1, maskLog: true, post: true })
   if (attempt < 0) return ask(ACT_ID_VARS[0], [])
 
   const match = matchFamilyByPhoneAndId(candidates, digitsOnly(params[ACT_ID_VARS[attempt]]))

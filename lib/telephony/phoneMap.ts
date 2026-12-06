@@ -42,7 +42,7 @@ export const PHONE_MAP: MapExt[] = [
     // 🔴 הסדר כאן = סדר ההשמעה בשלב הנוכחי (בחירת מוקדים, חנוכה תשפ"ז): מקש 1 בחירת מוקד, מקש 2 זכאות.
     stages: [
       { title: 'שלב "החלוקה פתוחה": פתיחת השלוחה', when: 'מ-06.12: תפריט 4 מקשים — 1 שיוך כרטיס, 2 המוקד וימי החלוקה, 3 כתובת המייל, 4 שובר בפקס', keys: ['phase_menu_dist'] },
-      { title: 'שלב "החלוקה פתוחה" · מקש 1 שיוך כרטיס', when: 'רק מהטלפון הרשום, ואז ת״ז של הבעל או האשה', keys: ['card_phone_unknown', 'activation_ask_id'] },
+      { title: 'שלב "החלוקה פתוחה" · מקש 1 שיוך כרטיס', when: 'רק מהטלפון הרשום, ואז ת״ז של הבעל או האשה', keys: ['card_phone_unknown', 'activation_ask_id', 'activation_ask_id_single'] },
       { title: 'שלב "החלוקה פתוחה" · מקש 2 המוקד שלכם', when: 'זיהוי לפי הטלפון (ת״ז רק בטלפון משותף או לא מזוהה), ואז המוקד, הכתובת והימים בשבוע — משפט מוקלט לכל מוקד — והאזהרה', keys: ['center_ask_id', 'center_ask_id_multi', 'center_assigned', 'center_strict_warning', 'center_none'] },
       { title: 'שלב "החלוקה פתוחה" · מקש 3 כתובת המייל', when: 'ת״ז, ואז תחילת הכתובת והדומיין בקול רגיל', keys: ['email_ask_id', 'email_sent_to', 'email_will_send', 'email_none'] },
       { title: 'שלב "החלוקה פתוחה" · מקש 5 השובר במייל', when: 'זיהוי כמו במקש 2, שליחת השובר למייל הרשום, והסבר על מייל עם ת״ז בנושא לתיבת החגים', keys: ['mailv_ask_id', 'mailv_ask_id_multi', 'mailv_sent', 'mailv_no_email', 'mailv_failed'] },
