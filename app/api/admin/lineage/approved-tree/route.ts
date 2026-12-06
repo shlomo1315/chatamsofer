@@ -5,9 +5,13 @@ import { invalidateLineageCache } from '@/lib/lineageSync'
 import { invalidateApprovedRef } from '@/lib/lineageApprovedRef'
 import { logActivity } from '@/lib/activityLog'
 import {
-  MAX_GEN_LIMIT, WINDOW_GENS, computeApproved, classifyLines, refKeyOf,
+  MAX_GEN_LIMIT, WINDOW_GENS, computeApproved, classifyLines,
   type ApprovedTreeNode, type RefRowLite,
 } from '@/lib/lineageApprovedTree'
+import {
+  approveRefNodes, approvedTreeCacheEpoch, bumpApprovedTreeCache, REF_TREE_KEY_PREFIX,
+} from '@/lib/lineageApprovedRefInsert'
+import { releaseDeepReviewInBackground } from '@/lib/deepReviewAutoRelease'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,7 +26,7 @@ export const dynamic = 'force-dynamic'
 // ⚠️ אחרי כל כתיבה חובה לאפס את שתי המטמונים, אחרת הכרטסות ימשיכו להציג את הישן.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const KEY_PREFIX = 'tree:'
+const KEY_PREFIX = REF_TREE_KEY_PREFIX
 
 interface NodeRow { id: string; name: string; generation: number; parent_id: string | null }
 type Db = NonNullable<ReturnType<typeof getServiceClient>>
@@ -32,14 +36,16 @@ type Loaded = { nodes: NodeRow[]; refs: RefRowLite[]; tree: ApprovedTreeNode[] }
 // ⚡ מטמון קצר בזיכרון ל-GET (הטעינה היא עמודים רבים מהמסד). כתיבות טוענות תמיד מחדש
 // (approveNodes משנה את העץ במקום) ומנקות את המטמון; ה-POST מחזיר ללקוח נתונים טריים.
 const CACHE_MS = 60_000
-let _loaded: { at: number; data: Loaded } | null = null
+let _loaded: { at: number; epoch: number; data: Loaded } | null = null
 let _inflight: Promise<Loaded> | null = null
-const bustCache = () => { _loaded = null; _inflight = null }
+const bustCache = () => { _loaded = null; _inflight = null; bumpApprovedTreeCache() }
 
+// 🔴 גם העץ החדש כותב לקובץ: מונה משותף פוסל את המטמון הזה מכל מסלול.
 async function loadCached(db: Db): Promise<Loaded> {
-  if (_loaded && Date.now() - _loaded.at < CACHE_MS) return _loaded.data
+  if (_loaded && _loaded.epoch === approvedTreeCacheEpoch() && Date.now() - _loaded.at < CACHE_MS) return _loaded.data
   if (!_inflight) {
-    _inflight = load(db).then(d => { _loaded = { at: Date.now(), data: d }; return d })
+    const epoch = approvedTreeCacheEpoch()
+    _inflight = load(db).then(d => { _loaded = { at: Date.now(), epoch, data: d }; return d })
       .finally(() => { _inflight = null })
   }
   return _inflight
@@ -79,35 +85,9 @@ export async function GET(req: NextRequest) {
 
 
 
-/** מאשר צמתים קיימים לפי הסדר (דור עולה): ילד רק אחרי שאביו מאושר. */
-async function approveNodes(
-  db: Db, ids: string[], tree: ApprovedTreeNode[], refs: RefRowLite[],
-): Promise<{ approved: { id: string; key: string }[]; skipped: { id: string; reason: string }[] }> {
-  const byId = new Map(tree.map(n => [n.id, n]))
-  const approved: { id: string; key: string }[] = []
-  const skipped: { id: string; reason: string }[] = []
-  const rows: RefRowLite[] = []
-  const live = [...refs]
-
-  const wanted = [...new Set(ids)].map(id => byId.get(id))
-  for (const n of wanted.filter((x): x is ApprovedTreeNode => !!x).sort((a, b) => a.generation - b.generation)) {
-    const parent = n.parent_id ? byId.get(n.parent_id) : undefined
-    if (n.generation < 2) { skipped.push({ id: n.id, reason: 'דור לא מתאים' }); continue }
-    if (n.ok) { skipped.push({ id: n.id, reason: 'כבר מאושר' }); continue }
-    if (!parent || !parent.ok) { skipped.push({ id: n.id, reason: 'האב עדיין לא מאושר' }); continue }
-    const parentKey = refKeyOf(parent, parent.parent_id ? (byId.get(parent.parent_id)?.name ?? null) : null, live)
-    if (n.generation >= 3 && !parentKey) { skipped.push({ id: n.id, reason: 'האב לא נמצא בקובץ המאושר' }); continue }
-    const row: RefRowLite = { key: `${KEY_PREFIX}${n.id}`, name: n.name, generation: n.generation, parent_key: parentKey }
-    rows.push(row); live.push(row); n.ok = true
-    approved.push({ id: n.id, key: row.key })
-  }
-  if (rows.length) {
-    const { error } = await db.from('lineage_approved_ref').insert(rows)
-    if (error) throw new Error(error.message)
-  }
-  for (const id of ids) if (!byId.has(id) && !skipped.some(s => s.id === id)) skipped.push({ id, reason: 'לא נמצא' })
-  return { approved, skipped }
-}
+/** מאשר צמתים קיימים לפי הסדר (דור עולה): ילד רק אחרי שאביו מאושר. הלוגיקה משותפת לעץ החדש. */
+const approveNodes = (db: Db, ids: string[], tree: ApprovedTreeNode[], refs: RefRowLite[]) =>
+  approveRefNodes(db, ids, tree, refs)
 
 export async function POST(req: NextRequest) {
   const staff = await requirePermission('lineage', 'edit')
@@ -126,6 +106,7 @@ export async function POST(req: NextRequest) {
       const res = await approveNodes(db, ids, tree, refs)
       if (res.approved.length) {
         bustCache(); invalidateApprovedRef(); invalidateLineageCache()
+        releaseDeepReviewInBackground(db, { userId: staff.userId, source: 'approved_tree' })
         await logActivity(db as never, {
           userId: staff.userId, action: 'lineage_approved_add', entityType: 'lineage_approved_ref',
           details: { mode: 'approve', nodeIds: res.approved.map(a => a.id) },
@@ -170,6 +151,7 @@ export async function POST(req: NextRequest) {
       const res = await approveNodes(db, idsToApprove, tree, refs)
       if (created.length || res.approved.length) {
         bustCache(); invalidateApprovedRef(); invalidateLineageCache()
+        releaseDeepReviewInBackground(db, { userId: staff.userId, source: 'approved_tree' })
         await logActivity(db as never, {
           userId: staff.userId, action: 'lineage_approved_add', entityType: 'lineage_approved_ref',
           details: { mode: 'add', generation, parentId, created, nodeIds: res.approved.map(a => a.id), needsReview: red },
@@ -201,6 +183,7 @@ export async function POST(req: NextRequest) {
         if (!de) removed.push(id)
       }
       bustCache(); invalidateApprovedRef(); invalidateLineageCache()
+        releaseDeepReviewInBackground(db, { userId: staff.userId, source: 'approved_tree' })
       await logActivity(db as never, {
         userId: staff.userId, action: 'lineage_approved_undo', entityType: 'lineage_approved_ref',
         details: { keys, removedNodes: removed },
