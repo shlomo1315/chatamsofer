@@ -13,6 +13,7 @@ import { CENTER_ITEM_DEFAULT, CITY_ITEM_DEFAULT, citiesByNumber, fillItem } from
 import { centerLabel, type CenterRow } from '@/lib/holidayCenterPick'
 import { assignedCenterVars, spokenCenterName } from '@/lib/holidayCenterSpeech'
 import { fill } from './modules'
+import { uploadedFor } from './mainVoiceUpload'
 import { FIXED_PHRASES } from './fixedPhrases'
 import type { TlFile, TlResult } from './types'
 
@@ -185,7 +186,25 @@ export async function setVoiceSwitch(on: boolean, fetchImpl: typeof fetch = fetc
 }
 
 /** מחליף {text} קבוע ושם מתקשר בקישור לקובץ הקול, כשקיים. כל כשל → טקסט. */
-export async function applyVoice(result: TlResult): Promise<TlResult> {
+export async function applyVoice(result: TlResult, call: { ext?: string; phone?: string } = {}): Promise<TlResult> {
+  // 🔴 06.12: קבצים שהועלו לשלוחה עצמה (fileName) — ראו mainVoiceUpload. קטע שלא הועלה נשאר טקסט.
+  const up = call.ext ? await uploadedFor(call.ext, call.phone).catch(() => null) : null
+  if (up) {
+    try {
+      const idx = await cachedIndex()
+      if (idx?.voiceId) {
+        const vid = idx.voiceId
+        return mapFiles(result, (f): TlFile => {
+          if (isName(f)) return { text: f.text }
+          if (!('text' in f) || f.voice) return f
+          const h = voiceHash(vid, f.text)
+          return up.has(h) ? { fileName: h } : f
+        })
+      }
+    } catch (e) {
+      console.warn('[telephony:voice] קבצים שהועלו — נפילה לטקסט:', e instanceof Error ? e.message : e)
+    }
+  }
   if (!(await voiceFilesEnabled())) return plainNames(result)
   try {
     const idx = await cachedIndex()
