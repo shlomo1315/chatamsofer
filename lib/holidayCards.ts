@@ -23,6 +23,7 @@ import {
   getHolidayNedarimCreds, setMagneticCard, getClientCardFull, findClientByZeout, saveClientCard,
 } from '@/lib/nedarim'
 import { pickZeoutForCreate, isAlreadyRegistered } from '@/lib/holidayClientCreate'
+import { isRetiredHolidayCard, RETIRED_CARD_ERROR } from '@/lib/holidayRetiredCards'
 
 export const HOLIDAY_CARD_DIGITS = 16
 
@@ -171,6 +172,13 @@ export async function linkHolidayCard(
       return { ok: false, linked: false, error: 'אינכם מאושרים לשיוך כרטיס בחלוקה זו' }
     }
     rec = elig.recipient
+  }
+
+  // 🔴 כרטיס מחלוקה קודמת (תשרי) — נחסם כאן, לפני כל פנייה לנדרים. ראו lib/holidayRetiredCards.
+  if (await isRetiredHolidayCard(db, digits, rec.distribution_id)) {
+    console.warn(`[holidayCards] retired card blocked rec=${rec.id} card=…${digits.slice(-4)}`)
+    await db.from('distribution_recipients').update({ card_link_error: RETIRED_CARD_ERROR }).eq('id', rec.id)
+    return { ok: false, linked: false, error: RETIRED_CARD_ERROR }
   }
 
   // ⚠️ הרשאת החגים ולא הראשית: החגים והיולדות הם שני תקציבים בנדרים
