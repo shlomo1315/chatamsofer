@@ -19,6 +19,28 @@ import type { HolidayVoucherData } from './holidayVoucher'
 const BLACK = rgb(0, 0, 0)
 const WHITE = rgb(1, 1, 1)
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 🔴 06.12: שתי גרסאות מאותו קוד — שחור-לבן (להדפסה ולפקס) וצבעונית (כחול
+// עמוק וזהב על רקע שמנת). הפריסה והתוכן זהים; רק ערכת הצבעים מתחלפת.
+// ⚠️ P נקבעת בתחילת הציור (אחרי כל ה-await), והציור עצמו סינכרוני — שתי
+// הפקות במקביל אינן מערבבות ערכות.
+// ─────────────────────────────────────────────────────────────────────────────
+export interface ChanukahPalette {
+  ink: RGB; frame: RGB; block: RGB; onBlock: RGB; blockLine: RGB; headline: RGB
+  menorah: RGB; accent: RGB; paper: RGB | null; cornerFill: RGB
+}
+const BW: ChanukahPalette = {
+  ink: BLACK, frame: BLACK, block: BLACK, onBlock: WHITE, blockLine: WHITE, headline: WHITE,
+  menorah: WHITE, accent: BLACK, paper: null, cornerFill: WHITE,
+}
+const NAVY = rgb(0.067, 0.145, 0.318)
+const GOLD = rgb(0.80, 0.62, 0.24)
+const COLOR: ChanukahPalette = {
+  ink: rgb(0.09, 0.13, 0.24), frame: GOLD, block: NAVY, onBlock: WHITE, blockLine: GOLD, headline: rgb(0.98, 0.86, 0.55),
+  menorah: GOLD, accent: GOLD, paper: rgb(1, 0.985, 0.95), cornerFill: rgb(1, 0.985, 0.95),
+}
+let P: ChanukahPalette = BW
+
 /** האם החלוקה היא חלוקת חנוכה (לפי השם: "חנוכה" / "חלוקת חנוכה תשפ״ז"). */
 export function isChanukahDistribution(name?: string | null): boolean {
   return /חנוכה/.test(String(name ?? ''))
@@ -62,7 +84,7 @@ function textW(c: Ctx, s: string, size: number) {
 }
 /** טקסט; align: נקודת העיגון x היא קצה ימין / מרכז / קצה שמאל. weight = עובי מדומה. */
 function txt(c: Ctx, s: string, x: number, top: number, size: number,
-  { align = 'right', color = BLACK, weight = 0 }: { align?: 'right' | 'center' | 'left'; color?: RGB; weight?: number } = {}) {
+  { align = 'right', color = P.ink, weight = 0 }: { align?: 'right' | 'center' | 'left'; color?: RGB; weight?: number } = {}) {
   const t = vis(s)
   const w = c.font.widthOfTextAtSize(t, size)
   const x0 = align === 'right' ? x - w : align === 'center' ? x - w / 2 : x
@@ -109,14 +131,11 @@ function rect(c: Ctx, x: number, top: number, w: number, h: number,
 }
 /** מסגרת בקו כפול: קו ראשי + קו שערה במרחק gap מבחוץ. */
 function doubleFrame(c: Ctx, x: number, top: number, w: number, h: number, bw = 1.8, gap = 3.2) {
-  rect(c, x, top, w, h, { border: BLACK, bw })
-  rect(c, x - gap, top - gap, w + gap * 2, h + gap * 2, { border: BLACK, bw: 0.55 })
+  rect(c, x, top, w, h, { border: P.ink, bw })
+  rect(c, x - gap, top - gap, w + gap * 2, h + gap * 2, { border: P.accent, bw: 0.55 })
 }
 function hline(c: Ctx, x1: number, x2: number, top: number, thickness = 0.6, dash?: number[]) {
-  c.page.drawLine({ start: { x: x1, y: yOf(top) }, end: { x: x2, y: yOf(top) }, thickness, color: BLACK, ...(dash ? { dashArray: dash } : {}) })
-}
-function vline(c: Ctx, x: number, top1: number, top2: number, thickness = 0.6) {
-  c.page.drawLine({ start: { x, y: yOf(top1) }, end: { x, y: yOf(top2) }, thickness, color: BLACK })
+  c.page.drawLine({ start: { x: x1, y: yOf(top) }, end: { x: x2, y: yOf(top) }, thickness, color: P.ink, ...(dash ? { dashArray: dash } : {}) })
 }
 function diamond(c: Ctx, cx: number, ctop: number, r: number, fill: RGB, border?: RGB) {
   c.page.drawSvgPath(`M0 ${-r} L${r} 0 L0 ${r} L${-r} 0 Z`, {
@@ -160,7 +179,7 @@ export let lastChanukahBottom = 0
 export const CHANUKAH_BOTTOM_LIMIT = H - 24
 
 /** בונה שובר חנוכה יחיד. */
-export async function buildChanukahVoucher(data: HolidayVoucherData): Promise<Uint8Array> {
+export async function buildChanukahVoucher(data: HolidayVoucherData, opts: { color?: boolean } = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
   doc.registerFontkit(fontkit)
   const font = await doc.embedFont(Buffer.from(HEEBO_TTF_B64, 'base64'), { subset: true })
@@ -168,30 +187,32 @@ export async function buildChanukahVoucher(data: HolidayVoucherData): Promise<Ui
   const logoBuf = loadLogo()
   const logo = logoBuf ? await doc.embedPng(logoBuf).catch(() => null) : null
   const c: Ctx = { page, font, logo }
+  P = opts.color ? COLOR : BW
   const R = W - MX // קצה ימין של התוכן
 
   // ── מסגרת הדף: קו עבה + קו שערה, יהלום בכל פינה ──
-  rect(c, 15.5, 15.5, W - 31, H - 31, { border: BLACK, bw: 1.9 })
-  rect(c, 20, 20, W - 40, H - 40, { border: BLACK, bw: 0.55 })
+  if (P.paper) rect(c, 0, 0, W, H, { fill: P.paper })
+  rect(c, 15.5, 15.5, W - 31, H - 31, { border: P.frame, bw: 1.9 })
+  rect(c, 20, 20, W - 40, H - 40, { border: P.frame, bw: 0.55 })
   for (const [dx, dt] of [[15.5, 15.5], [W - 15.5, 15.5], [15.5, H - 15.5], [W - 15.5, H - 15.5]]) {
-    diamond(c, dx, dt, 7, WHITE, BLACK)
+    diamond(c, dx, dt, 7, P.cornerFill, P.frame)
   }
 
   // ── הגוש השחור ──
   const hTop = 37, hH = 112
-  rect(c, MX, hTop, CW, hH, { fill: BLACK })
-  rect(c, MX + 6, hTop + 6, CW - 12, hH - 12, { border: WHITE, bw: 0.6 })
-  txt(c, 'בס"ד', R - 14, hTop + 11, 8.5, { color: WHITE })
+  rect(c, MX, hTop, CW, hH, { fill: P.block })
+  rect(c, MX + 6, hTop + 6, CW - 12, hH - 12, { border: P.blockLine, bw: 0.6 })
+  txt(c, 'בס"ד', R - 14, hTop + 11, 8.5, { color: P.onBlock })
   const kick = spaced(CHANUKAH_TEXTS.kicker)
-  txt(c, kick, R - 25, hTop + 24, 9.5, { color: WHITE })
-  c.page.drawLine({ start: { x: R - 25 - textW(c, kick, 9.5) - 36, y: yOf(hTop + 28.5) }, end: { x: R - 25 - textW(c, kick, 9.5) - 8, y: yOf(hTop + 28.5) }, thickness: 0.6, color: WHITE })
-  txt(c, CHANUKAH_TEXTS.headline, R - 25, hTop + 36, 62, { color: WHITE, weight: 1.5 })
+  txt(c, kick, R - 25, hTop + 24, 9.5, { color: P.onBlock })
+  c.page.drawLine({ start: { x: R - 25 - textW(c, kick, 9.5) - 36, y: yOf(hTop + 28.5) }, end: { x: R - 25 - textW(c, kick, 9.5) - 8, y: yOf(hTop + 28.5) }, thickness: 0.6, color: P.blockLine })
+  txt(c, CHANUKAH_TEXTS.headline, R - 25, hTop + 36, 62, { color: P.headline, weight: 1.5 })
   const subLine = [data.distributionName, 'איגוד הצאצאים'].filter(Boolean).join(' · ')
-  txt(c, subLine, R - 25, hTop + 96, fit(c, subLine, 10.5, 250), { color: WHITE })
+  txt(c, subLine, R - 25, hTop + 96, fit(c, subLine, 10.5, 250), { color: P.onBlock })
   // לוגו באריח לבן עם מסגרת שערה
   const tile = 78
   const tileX = MX + 22, tileTop = hTop + (hH - tile) / 2
-  rect(c, tileX - 3.5, tileTop - 3.5, tile + 7, tile + 7, { border: WHITE, bw: 0.6 })
+  rect(c, tileX - 3.5, tileTop - 3.5, tile + 7, tile + 7, { border: P.blockLine, bw: 0.6 })
   rect(c, tileX, tileTop, tile, tile, { fill: WHITE })
   if (c.logo) {
     const box = logoBox(c.logo, tile * 0.86)
@@ -199,7 +220,7 @@ export async function buildChanukahVoucher(data: HolidayVoucherData): Promise<Ui
     const bh = box.height * (bw / box.width)
     c.page.drawImage(c.logo, { x: tileX + (tile - bw) / 2, y: yOf(tileTop + (tile + bh) / 2), width: bw, height: bh })
   }
-  drawMenorah(c, tileX + tile + 18, hTop + 14, 128, WHITE)
+  drawMenorah(c, tileX + tile + 18, hTop + 14, 128, P.menorah)
 
   // ── שם המשפחה + הסכום ──
   let top = hTop + hH + 24
@@ -220,9 +241,9 @@ export async function buildChanukahVoucher(data: HolidayVoucherData): Promise<Ui
   // ── מפריד מעוטר ──
   hline(c, MX, W / 2 - 22, top, 0.6)
   hline(c, W / 2 + 22, R, top, 0.6)
-  diamond(c, W / 2, top, 3.2, BLACK)
+  diamond(c, W / 2, top, 3.2, P.accent)
   for (const dx of [-10, 10]) {
-    c.page.drawCircle({ x: W / 2 + dx, y: yOf(top), size: 1.5, color: BLACK })
+    c.page.drawCircle({ x: W / 2 + dx, y: yOf(top), size: 1.5, color: P.accent })
   }
   hline(c, W / 2 - 18, W / 2 - 13, top, 0.6)
   hline(c, W / 2 + 13, W / 2 + 18, top, 0.6)
@@ -238,12 +259,12 @@ export async function buildChanukahVoucher(data: HolidayVoucherData): Promise<Ui
   // ── טבלת הפרטים (קו כפול) ──
   const tX = MX + 3, tW = CW - 6, tTop = top
   const centerH = 72
-  rect(c, tX, tTop, tW, centerH, { fill: BLACK })
-  txt(c, spaced(CHANUKAH_TEXTS.centerTitle), W / 2, tTop + 9, 7.5, { align: 'center', color: WHITE })
-  txt(c, data.centerLabel, W / 2, tTop + 22, fit(c, data.centerLabel, 22, tW - 30, 12), { align: 'center', color: WHITE, weight: 1 })
+  rect(c, tX, tTop, tW, centerH, { fill: P.block })
+  txt(c, spaced(CHANUKAH_TEXTS.centerTitle), W / 2, tTop + 9, 7.5, { align: 'center', color: P.onBlock })
+  txt(c, data.centerLabel, W / 2, tTop + 22, fit(c, data.centerLabel, 22, tW - 30, 12), { align: 'center', color: P.onBlock, weight: 1 })
   // 🔴 "רק כאן" צמוד לשם המוקד — במבט אחד.
-  c.page.drawLine({ start: { x: tX + 70, y: yOf(tTop + 51) }, end: { x: tX + tW - 70, y: yOf(tTop + 51) }, thickness: 0.4, color: WHITE })
-  txt(c, CHANUKAH_TEXTS.centerOnly, W / 2, tTop + 56, 9.5, { align: 'center', color: WHITE })
+  c.page.drawLine({ start: { x: tX + 70, y: yOf(tTop + 51) }, end: { x: tX + tW - 70, y: yOf(tTop + 51) }, thickness: 0.4, color: P.blockLine })
+  txt(c, CHANUKAH_TEXTS.centerOnly, W / 2, tTop + 56, 9.5, { align: 'center', color: P.onBlock })
 
   const cell = (label: string, value: string, xr: number, ctop: number, maxW: number) => {
     txt(c, spaced(label), xr - 14, ctop + 9, 7.5)
@@ -267,7 +288,7 @@ export async function buildChanukahVoucher(data: HolidayVoucherData): Promise<Ui
   const joined = phones.length ? [...phones].reverse().join('   ·   ') : '—'
   const pz = Math.min(13.5, fit(c, joined, 13.5, tW - 28, 9))
   const pw = c.font.widthOfTextAtSize(joined, pz)
-  for (const o of [0, 0.3]) c.page.drawText(joined, { x: tX + tW - 14 - pw + o, y: yOf(rTop + 22) - pz * 0.78, size: pz, font: c.font, color: BLACK })
+  for (const o of [0, 0.3]) c.page.drawText(joined, { x: tX + tW - 14 - pw + o, y: yOf(rTop + 22) - pz * 0.78, size: pz, font: c.font, color: P.ink })
   rTop += rowH
   doubleFrame(c, tX, tTop, tW, rTop - tTop, 1.8, 3.2)
   top = rTop + 16
@@ -276,7 +297,7 @@ export async function buildChanukahVoucher(data: HolidayVoucherData): Promise<Ui
   const aLines = CHANUKAH_TEXTS.timesStrict
   const aH = aLines.length * 15 + 16
   doubleFrame(c, tX, top, tW, aH, 1.4, 3)
-  diamond(c, tX + tW / 2, top, 4.5, WHITE, BLACK)
+  diamond(c, tX + tW / 2, top, 4.5, P.cornerFill, P.accent)
   let aT = top + 9
   aLines.forEach((ln, i) => {
     txt(c, ln, W / 2, aT, 11, { align: 'center', weight: i === 0 || i === aLines.length - 1 ? 0.6 : 0.3 })
@@ -291,7 +312,7 @@ export async function buildChanukahVoucher(data: HolidayVoucherData): Promise<Ui
   CHANUKAH_TEXTS.rules.forEach((r, i) => {
     const xr = R - i * (colW + gap)
     hline(c, xr - colW, xr, top, 0.6)
-    rect(c, xr - 24, top - 2.3, 24, 4.6, { fill: BLACK })
+    rect(c, xr - 24, top - 2.3, 24, 4.6, { fill: P.accent })
     txt(c, r.n, xr, top + 8, 9, { weight: 0.6 })
     let lt = top + 21
     for (const ln of wrap(c, r.t, 9.5, colW)) { txt(c, ln, xr, lt, 9.5); lt += 13 }

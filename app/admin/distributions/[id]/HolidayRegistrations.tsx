@@ -44,6 +44,14 @@ export interface RegistrationRow {
   card_number: string | null
   card_linked_at: string | null
   card_link_error: string | null
+  /** 06.12 — מעקב מייל השובר: שליחה, סטטוס מסירה (Resend), פתיחה והורדה מהקישור. */
+  email_sent_at?: string | null
+  email_error?: string | null
+  voucher_mail_status?: string | null
+  voucher_opened_at?: string | null
+  voucher_open_count?: number | null
+  voucher_downloaded_at?: string | null
+  voucher_download_count?: number | null
   /** מוקד החלוקה שנבחר — בטלפון או בממשק. */
   center_id?: string | null
   center_name?: string | null
@@ -667,6 +675,11 @@ export default function HolidayRegistrations({
       })
       const d = await res.json().catch(() => ({}))
       if (!res.ok) { toast.error(d.error ?? 'השליחה נכשלה'); setBulkBusy(false); return }
+      if (d.background) {
+        // 06.12: אצווה גדולה רצה ברקע — ההתקדמות בלוח "שוברי החלוקה".
+        toast.success(`שליחת ${d.job?.total ?? ''} שוברים התחילה ברקע — ההתקדמות מוצגת בלוח "שוברי החלוקה"`)
+        setBulkAction(null); setSelected(new Set()); setBulkBusy(false); return
+      }
       if (d.sent === 0) {
         // ⚠️ sent:0 אינו הצלחה — ראו את אותה בדיקה בחלונית הבודדת.
         toast.error(d.note ?? 'לא נשלח דבר')

@@ -331,10 +331,11 @@ export let lastBottomY = 0
 export const BOTTOM_LIMIT = 30
 
 /** בונה שובר יחיד. */
-export async function buildHolidayVoucher(data: HolidayVoucherData): Promise<Uint8Array> {
-  // 🔴 חנוכה: עיצוב נפרד בשחור-לבן (lib/chanukahVoucher.ts). כל המסלולים —
+export async function buildHolidayVoucher(data: HolidayVoucherData, opts: { color?: boolean } = {}): Promise<Uint8Array> {
+  // 🔴 חנוכה: עיצוב נפרד (lib/chanukahVoucher.ts). כל המסלולים —
   // תצוגה מקדימה, מייל, פורטל ופקס — עוברים כאן, ולכן ההחלפה במקום אחד.
-  if (isChanukahDistribution(data.distributionName)) return buildChanukahVoucher(data)
+  // color — הגרסה הצבעונית (06.12); ברירת המחדל שחור-לבן (פקס והדפסה).
+  if (isChanukahDistribution(data.distributionName)) return buildChanukahVoucher(data, opts)
 
   const doc = await PDFDocument.create()
   doc.registerFontkit(fontkit)

@@ -65,6 +65,9 @@ export function toRegistrationRow(r: Record<string, unknown>): RegistrationRow {
     approval_status?: string | null; approved_at?: string | null
     card_number?: string | null; card_linked_at?: string | null; card_link_error?: string | null
     center_id?: string | null; center_source?: string | null; load_status?: string | null; load_error?: string | null
+    email_sent_at?: string | null; email_error?: string | null; voucher_mail_status?: string | null
+    voucher_opened_at?: string | null; voucher_open_count?: number | null
+    voucher_downloaded_at?: string | null; voucher_download_count?: number | null
     // 🔴 מערך *או* אובייקט — Supabase מחזיר join מקונן בשתי הצורות,
     // ותלוי בסכימה ובנתיב השליפה. טיפוס שמכסה רק אובייקט אינו נכשל
     // בקומפילציה, אלא מחזיר undefined בזמן ריצה: המוקד נשמר כראוי
@@ -92,6 +95,13 @@ export function toRegistrationRow(r: Record<string, unknown>): RegistrationRow {
     center_source: row.center_source ?? null,
     load_status: row.load_status ?? null,
     load_error: row.load_error ?? null,
+    email_sent_at: row.email_sent_at ?? null,
+    email_error: row.email_error ?? null,
+    voucher_mail_status: row.voucher_mail_status ?? null,
+    voucher_opened_at: row.voucher_opened_at ?? null,
+    voucher_open_count: row.voucher_open_count ?? 0,
+    voucher_downloaded_at: row.voucher_downloaded_at ?? null,
+    voucher_download_count: row.voucher_download_count ?? 0,
     name: [b?.family_name, b?.full_name || b?.spouse_name].filter(Boolean).join(' ') || (b?.full_name ?? 'ללא שם'),
     // ⚠️ שם המשפחה והשם הפרטי נשמרים גם בנפרד, לא רק במחרוזת המאוחדת:
     // פיצול בצד הלקוח לפי רווח היה שובר שמות משפחה מורכבים ("בן דוד",
