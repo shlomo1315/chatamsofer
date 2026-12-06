@@ -13,6 +13,8 @@ vi.mock('@/lib/matchmaker/conferenceVoiceSync', async (orig) => ({
   ...(await orig<typeof import('@/lib/matchmaker/conferenceVoiceSync')>()),
   kickConferenceVoiceSync: (...a: unknown[]) => kick(...a),
 }))
+const kickStt = vi.fn()
+vi.mock('@/lib/matchmaker/conferenceTranscribe', () => ({ kickConferenceTranscribe: (...a: unknown[]) => kickStt(...a) }))
 vi.mock('@/lib/apiAuth', () => ({
   getServiceClient: () => ({
     from: (t: string) => t === 'app_settings'
@@ -75,6 +77,16 @@ describe('רישום לכנס שדכנים בטלפון', () => {
     expect(store.regs).toHaveLength(1)
     expect(store.regs[0]).toMatchObject({ phone: '0521112223', call_id: 'c1', name_audio: '/rec/name1.wav', city_audio: '/rec/city1.wav' })
     expect(store.regs[0].terms_accepted_at).toBeTruthy()
+  })
+
+  it('🔴 07.12: נשמר מזהה הקובץ (FILEID_) של כל הקלטה, והתמלול מופעל ברקע אחרי השמירה', async () => {
+    kickStt.mockReset()
+    const rec = { name: '17791', FILEID_name: 'fid-name', city: '17791', FILEID_city: 'fid-city' }
+    await call({ mobile1: '0521112223', ...rec })
+    expect(kickStt).not.toHaveBeenCalled()
+    await call({ mobile1: '0521112223', ...rec, terms: '1' })
+    expect(store.regs[0]).toMatchObject({ name_audio: '17791', name_file_id: 'fid-name', city_file_id: 'fid-city' })
+    expect(kickStt).toHaveBeenCalledTimes(1)
   })
 
   it('נייד לא תקין: חוזר על השאלה עם הודעת שגיאה, ומתנתק אחרי שלושה ניסיונות', async () => {
