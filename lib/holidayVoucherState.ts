@@ -21,6 +21,9 @@ export interface VoucherState {
   printed: boolean
   /** 06.12: כבר שויך והופעל כרטיס בחלוקה הזו (card_number + card_linked_at). */
   cardLinked: boolean
+  /** 06.12: לכרטיס בדף ולחלון — הסכום ותוקף הכרטיס (dd.mm.yyyy). */
+  amount: number | null
+  expiry: string | null
   distributionName: string
   familyName: string
   email: string
@@ -34,7 +37,7 @@ const one = <T,>(v: T | T[] | null | undefined): T | null =>
   Array.isArray(v) ? (v[0] ?? null) : (v ?? null)
 
 const EMPTY: VoucherState = {
-  state: 'none', printed: false, cardLinked: false, distributionName: '', familyName: '', email: '', center: null,
+  state: 'none', printed: false, cardLinked: false, amount: null, expiry: null, distributionName: '', familyName: '', email: '', center: null,
 }
 
 export async function holidayVoucherState(
@@ -54,14 +57,18 @@ export async function holidayVoucherState(
   const b = one(row.beneficiary)
 
   const { data: distRow } = await db.from('distributions')
-    .select('name, year').eq('id', distributionId).maybeSingle()
-  const dist = distRow as { name?: string | null; year?: string | null } | null
+    .select('name, year, amount_per_family, card_expiry').eq('id', distributionId).maybeSingle()
+  const dist = distRow as { name?: string | null; year?: string | null; amount_per_family?: number | string | null; card_expiry?: string | null } | null
+  const amt = dist?.amount_per_family != null ? Number(dist.amount_per_family) : NaN
+  const ex = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dist?.card_expiry ?? ''))
 
   const base = {
     distributionName: holidayDistributionLabel(dist?.name, dist?.year) ?? 'חלוקת חגים',
     familyName: voucherFamilyName(b),
     email: (b?.email ?? '').trim(),
     cardLinked: !!(row.card_number && row.card_linked_at),
+    amount: Number.isFinite(amt) ? amt : null,
+    expiry: ex ? `${ex[3]}.${ex[2]}.${ex[1]}` : null,
   }
   if (!c) return { ...EMPTY, ...base, state: 'no_center' }
 
