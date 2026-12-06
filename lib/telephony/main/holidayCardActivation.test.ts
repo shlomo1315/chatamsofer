@@ -54,7 +54,7 @@ beforeEach(() => {
   rules.getDistRules.mockResolvedValue({ phase: 'distribution', phoneOnly: false, hoursPublished: true, phoneNumber: '', testPhones: [] })
   data.latestDistribution.mockResolvedValue(cd)
   data.getRecipient.mockResolvedValue(rec)
-  data.centerOpening.mockResolvedValue({ pickup_open_at: '2027-04-01', pickup_ended_at: null })
+  data.centerOpening.mockResolvedValue({ pickup_open_at: '2020-04-01', pickup_ended_at: null })
   data.findMembersByPhone.mockResolvedValue([ben])
 })
 afterEach(() => { delete process.env.HOLIDAY_CARD_ACTIVATION })

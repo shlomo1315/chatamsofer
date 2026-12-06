@@ -72,6 +72,20 @@ export async function campaignApi(system: TelephonySystemId, action: string, bod
   }, 'status')
 }
 
+/**
+ * 06.12: campaignRun עם קובץ שמע מצורף (audioFile, multipart). לפי התיעוד, קובץ קיים
+ * בשם/כתובת אינו נתמך — הקובץ נשלח בכל הפעלה. phones נשלח כ-JSON בשדה הטופס.
+ */
+export async function campaignRunWithAudio(system: TelephonySystemId, fields: Record<string, string>, audio: { bytes: Uint8Array; name: string }): Promise<ApiResult<Json>> {
+  const apiKey = keyOf(system)
+  if (!apiKey) return { ok: false, error: "חסר מפתח API למערכת", code: "not_configured" }
+  const form = new FormData()
+  form.set("action", "campaignRun"); form.set("apiKey", apiKey)
+  for (const [k, v] of Object.entries(fields)) form.set(k, v)
+  form.set("audioFile", new Blob([audio.bytes as BlobPart], { type: "audio/wav" }), audio.name)
+  return send(`${BASE}/campaignApi.php`, { method: "POST", body: form }, "status")
+}
+
 /** accountApi.php — מפתח חשבון בכותרת (לא ב-URL). */
 export async function accountApi(action: string, body?: Json): Promise<ApiResult<Json>> {
   const { accountKey } = accountConfig()
