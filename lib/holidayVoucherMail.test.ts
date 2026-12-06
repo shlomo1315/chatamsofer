@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+// 06.12: תיבת החגים — ת"ז בנושא ⇒ השובר (צבעוני + שחור-לבן) לכתובת השולח, **בלי הגבלה** (החלטת שלמה).
 const fx = vi.hoisted(() => ({
   dist: null as null | { id: string; test_mode?: boolean; test_email?: string | null },
   bens: [] as { id: string; id_number: string | null; spouse_id_number: string | null; email: string | null }[],
-  voucher: null as unknown,
+  recs: [] as { beneficiary_id: string; approval_status: string }[],
+  target: null as unknown,
   locks: new Set<string>(),
   sent: [] as { to: string; subject: string; html: string; attachments?: unknown[] }[],
   sendOk: true,
@@ -18,7 +20,14 @@ vi.mock('@/lib/sendMail', () => ({
 }))
 vi.mock('@/lib/departments', () => ({ mailFor: () => ({ department: 'holidays' }) }))
 vi.mock('@/lib/holidayDistributions', () => ({ getLiveDistribution: async () => fx.dist }))
-vi.mock('@/lib/holidayVoucherFor', () => ({ holidayVoucherFor: async () => fx.voucher }))
+vi.mock('@/lib/voucherMailJob', () => ({ voucherTargetFor: async () => fx.target }))
+vi.mock('@/lib/voucherMail', () => ({
+  loadDistInfo: async () => ({ label: 'חנוכה', amount: 250, texts: {} }),
+  sendVoucherMail: vi.fn(async (o: { to: string; subjectPrefix?: string }) => {
+    fx.sent.push({ to: o.to, subject: `${o.subjectPrefix ?? ''}שובר — משפחת כהן`, html: 'לכבוד', attachments: [1, 2] })
+    return fx.sendOk ? { ok: true, id: 'x' } : { ok: false, error: 'boom' }
+  }),
+}))
 
 import { parseVoucherSubject, handleHolidayVoucherMail, VOUCHER_MAIL_TEXT } from './holidayVoucherMail'
 
@@ -31,23 +40,26 @@ function db() {
           fx.locks.add(row.key); return { error: null }
         },
         delete: () => ({ eq: async (_c: string, key: string) => { fx.locks.delete(key); return {} } }),
-        select: () => ({ ilike: () => ({ limit: async () => ({ data: fx.bens }) }) }),
-        update: (patch: unknown) => ({ eq: async () => { fx.updated.push({ table, patch }); return {} } }),
+        select: () => ({
+          or: () => ({ limit: async () => ({ data: fx.bens }) }),
+          eq: () => ({ in: async () => ({ data: fx.recs }) }),
+        }),
+        update: (patch: unknown) => ({ eq: () => ({ is: async () => { fx.updated.push({ table, patch }); return {} } }) }),
       }
     },
   } as never
 }
 
-const OK_VOUCHER = {
-  ok: true, pdf: new Uint8Array([1, 2]), recipientId: 'r1', centerLabel: 'ירושלים · מוקד א',
+const TARGET = {
+  id: 'r1', email: 'a@b.com', alreadySent: false, ben: { family_name: 'כהן', full_name: 'משה' },
   center: { city: 'ירושלים', name: 'מוקד א', address: 'רחוב 1', hours: 'א-ה', phone: null },
-  familyName: 'כהן', email: 'a@b.com',
 }
 
 beforeEach(() => {
   fx.dist = { id: 'd1' }
   fx.bens = [{ id: 'b1', id_number: '000000018', spouse_id_number: 'AB12345', email: 'A@b.com ' }]
-  fx.voucher = OK_VOUCHER
+  fx.recs = [{ beneficiary_id: 'b1', approval_status: 'approved' }]
+  fx.target = TARGET
   fx.locks.clear(); fx.sent = []; fx.updated = []; fx.sendOk = true
 })
 
@@ -78,47 +90,50 @@ describe('handleHolidayVoucherMail', () => {
     expect(fx.sent).toHaveLength(0)
   })
 
-  it('כתובת רשומה + ת"ז: השובר נשלח לשולח ומסומן כנשלח', async () => {
+  it('ת"ז בנושא: השובר נשלח לשולח (שני קבצים) ומסומן כנשלח', async () => {
     expect(await mail('000000018')).toBe(true)
     expect(fx.sent).toHaveLength(1)
     expect(fx.sent[0].to).toBe('a@b.com')
-    expect(fx.sent[0].attachments).toHaveLength(1)
-    expect(fx.sent[0].html).toContain('ירושלים · מוקד א')
+    expect(fx.sent[0].attachments).toHaveLength(2)
     expect(fx.updated).toEqual([{ table: 'distribution_recipients', patch: expect.objectContaining({ email_error: null }) }])
   })
 
   it('דרכון של בן הזוג גם עובד', async () => {
     expect(await mail('ab12345')).toBe(true)
-    expect(fx.sent[0].attachments).toHaveLength(1)
+    expect(fx.sent[0].attachments).toHaveLength(2)
   })
 
-  it('כתובת אחרת מהרשומה: בלי שובר, הודעה כללית שלא חושפת דבר', async () => {
+  it('בלי הגבלה: כתובת אחרת מהרשומה מקבלת את השובר', async () => {
     expect(await mail('000000018', 'other@x.com')).toBe(true)
+    expect(fx.sent[0].to).toBe('other@x.com')
+    expect(fx.sent[0].attachments).toHaveLength(2)
+  })
+
+  it('ת"ז שלא קיימת / לא מאושר: הודעה כללית בלי שובר', async () => {
+    fx.bens = []
+    await mail('000000026')
     expect(fx.sent[0].attachments).toBeUndefined()
     expect(fx.sent[0].html).toContain(VOUCHER_MAIL_TEXT.noMatch)
-    // ת"ז שלא קיימת בכלל מקבלת בדיוק אותה הודעה.
-    fx.sent = []
-    expect(await mail('000000026')).toBe(true)
-    expect(fx.sent[0].html).toContain(VOUCHER_MAIL_TEXT.noMatch)
+    fx.bens = [{ id: 'b1', id_number: '000000018', spouse_id_number: null, email: null }]
+    fx.recs = [{ beneficiary_id: 'b1', approval_status: 'pending' }]
+    await mail('000000018')
+    expect(fx.sent[1].html).toContain(VOUCHER_MAIL_TEXT.noMatch)
   })
 
-  it('אין מוקד / לא רשום / אין חלוקה: הסבר בלי שובר', async () => {
-    fx.voucher = { ok: false, reason: 'no_center' }
+  it('אין מוקד / אין חלוקה: הסבר בלי שובר', async () => {
+    fx.target = { ...TARGET, center: null }
     await mail('000000018')
     expect(fx.sent[0].html).toContain(VOUCHER_MAIL_TEXT.noCenter)
-    fx.voucher = { ok: false, reason: 'not_registered' }
-    await mail('000000018')
-    expect(fx.sent[1].html).toContain(VOUCHER_MAIL_TEXT.notRegistered)
     fx.dist = null
     await mail('000000018')
-    expect(fx.sent[2].html).toContain(VOUCHER_MAIL_TEXT.noDistribution)
+    expect(fx.sent[1].html).toContain(VOUCHER_MAIL_TEXT.noDistribution)
   })
 
   it('מצב בדיקה: השובר יוצא לכתובת הבדיקה ולא מסומן', async () => {
     fx.dist = { id: 'd1', test_mode: true, test_email: 't@test.com' }
     await mail('000000018')
     expect(fx.sent[0].to).toBe('t@test.com')
-    expect(fx.sent[0].subject).toContain('[בדיקה · כהן]')
+    expect(fx.sent[0].subject).toContain('[בדיקה]')
     expect(fx.updated).toHaveLength(0)
   })
 
