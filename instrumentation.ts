@@ -414,6 +414,27 @@ export async function register() {
     console.log('[daily-backup] daily midnight (Israel) scheduler started')
   }
 
+  // ── מצב מסירה של פקסי שוברים (MyFax) — כל 5 דקות ──
+  // 06.12: עד עכשיו "נשלח לפקס" הופיע רק אחרי לחיצה על "בדיקת מצב מסירה".
+  // ⚠️ בדיקה בלבד מול הספק, לא שולח פקס. רק כש-MyFax מוגדר. שני מופעים במקביל
+  // לכל היותר יסמנו אותו פקס פעמיים — לא מזיק. כיבוי: HOLIDAY_FAX_STATUS_DISABLED=1.
+  if (process.env.HOLIDAY_FAX_STATUS_DISABLED !== '1') {
+    const tickFaxStatus = async () => {
+      try {
+        const { myfaxConfigured } = await import('@/lib/fax/myfax')
+        if (!myfaxConfigured()) return
+        const { getServiceClient } = await import('@/lib/apiAuth')
+        const db = getServiceClient()
+        if (!db) return
+        const { checkAllFaxDeliveries } = await import('@/lib/holidayFaxDelivery')
+        const res = await checkAllFaxDeliveries(db)
+        if (res.delivered || res.failed) console.log(`[holiday-fax] delivered=${res.delivered} failed=${res.failed} waiting=${res.waiting}`)
+      } catch (err) { console.error('[holiday-fax] status tick failed', err) }
+    }
+    setTimeout(() => { void tickFaxStatus(); setInterval(() => { void tickFaxStatus() }, 5 * MINUTE_MS) }, 2 * MINUTE_MS)
+    console.log('[holiday-fax] delivery status check started (every 5m)')
+  }
+
   // ── מנוע הדיוור (ניוזלטר) — כל דקה ──
   // שולח קמפיינים שבסטטוס 'sending' במנות של 100 (Resend Batch API),
   // עם throttle של 2 בקשות/שנייה. חסין לקריסות: ממשיך מהשורות שנשארו pending.

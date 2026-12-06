@@ -29,6 +29,7 @@ import CenterLiveBreakdown from './CenterLiveBreakdown'
 import { centerCountsFrom, type CenterCounts } from '@/lib/centerLiveCounts'
 import HolidayToolsTabs from './HolidayToolsTabs'
 import GatesPanel from './GatesPanel'
+import type { FaxSummary } from '@/lib/holidayFaxRequests'
 
 export interface RegistrationRow {
   id: string
@@ -52,6 +53,8 @@ export interface RegistrationRow {
   voucher_open_count?: number | null
   voucher_downloaded_at?: string | null
   voucher_download_count?: number | null
+  /** 06.12 — שובר בפקס: מצב, שעה ומספר (מבקשות הפקס, מוצמד בשרת). */
+  fax_status?: FaxSummary | null
   /** מוקד החלוקה שנבחר — בטלפון או בממשק. */
   center_id?: string | null
   center_name?: string | null

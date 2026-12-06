@@ -28,11 +28,48 @@ export interface FaxRequest {
   requestedAt: string
   status: FaxRequestStatus
   reason: FaxRequestReason
+  /** אישור מסירה מהספק (או "סימון נשלח" ידני). */
   sentAt: string | null
+  /** 06.12 — מתי הפקס נמסר לספק לשליחה. ⚠️ חסר בבקשות שנשמרו לפני השדה. */
+  dispatchedAt?: string | null
   faxCode?: string | null
   lastError?: string | null
   attempts?: number
   lastAttemptAt?: string | null
+}
+
+/** תקציר לטבלת הנרשמים: מצב, שעה להצגה, מספר הפקס והשגיאה האחרונה. */
+export interface FaxSummary {
+  status: FaxRequestStatus
+  at: string | null
+  fax: string
+  error: string | null
+}
+
+// ⚠️ השעה לפי המצב: נשלח = אישור המסירה; בשליחה = היציאה לספק; ממתין = הניסיון האחרון.
+// נפילה-לאחור לבקשות ישנות שאין בהן dispatchedAt.
+export function faxSummary(r: FaxRequest): FaxSummary {
+  const at = r.status === 'sent' ? (r.sentAt ?? r.dispatchedAt ?? null)
+    : r.status === 'sending' ? (r.dispatchedAt ?? r.lastAttemptAt ?? r.requestedAt)
+      : (r.lastAttemptAt ?? r.requestedAt)
+  return { status: r.status, at: at ?? null, fax: r.fax, error: r.status === 'pending' ? (r.lastError ?? null) : null }
+}
+
+/**
+ * מצמיד לכל שורה את מצב הפקס שלה לפי beneficiary_id.
+ * 🔴 שליפה אחת לכל החלוקה, לא לכל שורה (6,000 שורות).
+ */
+export async function attachFaxStatus<T extends { beneficiary_id?: string | null }>(
+  db: SupabaseClient, distId: string, rows: T[],
+): Promise<(T & { fax_status: FaxSummary | null })[]> {
+  let byBen = new Map<string, FaxSummary>()
+  try {
+    byBen = new Map((await listFaxRequests(db, distId)).map(r => [r.beneficiaryId, faxSummary(r)]))
+  } catch (e) {
+    // ⚠️ תקלה כאן לא מפילה את רשימת הנרשמים — רק העמודה נשארת ריקה.
+    console.error('[holiday-fax] attachFaxStatus failed', e)
+  }
+  return rows.map(r => ({ ...r, fax_status: (r.beneficiary_id && byBen.get(r.beneficiary_id)) || null }))
 }
 
 const modeKey = (distId: string) => `holiday_fax_mode:${distId}`
@@ -60,6 +97,7 @@ export async function saveFaxRequest(
   const full: FaxRequest = {
     ...req, requestedAt: now, status: faxCode ? 'sending' : 'pending', sentAt: null,
     faxCode: faxCode ?? null, lastError: null, attempts: faxCode ? 1 : 0,
+    dispatchedAt: faxCode ? now : null,
   }
   const { error } = await db.from('app_settings')
     .upsert({ key: reqKey(req.distributionId, req.beneficiaryId), value: JSON.stringify(full), updated_at: now }, { onConflict: 'key' })
@@ -97,12 +135,18 @@ async function patchFaxRequest(
 }
 
 export function markFaxRequestSent(db: SupabaseClient, distId: string, benId: string): Promise<boolean> {
-  return patchFaxRequest(db, distId, benId, () => ({ status: 'sent', sentAt: new Date().toISOString(), lastError: null }))
+  const now = new Date().toISOString()
+  // בלי יציאה קודמת לספק (טכנוליין / סימון ידני) — זמן היציאה הוא עכשיו.
+  return patchFaxRequest(db, distId, benId, r => ({
+    status: 'sent', sentAt: now, dispatchedAt: r.dispatchedAt ?? now, lastError: null,
+  }))
 }
 
 /** יצא לספק עם קוד מעקב — ממתין לאישור מסירה. */
 export function markFaxRequestSending(db: SupabaseClient, distId: string, benId: string, faxCode: string): Promise<boolean> {
-  return patchFaxRequest(db, distId, benId, r => ({ status: 'sending', faxCode, lastError: null, attempts: (r.attempts ?? 0) + 1 }))
+  return patchFaxRequest(db, distId, benId, r => ({
+    status: 'sending', faxCode, lastError: null, attempts: (r.attempts ?? 0) + 1, dispatchedAt: new Date().toISOString(),
+  }))
 }
 
 /** כשל (בשליחה או במסירה): חוזר לממתינים עם הסיבה. */
@@ -110,7 +154,7 @@ export function markFaxRequestFailed(
   db: SupabaseClient, distId: string, benId: string, error: string, countAttempt: boolean,
 ): Promise<boolean> {
   return patchFaxRequest(db, distId, benId, r => ({
-    status: 'pending', faxCode: null, lastError: error.slice(0, 200), lastAttemptAt: new Date().toISOString(),
+    status: 'pending', faxCode: null, dispatchedAt: null, lastError: error.slice(0, 200), lastAttemptAt: new Date().toISOString(),
     attempts: (r.attempts ?? 0) + (countAttempt ? 1 : 0),
   }))
 }

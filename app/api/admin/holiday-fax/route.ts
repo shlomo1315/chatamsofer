@@ -3,7 +3,8 @@ import { unauthorized, getServiceClient, requirePermission } from '@/lib/apiAuth
 import { holidayVoucherFor } from '@/lib/holidayVoucherFor'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sendFax } from '@/lib/telephony/interaction'
-import { myfaxConfigured, myfaxStatus } from '@/lib/fax/myfax'
+import { myfaxConfigured } from '@/lib/fax/myfax'
+import { checkFaxDeliveries } from '@/lib/holidayFaxDelivery'
 import {
   getFaxMode, setFaxMode, listFaxRequests, getFaxRequest, markFaxRequestSent,
   markFaxRequestSending, markFaxRequestFailed, type FaxMode,
@@ -89,17 +90,8 @@ export async function POST(request: NextRequest) {
 
   // ── בדיקת מצב מסירה לכל מה שיצא לספק ──
   if (body.action === 'check_status') {
-    const all = await listFaxRequests(db, distId)
-    const inFlight = all.filter(r => r.status === 'sending' && r.faxCode)
-    let delivered = 0, failed = 0, waiting = 0
-    for (const r of inFlight.slice(0, STATUS_BATCH)) {
-      const s = await myfaxStatus(r.faxCode as string)
-      if (!s.ok) { waiting++; continue }
-      if (s.result.state === 'sent') { await markFaxRequestSent(db, distId, r.beneficiaryId); delivered++ }
-      else if (s.result.state === 'failed') { await markFaxRequestFailed(db, distId, r.beneficiaryId, s.result.error, false); failed++ }
-      else waiting++
-    }
-    return NextResponse.json({ ok: true, delivered, failed, waiting: waiting + Math.max(0, inFlight.length - STATUS_BATCH) })
+    // ⚠️ אותה פונקציה שרצה אוטומטית כל 5 דקות (instrumentation.ts).
+    return NextResponse.json({ ok: true, ...await checkFaxDeliveries(db, distId) })
   }
 
   const benId = body.beneficiary_id
@@ -127,7 +119,6 @@ const MAX_ATTEMPTS = 3
 const BATCH = 15
 const TIME_BUDGET_MS = 25_000
 const RETRY_AFTER_MS = 10 * 60_000
-const STATUS_BATCH = 60
 
 /** מפיק שובר ושולח. עם קוד מעקב (MyFax) → "בשליחה"; בלי (טכנוליין) → "נשלח". כשל → נשאר ממתין עם הסיבה. */
 async function sendOne(

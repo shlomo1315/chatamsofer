@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { forbidden, getServiceClient, requirePermission } from '@/lib/apiAuth'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { toRegistrationRow } from '@/lib/distributionRow'
+import { attachFaxStatus } from '@/lib/holidayFaxRequests'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -86,8 +87,9 @@ export async function GET(
   // center_name נגזר מה-join ב-toRegistrationRow, כך שכל שורה שהגיעה מכאן
   // הציגה "טרם נבחר" גם למשפחה שבחרה מוקד. אותה פונקציה בדיוק שהעמוד
   // משתמש בה — אחרת שתי הדרכים לאותה טבלה מציגות נתונים שונים.
+  // 06.12 — מצב פקס השובר לכל משפחה: שליפה אחת לכל החלוקה.
   return NextResponse.json(
-    { rows: res.rows.map(toRegistrationRow) },
+    { rows: await attachFaxStatus(db, id, res.rows.map(toRegistrationRow)) },
     { headers: { 'Cache-Control': 'no-store' } },
   )
 }

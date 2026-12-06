@@ -17,6 +17,7 @@ import { useRouter } from 'next/navigation'
 import { Monitor, Phone, Mail, CreditCard, Pencil, Check, X, Loader2, Wallet } from 'lucide-react'
 import { SOURCE_LABEL, type RegisterSource } from '@/lib/distributionSources'
 import { useTableColumns, type ColDef } from '@/components/ui/TableColumns'
+import type { FaxSummary } from '@/lib/holidayFaxRequests'
 import { useIncrementalRows } from '@/lib/useIncrementalRows'
 import CenterCellEditor, { type CenterOption } from './CenterCellEditor'
 import { useResizableColumns } from '@/components/ui/ResizableTable'
@@ -64,7 +65,15 @@ export interface HolidayRow {
   voucher_open_count?: number | null
   voucher_downloaded_at?: string | null
   voucher_download_count?: number | null
+  /** 06.12 — שובר בפקס (מבקשות הפקס, מוצמד בשרת). null = לא ביקשו פקס. */
+  fax_status?: FaxSummary | null
 }
+
+// 06.12 — פקס השובר. ⚠️ התווית בלי שעה ובלי פירוט השגיאה: היא ערך הסינון,
+// ושעה בתוכה הייתה יוצרת ערך נפרד לכל משפחה.
+const FAX_LABEL: Record<FaxSummary['status'], string> = { sent: 'נשלח לפקס', sending: 'בשליחה', pending: 'ממתין' }
+export const faxColumnLabel = (f?: FaxSummary | null) =>
+  !f ? '—' : f.status === 'pending' && f.error ? 'נכשל' : FAX_LABEL[f.status] ?? '—'
 
 const APPROVAL_LABEL: Record<string, string> = { pending: 'ממתין לאישור', approved: 'מאושר', rejected: 'נדחה' }
 
@@ -136,7 +145,7 @@ type ColKey =
   | 'family_name' | 'first_name' | 'id_number' | 'approval_label' | 'spouse_name'
   | 'approval' | 'card' | 'phone' | 'email' | 'address' | 'city'
   | 'age' | 'children' | 'source' | 'registered_at' | 'amount' | 'message'
-  | 'center' | 'load' | 'voucher_mail' | 'voucher_opened' | 'voucher_downloaded'
+  | 'center' | 'load' | 'voucher_mail' | 'voucher_opened' | 'voucher_downloaded' | 'voucher_fax'
 
 // ⚠️ ColDef מיובא מ-components/ui/TableColumns — הטיפוס המקומי שהיה כאן
 // לא כלל value/kind/filterable, ולכן לא איפשר מיון וסינון מהכותרת.
@@ -175,6 +184,7 @@ const COLUMNS: ColDef<ColKey, HolidayRow>[] = [
     value: r => (r.voucher_opened_at ? 'נפתח' : r.email_sent_at ? 'לא נפתח' : '—') },
   { key: 'voucher_downloaded', label: 'הורד מהקישור', def: false, kind: 'enum', filterable: true,
     value: r => (r.voucher_downloaded_at ? 'הורד' : r.email_sent_at ? 'לא הורד' : '—') },
+  { key: 'voucher_fax', label: 'פקס השובר', def: true, kind: 'enum', filterable: true, value: r => faxColumnLabel(r.fax_status) },
   { key: 'age', label: 'גיל', def: false, align: 'center', kind: 'number', value: r => r.age },
   { key: 'children', label: 'ילדים', def: true, align: 'center', kind: 'number', value: r => r.children_count },
   { key: 'source', label: 'ערוץ', def: true, kind: 'enum', filterable: true,
@@ -366,6 +376,19 @@ export default function HolidayRecipientsTable({
         return r.voucher_downloaded_at
           ? <span className="text-[11px] font-bold text-emerald-700" title={heDateTime(r.voucher_downloaded_at)}>הורד{(r.voucher_download_count ?? 0) > 1 ? ` ×${r.voucher_download_count}` : ''}</span>
           : <span className="text-[11px] text-slate-400">{r.email_sent_at ? 'לא הורד' : '—'}</span>
+      case 'voucher_fax': {
+        const f = r.fax_status
+        if (!f) return <span className="text-[11px] text-slate-400">—</span>
+        const label = faxColumnLabel(f)
+        const color = f.status === 'sent' ? 'text-emerald-700' : f.status === 'sending' ? 'text-sky-700'
+          : f.error ? 'text-rose-700' : 'text-amber-700'
+        return (
+          <div className="flex flex-col gap-0.5 text-[11px] leading-tight" title={`מספר פקס: ${f.fax}${f.error ? `\nשגיאה: ${f.error}` : ''}`}>
+            <span className={`font-bold ${color}`}>{label}{f.error ? `: ${f.error}` : ''}</span>
+            {f.at && f.status !== 'pending' && <span className="text-slate-500 ltr-num">{heDateTime(f.at)}</span>}
+          </div>
+        )
+      }
       case 'load': {
         // ⚠️ אותם כללים כמו eligibleForLoad בשרת: מאושר + יש ת"ז + טרם
         // נטען. כפתור שמוצג למי שאינו זכאי מייצר לחיצה שתמיד נכשלת.
