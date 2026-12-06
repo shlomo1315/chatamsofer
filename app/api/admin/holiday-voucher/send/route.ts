@@ -62,6 +62,8 @@ export async function POST(request: NextRequest) {
     email?: string
     /** מייל בדיקה למנהל עצמו: מייל ושוברים לדוגמה, בלי סימון ובלי שחרור. */
     test_me?: boolean
+    /** עם test_me: ת"ז של המשפחה לדוגמה. */
+    test_id?: string
     action?: 'stop' | 'refresh_status'
   }
   if (!body.confirm) return NextResponse.json({ error: 'נדרש אישור מפורש לשליחה' }, { status: 400 })
@@ -85,7 +87,13 @@ export async function POST(request: NextRequest) {
     const to = (staff.email ?? '').trim()
     if (!to) return NextResponse.json({ error: 'אין כתובת מייל למשתמש המחובר' }, { status: 400 })
     const all = await loadVoucherTargets(db, distributionId)
-    const sample = all.find(r => r.center)
+    // test_id — שובר של משפחה מסוימת (ת"ז הבעל או האשה), עדיין רק לכתובת המנהל.
+    const want = String(body.test_id ?? '').replace(/\D/g, '').replace(/^0+/, '')
+    const norm = (v: string | null | undefined) => String(v ?? '').replace(/\D/g, '').replace(/^0+/, '')
+    const sample = want
+      ? all.find(r => r.center && (norm(r.ben?.id_number) === want || norm(r.ben?.spouse_id_number) === want))
+      : all.find(r => r.center)
+    if (want && !sample) return NextResponse.json({ error: 'לא נמצאה משפחה מאושרת עם מוקד לת"ז הזו' }, { status: 404 })
     if (!sample) return NextResponse.json({ error: 'אין משפחה עם מוקד, אין ממה לבנות שובר לדוגמה' }, { status: 409 })
     const res = await sendVoucherMail({
       to, recipientId: sample.id, ben: sample.ben, center: sample.center!, dist: await loadDistInfo(db, distributionId),
