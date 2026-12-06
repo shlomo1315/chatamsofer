@@ -5,6 +5,7 @@
 import { goodbye, hangup } from './modules'
 import { checkRequest, isSystemId, type RejectReason } from './systems'
 import { applyVoice } from './voiceFiles'
+import { kickMainVoiceUpload } from './mainVoiceUpload'
 import { validateResult } from './schema'
 import type { TelephonySystemId, TlHandler, TlParams, TlResult } from './types'
 
@@ -29,7 +30,10 @@ const REJECT_LABELS: Record<RejectReason, string> = {
 const tail = (v?: string) => (v ?? '').replace(/\D/g, '').slice(-3) || '?'
 
 /** הקלטות בקול שלמה רק במערכת הראשית; בשאר המערכות הטקסט נשאר כמות שהוא. */
-const withVoice = (system: TelephonySystemId, body: TlResult) => (system === 'main' ? applyVoice(body) : body)
+// 🔴 06.12: במערכת הראשית — הקלטות שהועלו לשלוחה שממנה פונים (PBXextensionId). ראו mainVoiceUpload.
+const withVoice = (system: TelephonySystemId, body: TlResult, params: TlParams) => (system === 'main'
+  ? applyVoice(body, { ext: String(params.PBXextensionId ?? '').trim(), phone: params.PBXphone ?? '' })
+  : body)
 
 /** תקציר התשובה ללוג: סוג ושם המשתנה בלבד (בלי ערכים ובלי טקסט). */
 const describeReply = (body: TlResult) =>
@@ -51,10 +55,12 @@ export async function dispatch(
   // אחרי ניתוק מגיעה פנייה נוספת עם PBXcallStatus=HANGUP — אין למי לענות, ואסור
   // להריץ שוב את השלב האחרון (למשל שיוך כרטיס).
   if (params.PBXcallStatus === 'HANGUP') return { status: 200, body: hangup() }
+  // ההעלאה לשלוחה רצה ברקע (פעם ב-10 דקות לכל שלוחה), רק מה שעוד לא הועלה.
+  if (system === 'main' && params.PBXextensionId) kickMainVoiceUpload(String(params.PBXextensionId).trim())
   const handler = registry[system][ext]
   if (!handler) {
     console.warn(`[telephony:${system}] שלוחה לא מוכרת: ${ext}`)
-    return { status: 200, body: await withVoice(system, goodbye("השלוחה אינה זמינה")) }
+    return { status: 200, body: await withVoice(system, goodbye("השלוחה אינה זמינה"), params) }
   }
   const started = Date.now()
   try {
@@ -68,11 +74,11 @@ export async function dispatch(
     const v = validateResult(body)
     if (!v.ok) {
       console.error(`[telephony:${system}/${ext}] תשובה לא תקינה: ${v.error}`)
-      return { status: 200, body: await withVoice(system, goodbye("אירעה שגיאה אנא נסו שוב מאוחר יותר")) }
+      return { status: 200, body: await withVoice(system, goodbye("אירעה שגיאה אנא נסו שוב מאוחר יותר"), params) }
     }
-    return { status: 200, body: await withVoice(system, body) }
+    return { status: 200, body: await withVoice(system, body, params) }
   } catch (e) {
     console.error(`[telephony:${system}/${ext}] ms=${Date.now() - started}`, e instanceof Error ? e.message : e)
-    return { status: 200, body: await withVoice(system, goodbye("אירעה שגיאה אנא נסו שוב מאוחר יותר")) }
+    return { status: 200, body: await withVoice(system, goodbye("אירעה שגיאה אנא נסו שוב מאוחר יותר"), params) }
   }
 }
