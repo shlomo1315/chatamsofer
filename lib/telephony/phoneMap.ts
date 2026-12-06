@@ -67,7 +67,7 @@ export const PHONE_MAP: MapExt[] = [
         'reg_success_received', 'reg_final_plural', 'reg_goodbye', 'failed'] },
       { title: 'שלב חלוקה פעילה · מקש 3 ושיוך כרטיס', when: 'פרטי החלוקה, ושיוך כרטיס נדרים במקש 1', keys: [
         'phase_dist_details', 'phase_card_prompt', 'card_already', 'card_pickup_closed', 'card_pickup_ended', 'card_phone_unknown', 'card_ask_id_multi',
-        'card_id_not_on_phone', 'card_no_center', 'card_center_not_open', 'card_ask', 'card_invalid', 'card_readback', 'card_success', 'card_failed', 'card_ready'] },
+        'card_id_not_on_phone', 'card_no_center', 'card_deep_review', 'card_center_not_open', 'card_ask', 'card_invalid', 'card_readback', 'card_success', 'card_failed', 'card_ready'] },
       { title: 'חלוקה בלי שלבים ("טלפון בלבד" או מצב תשרי)', when: 'רק כשאין חלוקה בשלבים', keys: ['reg_main_menu', 'main_menu', 'ask_id', 'ask_confirm', 'success', 'already', 'closed'] },
     ],
     // ask_region/ask_city/ask_center: את רשימות האזורים, הערים והמוקדים הקוד מקריא בעצמו, והנוסחים האלה לא מושמעים.
