@@ -26,7 +26,7 @@ vi.mock('@/lib/holidayPhoneMessages', () => ({
     card_pickup_closed: 'האיסוף טרם נפתח', card_ask: 'הקישו את מספר הכרטיס', card_readback: 'הקשתם {card}, לאישור 1',
     card_success: 'הכרטיס חובר ונטען', card_failed: 'החיבור נכשל {reason}', card_invalid: 'מספר כרטיס שגוי',
     pending_approval: 'ממתין לאישור', card_no_center: 'לא נבחר מוקד', card_center_not_open: 'המוקד טרם נפתח',
-    card_already: 'כבר חובר כרטיס',
+    card_already: 'כבר חובר כרטיס', family_rejected: 'תקלה בסדר הדורות', card_deep_review: 'סדר הדורות בבדיקה',
   }).map(([k, text]) => [k, { text }])),
 }))
 
@@ -116,5 +116,16 @@ describe('הפעלת כרטיס בקו החגים', () => {
     process.env.HOLIDAY_CARD_ACTIVATION = '1'
     data.latestDistribution.mockResolvedValue({ ...cd, pickup_open: false })
     expect(text(await call({ menu_pick: '1' }))).toContain('האיסוף טרם נפתח')
+  })
+  // 06.12: מצב הכרטסת גובר על שורת חלוקה מאושרת.
+  it('נדחה / בדיקה מעמיקה — אין בקשת כרטיס ואין שיוך, גם עם שורה מאושרת', async () => {
+    process.env.HOLIDAY_CARD_ACTIVATION = '1'
+    data.findMembersByPhone.mockResolvedValue([{ ...ben, eligibility_status: 'deep_review' }])
+    let r = await call({ menu_pick: '1', act_id: ID, crd_num: CARD, crd_ok: '1' })
+    expect(text(r)).toContain('סדר הדורות בבדיקה')
+    data.findMembersByPhone.mockResolvedValue([{ ...ben, eligibility_status: 'rejected' }])
+    r = await call({ menu_pick: '1', act_id: ID, crd_num: CARD, crd_ok: '1' })
+    expect(text(r)).toContain('תקלה בסדר הדורות')
+    expect(cards.linkHolidayCard).not.toHaveBeenCalled()
   })
 })

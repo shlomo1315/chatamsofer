@@ -252,6 +252,10 @@ async function cardForMember(k: Kit, dist: CardDist, ben: Member, firstLead: TlF
   const { params, callId } = k.ctx
   const rec = await getRecipient(dist.id, ben.id, 'id, center_id, approval_status, card_number, load_status')
   if (!rec) return k.end('not_found')
+  // 🔴 06.12 (שלמה): מצב הכרטסת גובר על שורת החלוקה — מי שנדחה או שסדר הדורות שלו
+  // עדיין בבדיקה לא משייך כרטיס, גם אם קיבל שובר.
+  if (ben.eligibility_status === 'rejected') return k.end('family_rejected')
+  if (ben.eligibility_status === 'deep_review') return k.end('card_deep_review')
   if (rec.approval_status !== 'approved') return k.end('pending_approval')
   if (!rec.center_id) return k.end('card_no_center')
   // מוקד שטרם החל לחלק חוסם; מוקד שסיים — לא (מי שמחזיק כרטיס כבר היה שם).
