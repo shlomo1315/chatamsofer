@@ -251,10 +251,9 @@ export async function buildChanukahVoucher(data: HolidayVoucherData): Promise<Ui
   }
   const rowH = 46
   let rTop = tTop + centerH
-  // שורה: כתובת | טלפון המוקד
-  cell('כתובת המוקד', data.centerAddress ?? '', tX + tW, rTop, tW / 2)
-  cell('טלפון המוקד', data.centerPhone ?? '', tX + tW / 2, rTop, tW / 2)
-  vline(c, tX + tW / 2, rTop, rTop + rowH, 0.6)
+  // שורה רחבה: כתובת המוקד.
+  // ⚠️ טלפון המוקד הוסר מהשובר בכוונה (06.12, לבקשת המשרד) — שלא יתקשרו לבתי המוקדים.
+  cell('כתובת המוקד', data.centerAddress ?? '', tX + tW, rTop, tW)
   rTop += rowH
   hline(c, tX, tX + tW, rTop, 0.6)
   // שורה רחבה: ימים ושעות
@@ -300,37 +299,11 @@ export async function buildChanukahVoucher(data: HolidayVoucherData): Promise<Ui
   })
   top = rulesBottom + 10
 
-  // ── הספח — מוצמד לתחתית הדף ──
+  // ── שורת הסיום — מוצמדת לתחתית הדף ──
+  // ⚠️ הספח ("נשאר במוקד") הוסר בכוונה (06.12, לבקשת המשרד).
   const footTop = H - 44
-  const stubTop = footTop - 62
-  const cutTop = stubTop - 16
-  // ⚠️ אם התוכן מעל ארוך מדי — הספח יורד ולא נדרס.
-  const cutAt = Math.max(cutTop, top)
-  const shift = cutAt - cutTop
-  hline(c, MX, R, cutAt, 0.9, [4, 3])
-  const lbl = spaced(CHANUKAH_TEXTS.stub)
-  const lw = textW(c, lbl, 7.5)
-  rect(c, W / 2 - lw / 2 - 9, cutAt - 5, lw + 18, 10, { fill: WHITE })
-  txt(c, lbl, W / 2, cutAt - 3, 7.5, { align: 'center' })
-
-  const sTop = stubTop + shift
-  const tagW = 58, tagH = 38
-  doubleFrame(c, R - tagW - 2.5, sTop + 6, tagW, tagH, 1.6, 2.6)
-  txt(c, 'חנוכה', R - 2.5 - tagW / 2, sTop + 12, 10, { align: 'center', weight: 0.6 })
-  txt(c, 'תשפ״ז', R - 2.5 - tagW / 2, sTop + 26, 10, { align: 'center', weight: 0.6 })
-  const fields: [string, string][] = [
-    ['שם המשפחה', data.familyName],
-    ['מוקד', data.centerLabel],
-    ['חתימת המקבל', ''],
-  ]
-  const fx0 = R - tagW - 18
-  const fw = (fx0 - MX - 2 * 14) / 3
-  fields.forEach(([label, value], i) => {
-    const xr = fx0 - i * (fw + 14)
-    txt(c, spaced(label), xr, sTop + 12, 7)
-    if (value) txt(c, value, xr, sTop + 27, fit(c, value, 11, fw, 7), { weight: 0.3 })
-    hline(c, xr - fw, xr, sTop + 44, 0.8)
-  })
+  // אם התוכן מעל ארוך מדי — שורת הסיום יורדת ולא נדרסת.
+  const shift = Math.max(0, top - footTop)
 
   const foot = `${CHANUKAH_TEXTS.footer} · ${hebrewDate(new Date())}`
   txt(c, foot, W / 2, footTop + shift, fit(c, foot, 9, CW), { align: 'center' })
