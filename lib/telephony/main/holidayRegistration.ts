@@ -16,6 +16,7 @@
 // ⚠️ שמות משתנים ייחודיים (r_*) — לא משותפים למסלול הרישום הישן או לבירור
 // הזכאות, כדי שערך ממסלול אחר באותה שיחה לא ידלג על שאלה.
 // ─────────────────────────────────────────────────────────────────────────────
+import { isAwaitingFix } from '@/lib/awaitingFix'
 import { registerToOpenDistribution, type ActiveDistribution } from '@/lib/holidayDistributions'
 import { getDistRules, blockedByDeepReview, type DistRules } from '@/lib/holidayDistRules'
 import { asksParentBirth, checkRegistrantBirth, phoneMatches } from '@/lib/holidayPhoneRegistrationRules'
@@ -122,6 +123,7 @@ export async function phoneRegistration(k: RegKit, dist: ActiveDistribution): Pr
     return k.end('reg_id_not_found')
   }
   if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
+  if (isAwaitingFix(ben)) return k.end('awaiting_fix')
   if (!memberCanRegister(ben)) return k.end('not_eligible')
   if (blockedByDeepReview(rules, ben.eligibility_status)) {
     console.log(`${LOG} callId=${callId} ben=${ben.id} blocked: deep_review`)
@@ -179,7 +181,7 @@ export async function phoneRegistration(k: RegKit, dist: ActiveDistribution): Pr
     const result = await registerToOpenDistribution(ben.id, 'phone', { phone: phStage.value || callerPhone, distribution: dist })
     if (!result.ok) {
       console.error(`${LOG} register failed ben=${ben.id}: ${result.error}`)
-      return k.end(result.deepReview ? 'reg_deep_review' : 'failed')
+      return k.end(result.awaitingFix ? 'awaiting_fix' : result.deepReview ? 'reg_deep_review' : 'failed')
     }
     console.log(`${LOG} registered ben=${ben.id} dist=${dist.id} created=${result.created} approved=${!!result.approved}`)
     if (result.created && result.approved && result.recipientId) {
@@ -219,6 +221,7 @@ export async function phoneEligibility(
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return idStage.retry('not_found')
   if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
+  if (isAwaitingFix(ben)) return k.end('awaiting_fix')
 
   const birthPrompt = asksParentBirth(ben) ? 'reg_ask_birth_couple' : 'reg_ask_birth'
   const bdStage = stage(k, ELIG_VARS.birth, (name, lead) =>
@@ -259,6 +262,7 @@ export async function phoneHearCenter(
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return idStage.retry('not_found')
   if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
+  if (isAwaitingFix(ben)) return k.end('awaiting_fix')
   const rec = await getRecipient(distId, ben.id, 'id, center_id')
   if (!rec) return k.end('phase_not_registered')
   if (!rec.center_id) return onNoCenter ? await onNoCenter(ben, k.files('center_none_redirect')) : k.end('center_none')
@@ -294,6 +298,7 @@ export async function phonePickCenter(
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return idStage.retry('not_found')
   if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
+  if (isAwaitingFix(ben)) return k.end('awaiting_fix')
   const rec = await getRecipient(distId, ben.id, 'id, center_id')
   if (!rec) {
     console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} pick center refused: not registered to distribution`)
@@ -366,6 +371,7 @@ export async function phoneFaxVoucher(k: RegKit, distId: string): Promise<TlResu
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return fail(`id${idStage.attempt}`, 'id not found', () => idStage.retry('fax_not_found'))
   if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
+  if (isAwaitingFix(ben)) return k.end('awaiting_fix')
 
   // 🔴 06.12: לא רשום (או לא אושר) לחלוקה — נאמר מיד אחרי הת"ז, לפני תאריך הלידה.
   const early = await getRecipient(distId, ben.id, 'id, center_id, approval_status')

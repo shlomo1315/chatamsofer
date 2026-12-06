@@ -1,4 +1,5 @@
 'use client'
+import { isAwaitingFix, AWAITING_FIX_MESSAGE } from '@/lib/awaitingFix'
 import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import dynamic from 'next/dynamic'
 import EmailInput from '@/components/ui/EmailInput'
@@ -104,6 +105,9 @@ interface FoundBeneficiary {
   lineage_fix_required?: boolean
   lineage_fix_note?: string | null
   lineage_fixed_at?: string | null
+  // "ממתין לתיקון" — נשלח בירור סדר הדורות (lib/awaitingFix)
+  lineage_link_sent_at?: string | null
+  lineage_inquiry_returned_at?: string | null
   created_at: string
 }
 
@@ -5745,6 +5749,14 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
             {/* צאצא במעגל תיקונים (docs_pending) — כניסה מהדשבורד למסך ההשלמה/תיקון דורות.
                 הבלוק הכללי למטה מוסתר ב-docs_pending, ובלי הכרטיס הזה הצאצא היה תלוי
                 אך ורק בקישור מהמייל (?action=docs) — ואם סגר אותו, נתקע. */}
+            {/* 🔴 06.12 (שלמה): נשלח בירור ולא טופל — "ממתין לתיקון". כל הגשת בקשה חסומה בשרת עד שיטפל. */}
+            {isAwaitingFix(beneficiary) && (
+              <div role="alert" className="rounded-2xl border-2 border-rose-300 bg-rose-50 p-5 text-right shadow-sm">
+                <p className="font-bold text-rose-800 text-base">נשלחה אליכם בקשה לבירור — יש לטפל בה</p>
+                <p className="text-sm text-rose-700 mt-1 leading-relaxed">{AWAITING_FIX_MESSAGE}</p>
+              </div>
+            )}
+
             {isDocsPending && (
               <button
                 onClick={() => { setError(''); setDocsPendingReason(null); setStep('docs-needed') }}

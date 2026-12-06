@@ -14,6 +14,7 @@ export type Member = {
   id: string; family_name: string | null; full_name: string | null; spouse_name: string | null
   id_number: string | null; spouse_id_number: string | null
   is_active: boolean | null; eligibility_status: string | null
+  lineage_link_sent_at?: string | null; lineage_inquiry_returned_at?: string | null
   nedarim_id_holiday?: string | null
   /** רק ב-findMembersByPhone — לנוסח בקשת הת"ז ("של הבעל או של האשה" לנשואים בלבד). */
   marital_status?: string | null
@@ -26,7 +27,8 @@ export type Recipient = {
 export type OpeningRow = { pickup_open_at: string | null; pickup_ended_at: string | null }
 export type SpokenCenter = { city: string | null; name: string | null; address: string | null; hours: string | null; audio_file: string | null }
 
-const MEMBER_COLS = 'id, full_name, family_name, spouse_name, id_number, spouse_id_number, is_active, eligibility_status'
+// lineage_*: "ממתין לתיקון" (lib/awaitingFix) — נשלח בירור ולא טופל ⇒ אין הגשות בטלפון.
+const MEMBER_COLS = 'id, full_name, family_name, spouse_name, id_number, spouse_id_number, is_active, eligibility_status, lineage_link_sent_at, lineage_inquiry_returned_at'
 
 function db(): SupabaseClient {
   const admin = getServiceClient()

@@ -1,3 +1,4 @@
+import { awaitingFixById, AWAITING_FIX_MESSAGE } from '@/lib/awaitingFixServer'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { rateLimit, clientIp } from '@/lib/rateLimit'
@@ -162,6 +163,10 @@ export async function POST(request: NextRequest) {
       : await resolveBeneficiaryByEnteredId<{ id: string }>(admin, input.idNumber, 'id'))
     : null)
   const descendant = !!ben
+  // 🔴 06.12 (שלמה): צאצא שנשלח אליו בירור ולא טיפל בו ("ממתין לתיקון") — אין הגשת בקשות.
+  if (ben && await awaitingFixById(admin, ben.id)) {
+    return NextResponse.json({ error: AWAITING_FIX_MESSAGE, awaitingFix: true }, { status: 403 })
+  }
   // לא רשום באיגוד: הטלפון והמייל חייבים להיות מאומתים בקוד, כמו ברישום הרגיל
   if (!descendant && !forOther) {
     if (!verifyVerifyToken(str(form, 'phone_verify_token', 400), 'phone', input.phone)) {

@@ -584,13 +584,21 @@ describe('בחירת מוקד בשלב "הרישום נסגר" (מקש 1)', () =
     expect(data.saveCenterChoice).not.toHaveBeenCalled()
   })
 
-  it('מאושר וממתין למסמכים: לא מנותקים, ממשיכים לבחירת המוקד', async () => {
+  it('מאושר: לא מנותקים, ממשיכים לבחירת המוקד', async () => {
     data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null, approval_status: 'pending' })
-    for (const s of ['approved', 'docs_pending']) {
+    for (const s of ['approved']) {
       data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: s })
       const r = text(await pick({ p_id: ID }))
       expect(r).toContain('c_'); expect(r).not.toContain('לא ניתן לבחור')
     }
+  })
+
+  // 🔴 06.12 (שלמה): ממתין למסמכים = נשלח בירור ולא טופל ("ממתין לתיקון") ⇒ אין בחירת מוקד.
+  it('ממתין למסמכים (ממתין לתיקון): אין בחירת מוקד', async () => {
+    data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null, approval_status: 'pending' })
+    data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: 'docs_pending' })
+    const r = text(await pick({ p_id: ID }))
+    expect(r).not.toContain('c_'); expect(data.saveCenterChoice).not.toHaveBeenCalled()
   })
 
   it('ממתין שכבר בחר: שומע איזה מוקד בחר, בלי בחירה חוזרת', async () => {
