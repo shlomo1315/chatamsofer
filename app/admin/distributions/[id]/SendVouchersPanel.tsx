@@ -44,6 +44,17 @@ interface Job {
 interface StatusJob { state: string; done: number; total: number }
 const JOB_LABEL: Record<Job['state'], string> = { running: 'שולח עכשיו…', done: 'השליחה הסתיימה', stopped: 'השליחה נעצרה', failed: 'השליחה נכשלה' }
 
+const whenShort = (iso: string) =>
+  new Date(iso).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+/** הודעות השגיאה של ספק המייל באנגלית — תרגום קצר למזכירות. המקור המלא נשאר ב-title. */
+function friendlyMailError(e: string): string {
+  if (/invalid `?to`? field|invalid email|not a valid/i.test(e)) return 'כתובת מייל לא תקינה'
+  if (/bounce|mailbox.*(full|unavailable)|does not exist/i.test(e)) return 'התיבה לא קיימת'
+  if (/rate limit|too many/i.test(e)) return 'עומס אצל הספק — לנסות שוב'
+  return e.length > 40 ? e.slice(0, 40) + '…' : e
+}
+
 export default function SendVouchersPanel({ distributionId }: { distributionId: string }) {
   const [stats, setStats] = useState<Stats | null>(null)
   const [busy, setBusy] = useState(false)
@@ -177,48 +188,101 @@ export default function SendVouchersPanel({ distributionId }: { distributionId: 
         </button>
       </div>
 
-      {job && (
-        <div className={`mt-3 rounded-xl border p-3.5 ${running ? 'border-sky-200 bg-sky-50' : job.state === 'done' ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="flex items-center gap-1.5 text-sm font-extrabold text-slate-800">
-              {running ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-              {running ? JOB_LABEL.running : job.state === 'running' ? 'השליחה נקטעה (השרת התחלף) — אפשר להמשיך' : JOB_LABEL[job.state]}
-            </p>
-            {running && (
-              <button type="button" onClick={() => void post({ action: 'stop' })}
-                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50">
-                <Square size={11} /> עצירה
-              </button>
-            )}
-          </div>
-          <div className="mb-2 h-2.5 overflow-hidden rounded-full bg-white">
-            <div className="h-full rounded-full bg-navy transition-all"
-              style={{ width: `${job.total ? Math.round(((job.sent + job.failed) / job.total) * 100) : 100}%` }} />
-          </div>
-          <p className="text-xs text-slate-700">
-            נשלחו <strong>{fmt(job.sent)}</strong> מתוך <strong>{fmt(job.total)}</strong>
-            {job.failed > 0 && <> · <span className="font-bold text-rose-700">{fmt(job.failed)} נכשלו</span></>}
-            {job.skipped > 0 && <> · {fmt(job.skipped)} דולגו (כבר קיבלו / בלי מוקד / בלי מייל)</>}
-          </p>
-          {job.error && <p className="mt-1 text-xs font-semibold text-rose-700">{job.error}</p>}
-          {!running && (job.failures?.length ?? 0) > 0 && (
-            <ul className="mt-2 flex max-h-32 flex-col gap-0.5 overflow-y-auto text-[11px] text-rose-700">
-              {job.failures!.map(f => <li key={f.id}>{f.email}: {f.error}</li>)}
-            </ul>
-          )}
-          {!running && (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => void post({ action: 'refresh_status' })}
-                disabled={statusJob?.state === 'running'}
-                className="inline-flex items-center gap-1 rounded-lg border border-line-strong bg-white px-2.5 py-1 text-xs font-bold text-navy-dark hover:bg-sand disabled:opacity-50">
-                <RefreshCw size={11} className={statusJob?.state === 'running' ? 'animate-spin' : ''} />
-                {statusJob?.state === 'running' ? `בודק מסירה… ${fmt(statusJob.done)}/${fmt(statusJob.total)}` : 'בדיקת סטטוס מסירה (נמסר / חזר)'}
-              </button>
-              <span className="text-[11px] text-slate-500">הפתיחות וההורדות מתעדכנות בטבלת הנרשמים אוטומטית.</span>
+      {job && (() => {
+        const interrupted = !running && job.state === 'running'
+        const tone = running ? 'sky' : job.state === 'done' && !interrupted ? 'emerald' : 'amber'
+        const toneBox = { sky: 'border-sky-200 bg-sky-50/60', emerald: 'border-emerald-200 bg-emerald-50/60', amber: 'border-amber-200 bg-amber-50/60' }[tone]
+        const toneIcon = { sky: 'bg-sky-100 text-sky-700', emerald: 'bg-emerald-100 text-emerald-700', amber: 'bg-amber-100 text-amber-700' }[tone]
+        const pct = job.total ? Math.round(((job.sent + job.failed) / job.total) * 100) : 100
+        const failures = job.failures ?? []
+        const tiles = [
+          { n: job.sent, l: 'נשלחו בהצלחה', c: 'text-emerald-800' },
+          { n: job.failed, l: 'נכשלו', c: job.failed ? 'text-rose-700' : 'text-slate-400' },
+          { n: job.skipped, l: 'דולגו', c: 'text-slate-700' },
+          { n: job.total, l: 'סה״כ לשליחה', c: 'text-slate-800' },
+        ]
+        return (
+          <div className={`mt-3 overflow-hidden rounded-2xl border ${toneBox}`}>
+            {/* כותרת: מצב + שעות */}
+            <div className="flex items-start justify-between gap-2 px-4 pt-3.5">
+              <div className="flex items-center gap-2.5">
+                <span className={`grid size-8 shrink-0 place-items-center rounded-full ${toneIcon}`}>
+                  {running ? <Loader2 size={16} className="animate-spin" /> : tone === 'emerald' ? <Check size={16} /> : <X size={16} />}
+                </span>
+                <div>
+                  <p className="text-sm font-extrabold text-slate-800">
+                    {running ? JOB_LABEL.running : interrupted ? 'השליחה נקטעה (השרת התחלף) — אפשר להמשיך' : JOB_LABEL[job.state]}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    התחילה {whenShort(job.startedAt)}
+                    {job.finishedAt && <> · הסתיימה {whenShort(job.finishedAt)}</>}
+                    {running && <> · {pct}%</>}
+                  </p>
+                </div>
+              </div>
+              {running && (
+                <button type="button" onClick={() => void post({ action: 'stop' })}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50">
+                  <Square size={11} /> עצירה
+                </button>
+              )}
             </div>
-          )}
-        </div>
-      )}
+
+            {running && (
+              <div className="mx-4 mt-3 h-2 overflow-hidden rounded-full bg-white">
+                <div className="h-full rounded-full bg-navy transition-all" style={{ width: `${pct}%` }} />
+              </div>
+            )}
+
+            {/* מספרים */}
+            <dl className="mx-4 mt-3 grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-white text-center sm:grid-cols-4">
+              {tiles.map((t, i) => (
+                <div key={t.l} className={`px-2 py-2.5 ${i % 2 ? 'border-s border-line' : ''} ${i >= 2 ? 'border-t border-line sm:border-t-0' : ''} ${i === 2 ? 'sm:border-s' : ''}`}>
+                  <dd className={`text-xl font-black tabular-nums ${t.c}`}>{fmt(t.n)}</dd>
+                  <dt className="text-[11px] text-slate-500">{t.l}</dt>
+                </div>
+              ))}
+            </dl>
+            {job.skipped > 0 && (
+              <p className="mx-4 mt-1.5 text-[11px] text-slate-500">דולגו = כבר קיבלו קודם, לא בחרו מוקד, או אין כתובת מייל.</p>
+            )}
+            {job.error && <p className="mx-4 mt-2 text-xs font-semibold text-rose-700">{job.error}</p>}
+
+            {/* כשלים */}
+            {!running && failures.length > 0 && (
+              <div className="mx-4 mt-3 rounded-xl border border-rose-200 bg-white">
+                <p className="border-b border-rose-100 px-3 py-2 text-xs font-extrabold text-rose-800">
+                  {fmt(failures.length)} כתובות לא קיבלו — צריך לתקן את המייל בתיק המשפחה
+                </p>
+                <ul className="max-h-44 divide-y divide-rose-50 overflow-y-auto">
+                  {failures.map(f => (
+                    <li key={f.id} className="flex items-center justify-between gap-3 px-3 py-1.5 text-xs">
+                      <span dir="ltr" className="min-w-0 truncate font-mono text-slate-700" title={f.email}>{f.email}</span>
+                      <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700" title={f.error}>
+                        {friendlyMailError(f.error)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* מעקב מסירה */}
+            {!running && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-black/5 bg-white/60 px-4 py-2.5">
+                <button type="button" onClick={() => void post({ action: 'refresh_status' })}
+                  disabled={statusJob?.state === 'running'}
+                  className="inline-flex items-center gap-1 rounded-lg border border-line-strong bg-white px-2.5 py-1 text-xs font-bold text-navy-dark hover:bg-sand disabled:opacity-50">
+                  <RefreshCw size={11} className={statusJob?.state === 'running' ? 'animate-spin' : ''} />
+                  {statusJob?.state === 'running' ? `בודק מסירה… ${fmt(statusJob.done)}/${fmt(statusJob.total)}` : 'בדיקת מסירה (נמסר / חזר)'}
+                </button>
+                <span className="text-[11px] text-slate-500">פתיחות והורדות מתעדכנות לבד בטבלת הנרשמים.</span>
+              </div>
+            )}
+            {running && <div className="h-3.5" />}
+          </div>
+        )
+      })()}
 
       {stats && (
         <div className="mt-3 rounded-xl border border-line-strong bg-white p-3.5">
