@@ -206,9 +206,9 @@ export async function buildChanukahVoucher(data: HolidayVoucherData, opts: { col
   const kick = spaced(CHANUKAH_TEXTS.kicker)
   txt(c, kick, R - 25, hTop + 24, 9.5, { color: P.onBlock })
   c.page.drawLine({ start: { x: R - 25 - textW(c, kick, 9.5) - 36, y: yOf(hTop + 28.5) }, end: { x: R - 25 - textW(c, kick, 9.5) - 8, y: yOf(hTop + 28.5) }, thickness: 0.6, color: P.blockLine })
-  txt(c, CHANUKAH_TEXTS.headline, R - 25, hTop + 36, 62, { color: P.headline, weight: 1.5 })
+  txt(c, CHANUKAH_TEXTS.headline, R - 25, hTop + 34, 56, { color: P.headline, weight: 1.5 })
   const subLine = [data.distributionName, 'איגוד הצאצאים'].filter(Boolean).join(' · ')
-  txt(c, subLine, R - 25, hTop + 96, fit(c, subLine, 10.5, 250), { color: P.onBlock })
+  txt(c, subLine, R - 25, hTop + 91, fit(c, subLine, 10.5, 250), { color: P.onBlock })
   // לוגו באריח לבן עם מסגרת שערה
   const tile = 78
   const tileX = MX + 22, tileTop = hTop + (hH - tile) / 2
