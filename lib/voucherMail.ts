@@ -87,10 +87,17 @@ export function voucherMailHtml(o: {
       ${btn(trackDownloadUrl(o.recipientId, 'bw'), 'להורדת השובר בשחור-לבן', '#334155')}
     </div>
   </td></tr>
+  <tr><td style="padding:16px 26px 4px;">
+    <div style="border:3px solid #c2410c;background:#fff7ed;border-radius:12px;padding:14px 16px;color:#7c2d12;font-size:16px;line-height:1.7;">
+      <div style="font-size:18px;font-weight:900;">📞 חובה להפעיל את הכרטיס בטלפון!</div>
+      <div style="font-weight:700;">לאחר קבלת הכרטיס במוקד — <u>חובה</u> להפעיל אותו בטלפון <span dir="ltr" style="unicode-bidi:embed;font-size:18px;">${CARD_ACTIVATION_PHONE}</span> שלוחה 1 ואחר כך מקש 1.</div>
+      <div style="font-weight:900;font-size:17px;margin-top:4px;">כרטיס שלא הופעל — לא יעבוד, ולא ניתן יהיה לקנות בו.</div>
+      <div style="margin-top:6px;">ההפעלה אפשרית <u>רק מהטלפון הרשום אצלנו</u>, עם מספר הזהות של הבעל או של האשה.</div>
+    </div>
+  </td></tr>
   <tr><td style="padding:16px 26px 4px;color:#1e293b;font-size:15px;line-height:1.8;">
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px;">
-      <strong>לאחר קבלת הכרטיס</strong> — יש לשייך אותו בטלפון <strong dir="ltr" style="unicode-bidi:embed;">${CARD_ACTIVATION_PHONE}</strong> שלוחה <strong>1</strong>,
-      ולהתקשר <u>מהטלפון הרשום אצלנו</u> בלבד. לשמיעת פרטי המוקד בטלפון — שלוחה 1 ואז מקש 2.<br/>
+      לשמיעת פרטי המוקד בטלפון — שלוחה 1 ואז מקש 2.<br/>
       <strong>לקבלת השובר שוב</strong> — שלחו מייל לכתובת <strong dir="ltr" style="unicode-bidi:embed;">c@chasamsofer.info</strong> ובשורת הנושא כתבו רק את מספר הזהות (כולל ספרת ביקורת). השובר יחזור אליכם בתוך מספר דקות.
     </div>
   </td></tr>
