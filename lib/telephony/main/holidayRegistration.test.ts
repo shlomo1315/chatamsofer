@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const { data, dist, rules, notify } = vi.hoisted(() => ({
   data: {
     findMemberById: vi.fn(), findRegistrantById: vi.fn(), findRegistrantByPassportDigits: vi.fn(), findMemberByPassportDigits: vi.fn(), findMembersByPhone: vi.fn(), latestDistribution: vi.fn(),
-    getRecipient: vi.fn(), pickupEverStarted: vi.fn(), centerOpening: vi.fn(), getCenter: vi.fn(), getSpokenCenter: vi.fn(),
+    getRecipient: vi.fn(), pickupEverStarted: vi.fn(), centerOpening: vi.fn(), getCenter: vi.fn(), getSpokenCenter: vi.fn(), getVoucherEmail: vi.fn(),
     centerCapacities: vi.fn(), openCenters: vi.fn(), saveCenterChoice: vi.fn(), loadCard: vi.fn(), clearFailedCard: vi.fn(),
   },
   dist: { getOpenDistribution: vi.fn(), isRegistrationDeadlinePassed: vi.fn(), registerToOpenDistribution: vi.fn(), testDistributionFor: vi.fn(), getLiveDistribution: vi.fn().mockResolvedValue(null) },
@@ -60,7 +60,7 @@ vi.mock('@/lib/holidayPhoneMessages', () => ({
     center_confirm: 'לאישור {center} הקישו 1', center_success: 'נבחר {center}', center_already: 'המוקד שלכם',
     already: '{name} כבר רשומים ל{distribution}', failed: 'תקלה', closed: 'סגור', center_full: 'מלא',
     ask_id: 'הקישו ת"ז', phase_menu: 'תפריט ארבעה מקשים', phase_menu_open: 'פתיח הודעה משמחת למעבר לרישום הקישו 1', phase_menu_setup: 'תפריט הכנה בלי רישום', elig_already_registered: 'כבר נרשמתם לחלוקה זו', elig_registered_pending: 'ממתינה לאישור', elig_can_apply: 'זכאים להגיש בקשה', elig_registration_passed: 'זמן הרישום חלף', center_yours: 'המוקד שבחרתם', center_update_later: 'עדכון מדויק יימסר', general_announcements: 'הודעה כללית לכולם', phase_not_open: 'הרישום טרם נפתח', phase_closed_wait: 'הרישום נסגר עדכון יישלח', phase_not_registered: 'לא נמצא רישום',
-    phase_dist_details: 'שלום {name} זכאים ל-{amount}', phase_card_prompt: 'לשיוך כרטיס הקישו 1', pending_approval: 'ממתין', card_already: 'כרטיס כבר מחובר', center_none: 'אין מוקד',
+    phase_dist_details: 'שלום {name} זכאים ל-{amount}', phase_menu_dist: 'תפריט החלוקה', center_assigned: 'משובצים למוקד {center} כתובת {address} ימים {hours}', center_strict_warning: 'אין לבוא בימים אחרים', center_ask_id: 'לשמיעת המוקד הקישו תז', center_none: 'טרם נבחר מוקד', email_ask_id: 'לשמיעת המייל הקישו תז', email_sent_to: 'נשלח למייל שמתחיל ב {email}', email_will_send: 'יישלח למייל {email}', email_none: 'אין מייל', phase_card_prompt: 'לשיוך כרטיס הקישו 1', pending_approval: 'ממתין', card_already: 'כרטיס כבר מחובר', center_none: 'אין מוקד',
     center_success_lock: 'נרשמתם למוקד {center} אין אפשרות לשנות', center_voucher_notice: 'יישלח שובר במייל',
     center_none_redirect: 'עדיין לא בחרתם מוקד מועברים לבחירה', centers_intro: 'בחירת מוקד', ask_region: 'בחרו אזור', ask_city_intro: 'בחרו עיר',
     centers_closed: 'בחירת המוקדים סגורה',
@@ -380,13 +380,16 @@ describe('הקו לפי שלב החלוקה — תפריט 4 מקשים', () => 
   it('תפריט 1-5 בהכנה, ברישום ובחלוקה, והפתיח לפי השלב; בשלב "סגור" תפריט בחירת מוקד (1-2)', async () => {
     const intro: Record<string, string> = {
       setup: 'תפריט הכנה בלי רישום', registration: 'פתיח הודעה משמחת',
-      distribution: 'תפריט ארבעה מקשים',
     }
     phase('closed')
     const closed = await call({ menu_pick: '' })
     expect(first(closed)).toMatchObject({ type: 'simpleMenu', enabledKeys: '1,2' })
     expect(text(closed)).toContain('לבחירת המוקד הקישו 1')
-    for (const p of ['setup', 'registration', 'distribution']) {
+    phase('distribution')
+    const dist4 = await call({ menu_pick: '' })
+    expect(first(dist4)).toMatchObject({ type: 'simpleMenu', enabledKeys: '1,2,3,4' })
+    expect(text(dist4)).toContain('תפריט החלוקה')
+    for (const p of ['setup', 'registration']) {
       phase(p)
       const r = await call({ menu_pick: '' })
       expect(first(r)).toMatchObject({ type: 'simpleMenu', enabledKeys: '1,2,3,4,5' })
@@ -482,13 +485,35 @@ describe('הקו לפי שלב החלוקה — תפריט 4 מקשים', () => 
     expect(text(r2)).toContain('10-12'); expect(text(r2)).not.toContain('עדכון מדויק')
   })
 
-  it('3 כשהחלוקה פתוחה: סכום, מוקד והצעה לשיוך כרטיס', async () => {
+  it('החלוקה פתוחה · 2: זיהוי לפי הטלפון ⇒ מוקד, כתובת, ימים בלי תאריך, ואזהרה', async () => {
+    phase('distribution')
+    data.findMembersByPhone.mockResolvedValue([ben])
+    data.getRecipient.mockResolvedValue({ id: 'r1', center_id: 'c1', approval_status: 'approved' })
+    data.getSpokenCenter.mockResolvedValue({ city: 'עפולה', name: 'עפולה', address: 'רחוב יצחק שמיר 145', hours: "שלישי ורביעי - כ''ח כ''ט כסליו, משעה 19:00 עד שעה 22:00 בערב", audio_file: null })
+    const r = text(await call({ menu_pick: '2' }))
+    expect(r).toContain('משובצים למוקד עפולה'); expect(r).toContain('רחוב יצחק שמיר 145')
+    expect(r).toContain('שלישי ורביעי, משעה 19:00'); expect(r).not.toContain('כסליו')
+    expect(r).toContain('אין לבוא בימים אחרים'); expect(r).not.toContain('dc_id')
+  })
+
+  it('החלוקה פתוחה · 2: טלפון לא מזוהה ⇒ בקשת ת"ז; לא רשום ⇒ הודעה', async () => {
+    phase('distribution')
+    data.findMembersByPhone.mockResolvedValue([])
+    expect(text(await call({ menu_pick: '2' }))).toContain('dc_id')
+    data.findMemberById.mockResolvedValue(ben)
+    data.getRecipient.mockResolvedValue(null)
+    expect(text(await call({ menu_pick: '2', dc_id: ID }))).toContain('לא נמצא רישום')
+  })
+
+  it('החלוקה פתוחה · 3: ת"ז ⇒ תחילת המייל והדומיין בלבד', async () => {
     phase('distribution')
     data.findMemberById.mockResolvedValue(ben)
-    data.latestDistribution.mockResolvedValue({ id: 'd1', amount_per_family: 300, card_expiry: null, test_mode: false, pickup_open: true })
-    data.getRecipient.mockResolvedValue({ id: 'r1', center_id: 'c1', approval_status: 'approved', card_number: null })
-    const r = await call({ menu_pick: '3', dst_id: ID })
-    expect(text(r)).toContain('300'); expect(text(r)).toContain('רחוב א'); expect(text(r)).toContain('dst_card')
+    data.getRecipient.mockResolvedValue({ id: 'r1', approval_status: 'approved' })
+    data.getVoucherEmail.mockResolvedValue({ email: '4363773@gmail.com', sent: true })
+    const r = text(await call({ menu_pick: '3', em_id: ID }))
+    expect(r).toContain('נשלח למייל שמתחיל ב 4, 3, 6, ומסתיימת ב: שטרודל'); expect(r).not.toContain('3773')
+    data.getVoucherEmail.mockResolvedValue({ email: null, sent: false })
+    expect(text(await call({ menu_pick: '3', em_id: ID }))).toContain('אין מייל')
   })
 
   it('4 הודעות כלליות', async () => {
@@ -720,9 +745,9 @@ describe('מקש 5: שובר בפקס', () => {
     expect(fx.sendFax).toHaveBeenCalledTimes(3)
   })
 
-  it('האזהרה מושמעת יחד עם הברכה, לפני בקשת המספר', async () => {
+  it('06.12: הברכה לפני בקשת המספר, בלי האזהרה (ההמלצה נאמרת בסוף)', async () => {
     const ask = text(await call({ menu_pick: '5', f_id: ID, f_bd: fax.f_bd }))
-    expect(ask).toContain('פקסים לא תמיד מגיעים ברורים')
+    expect(ask).not.toContain('פקסים לא תמיד מגיעים ברורים')
   })
 
   it('שליחה נכשלה → הבקשה נשמרת (בלי ת"ז), המתקשר שומע "נרשמה", ואין נעילת יום', async () => {

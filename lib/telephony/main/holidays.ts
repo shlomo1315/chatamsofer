@@ -17,7 +17,8 @@ import { recipientDeadlineState, formatCountdown, centersClosedForAll } from '@/
 import { pickupPhaseOf } from '@/lib/centerPickupPhase'
 import { pickupClosedMessageKey } from '@/lib/holidayPickupClosedMessage'
 import { centerStatusKey } from '@/lib/holidayCenterStatusMessage'
-import { spokenCenterDetails } from '@/lib/holidayCenterSpeech'
+import { assignedCenterVars, spokenCenterDetails } from '@/lib/holidayCenterSpeech'
+import { spokenEmailHint } from '@/lib/spokenEmail'
 import { centerLabel } from '@/lib/holidayCenterPick'
 import { CENTER_VARS, buildChoiceList, nextCenterStep } from '@/lib/holidayCenterIvr'
 import { CENTER_ITEM_DEFAULT, CITY_ITEM_DEFAULT, fillItem } from '@/lib/holidayCityMenu'
@@ -29,7 +30,7 @@ import { nameFile } from '../voiceFiles'
 import type { TlContext, TlFile, TlResponse, TlResult } from '../types'
 import {
   centerCapacities, centerOpening, clearFailedCard, findMemberById, findMemberByPassportDigits, findMembersByPhone, getCenter,
-  getRecipient, getSpokenCenter, latestDistribution, loadCard, memberCanRegister, openCenters,
+  getRecipient, getSpokenCenter, getVoucherEmail, latestDistribution, loadCard, memberCanRegister, openCenters,
   pickupEverStarted, readableName, saveCenterChoice, type Member, type SpokenCenter,
 } from './holidaysData'
 
@@ -147,12 +148,16 @@ export async function holidays(ctx: TlContext): Promise<TlResult> {
  * זיהוי לפי ת"ז שהוקשה, עד 3 ניסיונות. מחזיר את המשפחה, או תשובה למרכזיה (בקשה חוזרת/סיום).
  * ⚠️ ניסיון שגוי מבקש שוב בשם המשתנה הבא — ערך ישן לא נדרס ולא "מדלג" על שלב.
  */
-async function identifyById(k: Kit, vars: string[]): Promise<{ ben: Member; attempt: number } | { reply: TlResult }> {
+async function identifyById(k: Kit, vars: string[], promptKey?: string): Promise<{ ben: Member; attempt: number } | { reply: TlResult }> {
+  // promptKey — נוסח בקשת הת"ז של המסלול (ברירת מחדל: ask_id של הרישום).
+  const askId = (name: string, lead: TlFile[]) => promptKey
+    ? askDigits(name, ID_DIGITS, [...lead, ...k.files(promptKey)], { min: 1, maskLog: true, post: true })
+    : k.askId(name, lead)
   const attempt = lastAttempt(k.ctx.params, vars)
-  if (attempt < 0) return { reply: k.askId(vars[0], []) }
+  if (attempt < 0) return { reply: askId(vars[0], []) }
   const typed = digitsOnly(k.ctx.params[vars[attempt]])
   const hasNext = attempt + 1 < vars.length
-  const retry = (key: string) => ({ reply: hasNext ? k.askId(vars[attempt + 1], k.files(key)) : k.end(key) })
+  const retry = (key: string) => ({ reply: hasNext ? askId(vars[attempt + 1], k.files(key)) : k.end(key) })
   // לא 9 ספרות — אולי הספרות בלבד של דרכון עם אותיות; 9 ספרות שלא נמצאו — גם.
   const ben = (typed.length === ID_DIGITS ? await findMemberById(typed) : null) ?? await findMemberByPassportDigits(typed)
   if (!ben && typed.length !== ID_DIGITS) return retry('id_invalid')
@@ -456,8 +461,6 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
 //   4 הודעות כלליות — נוסח שהצוות מעדכן במסך הנוסחים
 //   5 שובר בפקס — ת"ז + הטלפון שבמערכת + מספר פקס
 // ─────────────────────────────────────────────────────────────────────────────
-const DIST_ID_VARS = ['dst_id', 'dst_id2', 'dst_id3']
-const DIST_CARD_VAR = 'dst_card'
 
 async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Promise<TlResult> {
   const phase = rules.phase
@@ -466,22 +469,20 @@ async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Pro
   // 🔴 מועד הסגירה (הגדרות → שיתוף חלוקות חגים) סוגר את הרישום גם בשלב "רישום פתוח"
   const deadline = phase === 'registration' && await isRegistrationDeadlinePassed()
   const regOpen = (phase === 'registration' && (!deadline || test)) || (phase === 'setup' && test)
-  // 🔴 דגל כבוי (ברירת מחדל) = אין שום שינוי. דלוק: בשלב "החלוקה פתוחה" מקש 1 מפעיל כרטיס.
-  const activation = cardActivationEnabled() && phase === 'distribution'
+  // 🔴 06.12: שלב "החלוקה פתוחה" = תפריט 4 המקשים (שיוך · מוקד · מייל · פקס).
+  if (phase === 'distribution') return await distributionLine(k, live, choice)
   if (!choice) {
     const distName = `${live.name}${live.year ? ` ${live.year}` : ''}`
     // 🔴 "הרישום נסגר" = שלב בחירת המוקדים: מקש 1 בחירת מוקד, מקש 2 זכאות (המקשים האחרים נשארים פעילים, לא מוכרזים).
     // 🔴 02.12: מרגע המועד (22:00) — "המערכת סגורה כעת" מיד בפתיחה, בלי תפריט. מספרי ניסיון עוברים.
     if (phase === 'closed' && !test && centersClosedForAll(live.centers_deadline, live.centers_deadline_extended)) return k.end('centers_deadline_over')
     if (phase === 'closed') return menu(MENU_VAR, ['1', '2'], k.files('phase_menu_centers', { distribution: distName }), { timeout: 7 })
-    const intro = activation ? 'phase_menu_activation' : regOpen ? 'phase_menu_open' : phase === 'setup' ? 'phase_menu_setup' : 'phase_menu'
+    const intro = regOpen ? 'phase_menu_open' : phase === 'setup' ? 'phase_menu_setup' : 'phase_menu'
     return menu(MENU_VAR, ['1', '2', '3', '4', '5'], k.files(intro, { distribution: distName }), { timeout: 7 })
   }
   console.log(`${LOG} callId=${k.ctx.callId} phase=${phase} key=${choice}${test ? ' TEST' : ''} caller=...${String(k.ctx.phone ?? '').replace(/\D/g, '').slice(-4) || 'חסוי'}`)
-  if (activation && choice === '1') return await activateCard(k, live)
   if (choice === '2') return await phoneEligibility(k, live.id, rules, regOpen)
   if (choice === '3') {
-    if (phase === 'distribution') return await distributionInfo(k, live)
     // מי שעוד לא בחר — ישר לבחירת המוקד (השער "בחירת מוקדים" עדיין קובע אם היא פתוחה).
     return await phoneHearCenter(k, live.id, rules, (ben, lead) => centers(k, 'pick', { ben, lead }))
   }
@@ -528,29 +529,85 @@ async function activateCard(k: Kit, live: LiveDistribution): Promise<TlResult> {
   return await cardForMember(k, dist, ben, k.files('identify', { name: nameFile(readableName(ben)) }))
 }
 
-async function distributionInfo(k: Kit, live: LiveDistribution): Promise<TlResult> {
-  const id = await identifyById(k, DIST_ID_VARS)
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🔴 06.12 — קו "החלוקה פתוחה" (לבקשת שלמה), 4 מקשים:
+//   1 שיוך כרטיס — טלפון רשום + ת"ז של הבעל או האשה (activateCard)
+//   2 המוקד שלכם — זיהוי לפי הטלפון (ת"ז רק בטלפון משותף/לא מזוהה) ⇒ מוקד, כתובת,
+//     ימים בשבוע ושעות (בלי תאריך עברי) + אזהרה. המשפט לכל מוקד מוקלט מראש.
+//   3 כתובת המייל — ת"ז ⇒ "נשלח לכתובת שמתחילה ב…" (מוסתרת, קול רגיל)
+//   4 שובר בפקס — ת"ז ⇒ רשום? ⇒ תאריך לידה ⇒ מספר פקס ⇒ נרשם בטבלה
+// ─────────────────────────────────────────────────────────────────────────────
+const DC_ID_VARS = ['dc_id', 'dc_id2', 'dc_id3']
+const EMAIL_ID_VARS = ['em_id', 'em_id2', 'em_id3']
+
+async function distributionLine(k: Kit, live: LiveDistribution, choice: string): Promise<TlResult> {
+  if (!choice) return menu(MENU_VAR, ['1', '2', '3', '4'], k.files('phase_menu_dist'), { timeout: 7 })
+  console.log(`${LOG} callId=${k.ctx.callId} phase=distribution key=${choice}`)
+  if (choice === '1') return await activateCard(k, live)
+  if (choice === '2') return await assignedCenterRoute(k, live)
+  if (choice === '3') return await voucherEmailRoute(k, live)
+  if (choice === '4') return await phoneFaxVoucher(k, live.id)
+  return k.end('reg_goodbye')
+}
+
+type RecRow = { id: string; center_id: string | null; approval_status: string | null }
+
+async function assignedCenterRoute(k: Kit, live: LiveDistribution): Promise<TlResult> {
+  const { params, callId, phone } = k.ctx
+  const cols = 'id, center_id, approval_status'
+  const onPhone = await findMembersByPhone(phone)
+  const withRec: { ben: Member; rec: RecRow }[] = []
+  for (const b of onPhone.slice(0, 10)) {
+    const rec = await getRecipient(live.id, b.id, cols)
+    if (rec) withRec.push({ ben: b, rec })
+  }
+
+  let hit: { ben: Member; rec: RecRow | null } | null = null
+  if (withRec.length === 1) {
+    hit = withRec[0]
+  } else if (withRec.length > 1) {
+    // טלפון משותף — ההכרעה רק בין המשפחות של אותו מספר.
+    const attempt = lastAttempt(params, DC_ID_VARS)
+    const ask = (name: string, lead: TlFile[]) =>
+      askDigits(name, ID_DIGITS, [...lead, ...k.files('center_ask_id_multi')], { min: 1, maskLog: true, post: true })
+    if (attempt < 0) return ask(DC_ID_VARS[0], [])
+    const m = matchFamilyByPhoneAndId(withRec.map(x => x.ben), digitsOnly(params[DC_ID_VARS[attempt]]))
+    if (!m.ok) {
+      return attempt + 1 < DC_ID_VARS.length ? ask(DC_ID_VARS[attempt + 1], k.files('card_id_not_on_phone')) : k.end('card_id_not_on_phone')
+    }
+    hit = withRec.find(x => x.ben.id === m.familyId) ?? null
+  } else {
+    // הטלפון אינו מזוהה (או שאף משפחה עליו אינה רשומה) — ת"ז.
+    const id = await identifyById(k, DC_ID_VARS, 'center_ask_id')
+    if ('reply' in id) return id.reply
+    hit = { ben: id.ben, rec: await getRecipient(live.id, id.ben.id, cols) }
+  }
+  if (!hit) return k.end('failed')
+  const { ben, rec } = hit
+  if (ben.eligibility_status === 'rejected') return k.end('family_rejected')
+  if (!rec || rec.approval_status === 'rejected') return k.end('phase_not_registered')
+  if (rec.approval_status !== 'approved') return k.end('pending_approval')
+  if (!rec.center_id) return k.end('center_none')
+
+  const c = await getSpokenCenter(rec.center_id)
+  console.log(`${LOG} callId=${callId} ben=${ben.id} hear assigned center=${rec.center_id}`)
+  return [{
+    type: 'simpleMessage',
+    files: [...k.files('center_assigned', assignedCenterVars(c)), ...k.files('center_strict_warning')],
+  }, hangup()]
+}
+
+async function voucherEmailRoute(k: Kit, live: LiveDistribution): Promise<TlResult> {
+  const id = await identifyById(k, EMAIL_ID_VARS, 'email_ask_id')
   if ('reply' in id) return id.reply
   const { ben } = id
-  const dist = await latestDistribution<CardDist>('id, amount_per_family, card_expiry, test_mode, pickup_open')
-  if (!dist || dist.id !== live.id) return k.end('failed')
-  const rec = await getRecipient(dist.id, ben.id, 'id, center_id, approval_status, card_number')
-  if (!rec) return k.end('phase_not_registered')
-  if (rec.approval_status !== 'approved') return k.end('pending_approval')
-
-  const pressed = tapped(k.ctx.params[DIST_CARD_VAR])
-  if (pressed === '1') return await cardForMember(k, dist, ben, [])
-  if (pressed) return k.end('reg_goodbye')
-
-  const amount = Number(dist.amount_per_family ?? 0)
-  const name = readableName(ben)
-  const details: TlFile[] = [...k.files('phase_dist_details', { name: nameFile(name), amount: String(amount) })]
-  if (rec.center_id) {
-    const c = await getSpokenCenter(rec.center_id)
-    details.push(...spoken(c, ''))
-  } else {
-    details.push(...k.files('center_none'))
-  }
-  if (rec.card_number) return [{ type: 'simpleMessage', files: [...details, ...k.files('card_already')] }, hangup()]
-  return menu(DIST_CARD_VAR, ['1', '2'], [...details, ...k.files('phase_card_prompt')], { timeout: 7 })
+  const rec = await getRecipient(live.id, ben.id, 'id, approval_status')
+  if (!rec || rec.approval_status !== 'approved') return k.end('phase_not_registered')
+  const { email, sent } = await getVoucherEmail(live.id, ben.id)
+  const hint = spokenEmailHint(email)
+  console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} email hint ${hint ? (sent ? 'sent' : 'not-sent') : 'none'}`)
+  if (!hint) return k.end('email_none')
+  // ⚠️ ערך טקסט (לא TlFile): המשפט כולו קטע אחד, שאינו באינדקס הקול ⇒ קול רגיל.
+  return k.end(sent ? 'email_sent_to' : 'email_will_send', { email: hint })
 }

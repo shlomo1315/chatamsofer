@@ -203,7 +203,7 @@ export async function buildChanukahVoucher(data: HolidayVoucherData): Promise<Ui
 
   // ── שם המשפחה + הסכום ──
   let top = hTop + hH + 24
-  txt(c, spaced('שובר זה ניתן ל'), R, top, 8.5)
+  txt(c, spaced('לכבוד'), R, top, 8.5)
   const amtW = 128, amtH = 52
   const famMax = CW - amtW - 30
   txt(c, data.familyName, R, top + 14, fit(c, data.familyName, 30, famMax, 16), { weight: 0.9 })

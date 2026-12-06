@@ -122,6 +122,19 @@ export async function getRecipient(distributionId: string, beneficiaryId: string
   return (data as Recipient | null) ?? null
 }
 
+/** כתובת המייל שאליה נשלח השובר (beneficiaries.email, כמו במסלול השליחה) והאם כבר נשלח. */
+export async function getVoucherEmail(distributionId: string, beneficiaryId: string): Promise<{ email: string | null; sent: boolean }> {
+  const [{ data: ben }, { data: rec }] = await Promise.all([
+    db().from('beneficiaries').select('email').eq('id', beneficiaryId).maybeSingle(),
+    db().from('distribution_recipients').select('email_sent_at')
+      .eq('distribution_id', distributionId).eq('beneficiary_id', beneficiaryId).maybeSingle(),
+  ])
+  return {
+    email: ((ben as { email?: string | null } | null)?.email ?? '').trim() || null,
+    sent: !!(rec as { email_sent_at?: string | null } | null)?.email_sent_at,
+  }
+}
+
 /** האם מוקד כלשהו בחלוקה כבר החל לחלק (להודעת "טרם החל" מול "הסתיים"). */
 export async function pickupEverStarted(distributionId: string): Promise<boolean> {
   const { count } = await db().from('holiday_center_openings').select('center_id', { count: 'exact', head: true })

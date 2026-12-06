@@ -1,3 +1,4 @@
+import { voucherFamilyName } from '@/lib/voucherFamilyName'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { holidayDistributionLabel } from '@/lib/holidayVoucher'
 import { isVoucherReleased, isVoucherPrinted } from '@/lib/holidayVoucherRelease'
@@ -25,7 +26,7 @@ export interface VoucherState {
 }
 
 interface CenterRel { city: string; name: string; address: string | null; hours: string | null }
-interface BenRel { family_name: string | null; full_name: string | null; email: string | null }
+interface BenRel { family_name: string | null; full_name: string | null; spouse_name?: string | null; gender?: string | null; email: string | null }
 
 const one = <T,>(v: T | T[] | null | undefined): T | null =>
   Array.isArray(v) ? (v[0] ?? null) : (v ?? null)
@@ -40,7 +41,7 @@ export async function holidayVoucherState(
   beneficiaryId: string,
 ): Promise<VoucherState> {
   const { data } = await db.from('distribution_recipients')
-    .select('id, center:holiday_centers(city, name, address, hours), beneficiary:beneficiaries(family_name, full_name, email)')
+    .select('id, center:holiday_centers(city, name, address, hours), beneficiary:beneficiaries(family_name, full_name, spouse_name, gender, email)')
     .eq('distribution_id', distributionId)
     .eq('beneficiary_id', beneficiaryId)
     .maybeSingle()
@@ -56,7 +57,7 @@ export async function holidayVoucherState(
 
   const base = {
     distributionName: holidayDistributionLabel(dist?.name, dist?.year) ?? 'חלוקת חגים',
-    familyName: [b?.family_name, b?.full_name].filter(Boolean).join(' ') || 'משפחה',
+    familyName: voucherFamilyName(b),
     email: (b?.email ?? '').trim(),
   }
   if (!c) return { ...EMPTY, ...base, state: 'no_center' }

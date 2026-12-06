@@ -11,7 +11,7 @@ import { getHolidayMessages } from '@/lib/holidayPhoneMessages'
 import { getMaternityMessages } from '@/lib/maternityPhoneMessages'
 import { CENTER_ITEM_DEFAULT, CITY_ITEM_DEFAULT, citiesByNumber, fillItem } from '@/lib/holidayCityMenu'
 import { centerLabel, type CenterRow } from '@/lib/holidayCenterPick'
-import { spokenCenterName } from '@/lib/holidayCenterSpeech'
+import { assignedCenterVars, spokenCenterName } from '@/lib/holidayCenterSpeech'
 import { fill } from './modules'
 import { FIXED_PHRASES } from './fixedPhrases'
 import type { TlFile, TlResult } from './types'
@@ -228,11 +228,14 @@ export async function resolveVoiceId(): Promise<string | null> {
 export async function collectCenterSegments(h: Record<string, { text?: string }>): Promise<string[]> {
   const db = getServiceClient()
   if (!db) return []
-  const { data } = await db.from('holiday_centers').select('id, city, name, region, sort_order')
-  const centers = (data ?? []) as CenterRow[]
+  const { data } = await db.from('holiday_centers').select('id, city, name, region, sort_order, address, hours')
+  const centers = (data ?? []) as (CenterRow & { address: string | null; hours: string | null })[]
   const set = new Set<string>()
   const add = (t: string) => { if (t && t.trim()) set.add(t) }
   for (const c of centers) {
+    // 🔴 06.12: משפט "המוקד שאתם משובצים אליו" המלא לכל מוקד — בקול המוקלט.
+    const assignedTpl = h.center_assigned?.text
+    if (assignedTpl) for (const f of fill(assignedTpl, assignedCenterVars(c))) if ('text' in f) add(f.text)
     const label = centerLabel(c) ?? c.name
     for (const key of ['center_confirm', 'center_success_lock', 'center_success']) {
       const tpl = h[key]?.text
