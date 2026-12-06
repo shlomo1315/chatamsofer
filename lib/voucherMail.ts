@@ -14,6 +14,7 @@ import { voucherFamilyName } from './voucherFamilyName'
 import { deliverMail } from './sendMail'
 import { mailFor } from './departments'
 import { CARD_ACTIVATION_PHONE } from './emailTemplates'
+import { hebrewDate } from './maternityVoucher'
 
 const SITE = (process.env.NEXT_PUBLIC_SITE_URL || 'https://chasamsofer.co.il').replace(/\/$/, '')
 
@@ -40,13 +41,13 @@ export function voucherMailSubject(distLabel: string | null, familyName: string)
 export function voucherMailHtml(o: {
   recipientId: string; familyName: string; idNumber: string | null; amount: number | null
   distLabel: string | null; center: VoucherCenter
+  /** תוקף הכרטיס להצגה — "כ״ו טבת תשפ״ז - 05.01.2027". */
+  expiry?: string | null
 }): string {
   const c = o.center
   const row = (label: string, value: string | null | undefined) => value ? `
     <tr><td style="padding:8px 14px;border-top:1px solid #e5e7eb;color:#64748b;font-size:13px;white-space:nowrap;vertical-align:top;">${label}</td>
         <td style="padding:8px 14px;border-top:1px solid #e5e7eb;color:#0f172a;font-size:15px;font-weight:700;">${esc(value)}</td></tr>` : ''
-  const btn = (href: string, text: string, bg: string) =>
-    `<a href="${href}" style="display:inline-block;margin:4px;padding:11px 20px;border-radius:10px;background:${bg};color:#ffffff;font-weight:800;font-size:14px;text-decoration:none;">${text}</a>`
   return `<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
 <body style="margin:0;padding:0;background:#f6f3ec;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f3ec;"><tr><td align="center" style="padding:24px 12px;">
@@ -61,7 +62,10 @@ export function voucherMailHtml(o: {
     <div style="font-size:21px;font-weight:900;color:#0f172a;">${esc(o.familyName)}</div>
     ${o.idNumber ? `<div style="font-size:13px;color:#64748b;">מספר זהות: <span dir="ltr">${esc(o.idNumber)}</span></div>` : ''}
     <p style="margin:16px 0 0;">שלום וברכה,</p>
-    <p style="margin:6px 0 0;">בשמחה רבה אנו מודיעים כי נכללתם בחלוקת ${esc(o.distLabel || 'החגים')}${o.amount ? ` — מענק בסך <strong>${o.amount.toLocaleString('he-IL')} ₪</strong>` : ''}, הנטען על כרטיס שתקבלו במוקד החלוקה שבחרתם.</p>
+    <p style="margin:6px 0 0;">אנו שמחים לבשר לכם כי אושרה זכאותכם ל${esc(o.distLabel || 'חלוקת החגים')}.</p>
+    ${o.amount ? `<p style="margin:6px 0 0;">המענק בסך <strong>${o.amount.toLocaleString('he-IL')} ₪</strong>, ייטען על כרטיס שיימסר לכם במוקד החלוקה שבחרתם.</p>` : ''}
+    <p style="margin:10px 0 0;color:#b91c1c;font-weight:800;">שימו לב! אין אפשרות לקחת כרטיס ממוקד אחר. המערכת מזהה זאת אוטומטית, ובמקרה כזה הכרטיס ייחסם והזכאות תבוטל.</p>
+    ${o.expiry ? `<p style="margin:10px 0 0;">תוקף הכרטיס הינו עד לתאריך <strong>${esc(o.expiry)}</strong>.</p>` : ''}
   </td></tr>
   <tr><td style="padding:14px 26px 4px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:2px solid #112551;border-radius:12px;border-collapse:separate;overflow:hidden;">
@@ -82,10 +86,6 @@ export function voucherMailHtml(o: {
     <div style="font-weight:800;">מצורפים למייל זה שני קבצים:</div>
     <div>• <strong>שובר צבעוני</strong> &nbsp;•&nbsp; <strong>שובר בשחור-לבן</strong> — מתאים במיוחד להדפסה במדפסת רגילה.</div>
     <div style="color:#475569;font-size:14px;">ניתן להדפיס כל אחד מהם — שניהם תקפים באותה מידה. אין צורך להדפיס את שניהם.</div>
-    <div style="margin-top:10px;text-align:center;">
-      ${btn(trackDownloadUrl(o.recipientId, 'color'), 'להורדת השובר הצבעוני', '#112551')}
-      ${btn(trackDownloadUrl(o.recipientId, 'bw'), 'להורדת השובר בשחור-לבן', '#334155')}
-    </div>
   </td></tr>
   <tr><td style="padding:16px 26px 4px;">
     <div style="border:3px solid #c2410c;background:#fff7ed;border-radius:12px;padding:14px 16px;color:#7c2d12;font-size:16px;line-height:1.7;">
@@ -122,14 +122,23 @@ export const voucherAttachments = (pair: { color: Uint8Array; bw: Uint8Array }) 
   { filename: 'שובר-שחור-לבן.pdf', mimeType: 'application/pdf', contentB64: Buffer.from(pair.bw).toString('base64') },
 ]
 
-export interface DistInfo { label: string | null; amount: number | null; texts: HolidayVoucherData['texts'] }
+export interface DistInfo { label: string | null; amount: number | null; texts: HolidayVoucherData['texts']; expiry?: string | null }
+
+/** '2027-01-05' ⇒ 'כ״ו טבת תשפ״ז - 05.01.2027'. */
+export function expiryLabel(iso: string | null | undefined): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ''))
+  if (!m) return null
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12))
+  return `${hebrewDate(d)} - ${m[3]}.${m[2]}.${m[1]}`
+}
 
 export async function loadDistInfo(db: SupabaseClient, distributionId: string): Promise<DistInfo> {
-  const { data } = await db.from('distributions').select('name, year, amount_per_family').eq('id', distributionId).maybeSingle()
-  const d = data as { name?: string | null; year?: string | null; amount_per_family?: number | string | null } | null
+  const { data } = await db.from('distributions').select('name, year, amount_per_family, card_expiry').eq('id', distributionId).maybeSingle()
+  const d = data as { name?: string | null; year?: string | null; amount_per_family?: number | string | null; card_expiry?: string | null } | null
   const amount = d?.amount_per_family != null ? Number(d.amount_per_family) : null
   return {
     label: holidayDistributionLabel(d?.name, d?.year),
+    expiry: expiryLabel(d?.card_expiry),
     amount: Number.isFinite(amount) ? amount : null,
     texts: await loadHolidayVoucherTexts(db),
   }
@@ -157,7 +166,7 @@ export async function sendVoucherMail(o: {
   const pair = await buildVoucherPair(data)
   const html = voucherMailHtml({
     recipientId: o.recipientId, familyName: data.familyName, idNumber: (o.ben?.id_number ?? '').trim() || null,
-    amount: o.dist.amount, distLabel: o.dist.label, center: o.center,
+    amount: o.dist.amount, distLabel: o.dist.label, center: o.center, expiry: o.dist.expiry ?? null,
   })
   return deliverMail(
     o.to, `${o.subjectPrefix ?? ''}${voucherMailSubject(o.dist.label, data.familyName)}`, html,

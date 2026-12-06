@@ -351,8 +351,8 @@ export default function HolidayRecipientsTable({
             {r.email_sent_at && (
               <span className="text-slate-500">
                 {r.voucher_opened_at ? <span className="font-semibold text-emerald-700">נפתח{(r.voucher_open_count ?? 0) > 1 ? ` ×${r.voucher_open_count}` : ''}</span> : 'לא נפתח'}
-                {' · '}
-                {r.voucher_downloaded_at ? <span className="font-semibold text-emerald-700">הורד{(r.voucher_download_count ?? 0) > 1 ? ` ×${r.voucher_download_count}` : ''}</span> : 'לא הורד'}
+                {/* 06.12: קישורי ההורדה הוסרו מהמייל — מציגים הורדה רק אם קרתה (מייל ישן / קישור שמור). */}
+                {r.voucher_downloaded_at && <>{' · '}<span className="font-semibold text-emerald-700">הורד{(r.voucher_download_count ?? 0) > 1 ? ` ×${r.voucher_download_count}` : ''}</span></>}
               </span>
             )}
           </div>
