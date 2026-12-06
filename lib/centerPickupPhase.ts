@@ -16,11 +16,15 @@ export type PickupPhase = 'not_started' | 'active' | 'ended'
 export function pickupPhaseOf(row: {
   pickup_open_at?: string | null
   pickup_ended_at?: string | null
-} | null | undefined): PickupPhase {
+} | null | undefined, now: Date = new Date()): PickupPhase {
   if (!row) return 'not_started'
   // 🔴 סיום גובר: מוקד שנסגר נשאר סגור גם אם חותמת הפתיחה נותרה במקומה.
   if (row.pickup_ended_at) return 'ended'
-  return row.pickup_open_at ? 'active' : 'not_started'
+  if (!row.pickup_open_at) return 'not_started'
+  // 🔴 06.12 (שלמה, חנוכה): חותמת פתיחה *עתידית* = שעת תחילת החלוקה המתוכננת של
+  // המוקד. עד שהיא מגיעה — "טרם מחלק", ואין שיוך כרטיס לפני המועד.
+  const t = new Date(row.pickup_open_at).getTime()
+  return Number.isFinite(t) && t > now.getTime() ? 'not_started' : 'active'
 }
 
 /** שלב → החותמות שיש לכתוב. ⚠️ שתיהן נכתבות תמיד, אחרת נשאר מצב מעורב. */

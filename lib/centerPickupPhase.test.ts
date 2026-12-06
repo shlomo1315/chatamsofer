@@ -58,3 +58,12 @@ describe('שלב חלוקת הכרטיסים במוקד', () => {
     })
   })
 })
+
+import { pickupPhaseOf as phaseAt } from './centerPickupPhase'
+describe('06.12 — חותמת פתיחה עתידית', () => {
+  it('לפני שעת הפתיחה המתוכננת = טרם מחלק, ואחריה = מחלק', () => {
+    const row = { pickup_open_at: '2026-12-07T13:00:00+02:00', pickup_ended_at: null }
+    expect(phaseAt(row, new Date('2026-12-07T12:59:00+02:00'))).toBe('not_started')
+    expect(phaseAt(row, new Date('2026-12-07T13:00:00+02:00'))).toBe('active')
+  })
+})

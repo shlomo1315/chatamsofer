@@ -185,7 +185,7 @@ describe('מקש 3: חיבור כרטיס בנדרים', () => {
   const ready = () => {
     data.latestDistribution.mockResolvedValue(cd)
     data.getRecipient.mockResolvedValue(rec)
-    data.centerOpening.mockResolvedValue({ pickup_open_at: '2027-04-01', pickup_ended_at: null })
+    data.centerOpening.mockResolvedValue({ pickup_open_at: '2020-04-01', pickup_ended_at: null })
   }
   const full = { menu_pick: '3', crd_num: CARD, crd_ok: '1' }
 
