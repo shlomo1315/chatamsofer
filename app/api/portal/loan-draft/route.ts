@@ -8,6 +8,7 @@
 // POST — יצירת/עדכון הטיוטה (בהורדת הטופס)
 // PUT  — העלאת הטופס החתום → הבקשה עוברת ל-pending ומגיעה למזכיר
 // ─────────────────────────────────────────────────────────────────────────────
+import { AWAITING_FIX_COLS, AWAITING_FIX_MESSAGE, isAwaitingFix, type AwaitingFixRow } from '@/lib/awaitingFix'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
@@ -80,6 +81,16 @@ export async function POST(request: NextRequest) {
 
   const admin = getAdminClient()
   if (!admin) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
+  // 🔴 06.12 (שלמה): נדחה / "ממתין לתיקון" (נשלח בירור ולא טופל) ⇒ אין הגשת בקשות.
+  {
+    const { data: gate } = await admin.from('beneficiaries').select(AWAITING_FIX_COLS).eq('id', sessionId).maybeSingle()
+    if ((gate as { eligibility_status?: string | null } | null)?.eligibility_status === 'rejected') {
+      return NextResponse.json({ error: 'הגשת בקשה אינה זמינה עבור חשבון זה' }, { status: 403 })
+    }
+    if (isAwaitingFix(gate as AwaitingFixRow | null)) {
+      return NextResponse.json({ error: AWAITING_FIX_MESSAGE, awaitingFix: true }, { status: 403 })
+    }
+  }
 
   // בקשה שכבר הוגשה חוסמת גם יצירת טיוטה חדשה.
   const openLoan = await findOpenLoan(admin, sessionId)
@@ -218,6 +229,16 @@ export async function PUT(request: NextRequest) {
 
   const admin = getAdminClient()
   if (!admin) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
+  // 🔴 06.12 (שלמה): נדחה / "ממתין לתיקון" (נשלח בירור ולא טופל) ⇒ אין הגשת בקשות.
+  {
+    const { data: gate } = await admin.from('beneficiaries').select(AWAITING_FIX_COLS).eq('id', sessionId).maybeSingle()
+    if ((gate as { eligibility_status?: string | null } | null)?.eligibility_status === 'rejected') {
+      return NextResponse.json({ error: 'הגשת בקשה אינה זמינה עבור חשבון זה' }, { status: 403 })
+    }
+    if (isAwaitingFix(gate as AwaitingFixRow | null)) {
+      return NextResponse.json({ error: AWAITING_FIX_MESSAGE, awaitingFix: true }, { status: 403 })
+    }
+  }
 
   const draft = await findDraftAwaitingRabbiForm(admin, sessionId)
   if (!draft) {

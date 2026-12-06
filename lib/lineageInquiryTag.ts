@@ -21,7 +21,7 @@ export function lineageInquiryTag(row: InquiryRow): LineageInquiryTag | null {
   const returned = row.lineage_inquiry_returned_at
   // תשובה שקדמה לקישור האחרון לא נחשבת תשובה לבירור הנוכחי.
   if (returned && Date.parse(returned) >= Date.parse(row.lineage_link_sent_at)) return { kind: 'returned', label: 'חזר מבירור - בדיקה מעמיקה' }
-  return { kind: 'sent', label: 'נשלח לבירור' }
+  return { kind: 'sent', label: 'ממתין לתיקון' }
 }
 
 export function linkSentRecently(sentAt: string | null | undefined, now = Date.now()): boolean {

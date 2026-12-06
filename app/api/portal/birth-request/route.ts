@@ -1,3 +1,4 @@
+import { awaitingFixById, AWAITING_FIX_MESSAGE } from '@/lib/awaitingFixServer'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { deliverMail, urlToAttachment } from '@/lib/sendMail'
@@ -225,6 +226,10 @@ export async function POST(request: NextRequest) {
   if (ben.eligibility_status === 'rejected') {
     notifyRejectedRequest(ben)
     return NextResponse.json({ error: 'הגשת בקשה אינה זמינה עבור חשבון זה' }, { status: 403 })
+  }
+  // 🔴 06.12 (שלמה): נשלח בירור ולא טופל ⇒ "ממתין לתיקון", אין הגשת בקשות (lib/awaitingFix).
+  if (await awaitingFixById(admin, ben.id)) {
+    return NextResponse.json({ error: AWAITING_FIX_MESSAGE, awaitingFix: true }, { status: 403 })
   }
 
   // ── לידה שקטה: הגשה אחת ל-6 חודשים ──

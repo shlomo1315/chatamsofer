@@ -1,3 +1,4 @@
+import { awaitingFixById, AWAITING_FIX_MESSAGE } from '@/lib/awaitingFixServer'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getServiceClient } from '@/lib/apiAuth'
 
@@ -94,6 +95,8 @@ export interface RegisterResult {
   phoneOnly?: boolean
   /** נדחה כי המשפחה בבדיקה מעמיקה והחלוקה חוסמת זאת. */
   deepReview?: boolean
+  /** נשלח למשפחה בירור והיא טרם טיפלה בו (lib/awaitingFix). */
+  awaitingFix?: boolean
   /** מזהה השורה בטבלת הנרשמים (חדשה או קיימת). */
   recipientId?: string
   /** האם השורה מאושרת (אישור אוטומטי ברישום הטלפוני, או אושרה קודם). */
@@ -143,6 +146,12 @@ export async function registerToOpenDistribution(
       ok: true, created: false, distribution: dist, registeredAt: reg.registered_at ?? null,
       recipientId: reg.id, approved: reg.approval_status === 'approved',
     }
+  }
+
+  // 🔴 06.12 (שלמה): "ממתין לתיקון" — נשלח בירור ולא טופל ⇒ אין רישום, בכל ערוץ.
+  if (await awaitingFixById(db, beneficiaryId)) {
+    console.log(`[holiday] register refused AWAITING_FIX dist=${dist.id} ben=${beneficiaryId}`)
+    return { ok: false, created: false, awaitingFix: true, error: AWAITING_FIX_MESSAGE }
   }
 
   if (rules.blockDeepReview) {

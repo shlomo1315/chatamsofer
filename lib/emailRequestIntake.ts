@@ -1,5 +1,6 @@
 // קליטת בקשות שמגיעות במייל (לחסומים): זיהוי סוג + מוטב, פרסור, אימות, קבצים
 // לפי שם, הכנסה למערכת (סטטוס pending) ושליחת אישור/דחייה. best-effort, לא זורק.
+import { awaitingFixById, AWAITING_FIX_MESSAGE } from '@/lib/awaitingFixServer'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { deliverMail } from './sendMail'
 import { mailFor } from './departments'
@@ -389,6 +390,12 @@ export async function handleEmailRequest(admin: SupabaseClient, msg: Msg): Promi
       marital_status: ben.marital_status, reason: ben.rejection_reason,
     })
     await deliverMail(from, mail.subject, mail.html, undefined, { ...mailFor('igud'), skipLog: true })
+    return true
+  }
+
+  // 🔴 06.12 (שלמה): נשלח בירור ולא טופל ("ממתין לתיקון") — אין הגשת בקשות, גם לא במייל.
+  if (await awaitingFixById(admin, ben.id)) {
+    await reject(from, '', type, [AWAITING_FIX_MESSAGE], idNumber, generic)
     return true
   }
 

@@ -7,6 +7,7 @@
 //
 // הלוגיקה זהה לשלוחה הקודמת, שהוסרה.
 // ההודעות נערכות באותו מסך ניהול (getHolidayMessages). בשלב זה TTS בלבד — הקלטות בהמשך.
+import { isAwaitingFix } from '@/lib/awaitingFix'
 import { getHolidayMessages, type HolidayMessages } from '@/lib/holidayPhoneMessages'
 import { ACTIVATION_MESSAGES, cardActivationEnabled, matchFamilyByPhoneAndId } from '@/lib/holidayCardActivation'
 import { getOpenDistribution, getLiveDistribution, isRegistrationDeadlinePassed, registerToOpenDistribution, testDistributionFor, type LiveDistribution } from '@/lib/holidayDistributions'
@@ -171,6 +172,11 @@ async function identifyById(k: Kit, vars: string[], promptKey?: string): Promise
     console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} blocked: rejected`)
     return { reply: k.end('family_rejected') }
   }
+  // 🔴 06.12 (שלמה): נשלח בירור ולא טופל ⇒ "ממתין לתיקון", אין שום הגשה.
+  if (isAwaitingFix(ben)) {
+    console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} blocked: awaiting fix`)
+    return { reply: k.end('awaiting_fix') }
+  }
   return { ben, attempt }
 }
 
@@ -255,6 +261,7 @@ async function cardForMember(k: Kit, dist: CardDist, ben: Member, firstLead: TlF
   // 🔴 06.12 (שלמה): מצב הכרטסת גובר על שורת החלוקה — מי שנדחה או שסדר הדורות שלו
   // עדיין בבדיקה לא משייך כרטיס, גם אם קיבל שובר.
   if (ben.eligibility_status === 'rejected') return k.end('family_rejected')
+  if (isAwaitingFix(ben)) return k.end('awaiting_fix')
   if (ben.eligibility_status === 'deep_review') return k.end('card_deep_review')
   if (rec.approval_status !== 'approved') return k.end('pending_approval')
   if (!rec.center_id) return k.end('card_no_center')
@@ -600,6 +607,7 @@ async function identifyRecipient(k: Kit, live: LiveDistribution, vars: string[],
   if (!hit) return { reply: k.end('failed') }
   const { ben, rec } = hit
   if (ben.eligibility_status === 'rejected') return { reply: k.end('family_rejected') }
+  if (isAwaitingFix(ben)) return { reply: k.end('awaiting_fix') }
   if (!rec || rec.approval_status === 'rejected') return { reply: k.end('phase_not_registered') }
   if (rec.approval_status !== 'approved') return { reply: k.end('pending_approval') }
   return { ben, rec }

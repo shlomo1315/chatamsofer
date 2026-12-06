@@ -1,3 +1,4 @@
+import { AWAITING_FIX_COLS, AWAITING_FIX_MESSAGE, isAwaitingFix, type AwaitingFixRow } from '@/lib/awaitingFix'
 import { NextResponse, type NextRequest } from 'next/server'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
 import { getServiceClient } from '@/lib/apiAuth'
@@ -341,6 +342,17 @@ async function registerViaInvite(
     return {
       status: 200,
       body: { ok: true, already: true, viaInvite: true, distribution: distribution.name, registeredAt: reg.registered_at ?? null },
+    }
+  }
+
+  // 🔴 06.12 (שלמה): "ממתין לתיקון" / נדחה — גם קישור הזמנה אינו רושם.
+  {
+    const { data: gate } = await db.from('beneficiaries').select(AWAITING_FIX_COLS).eq('id', sessionId).maybeSingle()
+    if ((gate as { eligibility_status?: string | null } | null)?.eligibility_status === 'rejected') {
+      return { status: 403, body: { error: 'הרישום אינו זמין עבור חשבון זה' } }
+    }
+    if (isAwaitingFix(gate as AwaitingFixRow | null)) {
+      return { status: 403, body: { error: AWAITING_FIX_MESSAGE, awaitingFix: true } }
     }
   }
 
