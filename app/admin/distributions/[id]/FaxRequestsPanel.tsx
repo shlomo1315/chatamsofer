@@ -1,6 +1,8 @@
 'use client'
-import { useCallback, useEffect, useState } from 'react'
-import { Loader2, Printer, Download, Check, Send, RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Loader2, Printer, Download, Check, Send, RefreshCw, Search } from 'lucide-react'
+import Pagination from '@/components/ui/Pagination'
+import { useTablePagination } from '@/lib/useTablePagination'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // בקשות שובר בפקס (שלוחת מקש 5) שלא נשלחו מיד: המתקשר שמע "בקשתכם נרשמה
@@ -33,6 +35,22 @@ const STATUS_TEXT: Record<Req['status'], string> = { pending: 'ממתין', send
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+/** YYYY-MM-DD לפי שעון ישראל — מפתח קיבוץ שממוין נכון כמחרוזת. */
+const dayKey = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' })
+const dayLabel = (key: string) => {
+  const d = new Date(`${key}T12:00:00Z`)
+  if (key === dayKey(new Date().toISOString())) return 'היום'
+  if (key === dayKey(new Date(Date.now() - 86_400_000).toISOString())) return 'אתמול'
+  return d.toLocaleDateString('he-IL', { timeZone: 'Asia/Jerusalem', weekday: 'long', day: 'numeric', month: 'numeric' })
+}
+const fmt = (n: number) => new Intl.NumberFormat('he-IL').format(n)
+
+const STATUS_CHIP: Record<Req['status'], string> = {
+  pending: 'bg-amber-50 text-amber-800 border-amber-200',
+  sending: 'bg-sky-50 text-sky-800 border-sky-200',
+  sent: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+}
 
 export default function FaxRequestsPanel({ distributionId }: { distributionId: string }) {
   const [mode, setMode] = useState<'auto' | 'register'>('auto')
@@ -109,6 +127,34 @@ export default function FaxRequestsPanel({ distributionId }: { distributionId: s
 
   const pending = rows?.filter(r => r.status === 'pending').length ?? 0
   const sending = rows?.filter(r => r.status === 'sending').length ?? 0
+  const sentCount = rows?.filter(r => r.status === 'sent').length ?? 0
+  const failedOnce = rows?.filter(r => r.status === 'pending' && r.lastError).length ?? 0
+
+  // סיכום לפי ימים: בקשות שהתקבלו ביום (לפי שעת הבקשה) מול פקסים שנמסרו ביום (לפי שעת המסירה).
+  const days = useMemo(() => {
+    const m = new Map<string, { requested: number; sent: number }>()
+    const bump = (iso: string | null | undefined, k: 'requested' | 'sent') => {
+      if (!iso) return
+      const d = dayKey(iso)
+      const e = m.get(d) ?? { requested: 0, sent: 0 }
+      e[k]++; m.set(d, e)
+    }
+    for (const r of rows ?? []) {
+      bump(r.requestedAt, 'requested')
+      if (r.status === 'sent') bump(statusAt(r), 'sent')
+    }
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+  }, [rows])
+
+  const [filter, setFilter] = useState<'all' | Req['status']>('all')
+  const [q, setQ] = useState('')
+  const visible = useMemo(() => {
+    const term = q.trim()
+    return (rows ?? []).filter(r =>
+      (filter === 'all' || r.status === filter)
+      && (!term || r.familyName.includes(term) || r.fax.includes(term) || r.center.includes(term) || r.idLast3.includes(term)))
+  }, [rows, filter, q])
+  const pg = useTablePagination(visible, { resetKey: `${filter}|${q}` })
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3" aria-label="בקשות שובר בפקס">
@@ -153,26 +199,98 @@ export default function FaxRequestsPanel({ distributionId }: { distributionId: s
       {note && <p role="status" className="text-sm text-slate-700">{note}</p>}
       {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
 
+      {/* ── סיכום ── */}
       {rows && rows.length > 0 && (
-        <div>
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { n: sentCount, l: 'נשלחו בהצלחה', c: 'border-emerald-200 bg-emerald-50 text-emerald-800', f: 'sent' as const },
+              { n: sending, l: 'בשליחה, ממתין לאישור', c: 'border-sky-200 bg-sky-50 text-sky-800', f: 'sending' as const },
+              { n: pending, l: failedOnce ? `ממתינים (${fmt(failedOnce)} אחרי כשל)` : 'ממתינים', c: 'border-amber-200 bg-amber-50 text-amber-800', f: 'pending' as const },
+              { n: rows.length, l: 'סה״כ בקשות', c: 'border-slate-200 bg-slate-50 text-slate-800', f: 'all' as const },
+            ].map(t => (
+              <button key={t.l} type="button" onClick={() => setFilter(t.f)}
+                className={`rounded-xl border px-3 py-2.5 text-start transition hover:brightness-95 ${t.c} ${filter === t.f ? 'ring-2 ring-slate-900/20' : ''}`}>
+                <span className="block text-2xl font-black tabular-nums">{fmt(t.n)}</span>
+                <span className="block text-xs font-semibold opacity-80">{t.l}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <p className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700">לפי ימים</p>
+            <div className="max-h-48 overflow-y-auto">
+              <table className="w-full text-right text-sm">
+                <thead className="sticky top-0 bg-white text-xs text-slate-500">
+                  <tr>
+                    <th className="px-3 py-1.5 font-medium">יום</th>
+                    <th className="px-3 py-1.5 font-medium">בקשות שהתקבלו</th>
+                    <th className="px-3 py-1.5 font-medium">נשלחו בהצלחה</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {days.map(([k, v]) => (
+                    <tr key={k} className="border-t border-slate-100">
+                      <td className="px-3 py-1.5 text-slate-700">{dayLabel(k)}</td>
+                      <td className="px-3 py-1.5 tabular-nums text-slate-700">{v.requested ? fmt(v.requested) : '—'}</td>
+                      <td className="px-3 py-1.5 font-bold tabular-nums text-emerald-700">{v.sent ? fmt(v.sent) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="border-t-2 border-slate-200 bg-slate-50 text-xs font-bold text-slate-700">
+                  <tr>
+                    <td className="px-3 py-1.5">סה״כ</td>
+                    <td className="px-3 py-1.5 tabular-nums">{fmt(rows.length)}</td>
+                    <td className="px-3 py-1.5 tabular-nums text-emerald-700">{fmt(sentCount)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── רשימת המשפחות ── */}
+      {rows && rows.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 text-xs">
+              {([['all', 'הכל', rows.length], ['sent', 'נשלחו', sentCount], ['sending', 'בשליחה', sending], ['pending', 'ממתינים', pending]] as const).map(([v, l, n]) => (
+                <button key={v} type="button" onClick={() => setFilter(v)}
+                  className={`px-3 py-1.5 font-semibold ${filter === v ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}>
+                  {l} <span className="tabular-nums opacity-70">{fmt(n)}</span>
+                </button>
+              ))}
+            </div>
+            <label className="relative min-w-0 flex-1 sm:max-w-xs">
+              <Search className="pointer-events-none absolute inset-y-0 start-2.5 my-auto size-3.5 text-slate-400" />
+              <input value={q} onChange={e => setQ(e.target.value)} placeholder="חיפוש: שם, פקס, מוקד…"
+                className="w-full rounded-lg border border-slate-300 py-1.5 pe-3 ps-8 text-sm" />
+            </label>
+          </div>
+          {visible.length === 0 ? (
+            <p className="py-4 text-center text-sm text-slate-500">אין בקשות שמתאימות לסינון</p>
+          ) : (
           <table className="w-full text-sm text-right">
             <thead className="text-slate-500">
               <tr>
                 <th className="py-1.5 pe-3 font-medium">משפחה</th><th className="pe-3 font-medium">ת״ז</th>
                 <th className="pe-3 font-medium">מספר פקס</th><th className="pe-3 font-medium">מוקד</th>
-                <th className="pe-3 font-medium">שעה</th><th className="pe-3 font-medium">סטטוס</th><th />
+                <th className="pe-3 font-medium">בקשה</th><th className="pe-3 font-medium">סטטוס</th><th />
               </tr>
             </thead>
             <tbody>
-              {rows.map(r => (
+              {pg.rows.map(r => (
                 <tr key={r.beneficiaryId} className="border-t border-slate-100">
-                  <td className="py-2 pe-3">{r.familyName}</td>
-                  <td className="pe-3" dir="ltr">***{r.idLast3}</td>
-                  <td className="pe-3" dir="ltr">{r.fax}</td>
-                  <td className="pe-3">{r.center}</td>
-                  <td className="pe-3">{when(r.requestedAt)}</td>
+                  <td className="py-2 pe-3 font-semibold text-slate-800">{r.familyName}</td>
+                  <td className="pe-3 text-slate-600" dir="ltr">***{r.idLast3}</td>
+                  <td className="pe-3 text-slate-600" dir="ltr">{r.fax}</td>
+                  <td className="pe-3 text-slate-600">{r.center}</td>
+                  <td className="pe-3 text-slate-600">{when(r.requestedAt)}</td>
                   <td className="pe-3">
-                    {STATUS_TEXT[r.status] ?? r.status}
+                    <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-bold ${STATUS_CHIP[r.status] ?? ''}`}>
+                      {STATUS_TEXT[r.status] ?? r.status}
+                    </span>
                     {statusAt(r) && <span className="block text-xs text-slate-500">{when(statusAt(r) as string)}</span>}
                     {r.status === 'pending' && r.lastError && (
                       <span className="block text-xs text-red-700">{r.lastError}{r.attempts ? ` · ניסיון ${r.attempts}` : ''}</span>
@@ -203,6 +321,10 @@ export default function FaxRequestsPanel({ distributionId }: { distributionId: s
               ))}
             </tbody>
           </table>
+          )}
+          {visible.length > 0 && (
+            <Pagination page={pg.page} size={pg.size} total={pg.total} onPage={pg.setPage} onSize={pg.setSize} />
+          )}
         </div>
       )}
     </section>
