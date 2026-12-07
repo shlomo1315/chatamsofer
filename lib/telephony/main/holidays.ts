@@ -256,20 +256,25 @@ async function cardRoute(k: Kit): Promise<TlResult> {
 /** שיוך כרטיס וטעינה למשפחה שכבר זוהתה (בטלפון או בת"ז). */
 async function cardForMember(k: Kit, dist: CardDist, ben: Member, firstLead: TlFile[]): Promise<TlResult> {
   const { params, callId } = k.ctx
+  // כל סיום אחרי זיהוי הת"ז נרשם בלוג עם הסיבה, כדי שאפשר יהיה לדעת למה שיחה הסתיימה.
+  const stop = (key: string) => {
+    console.log(`${LOG} callId=${callId} card: stop ${key}`)
+    return k.end(key)
+  }
   const rec = await getRecipient(dist.id, ben.id, 'id, center_id, approval_status, card_number, load_status')
-  if (!rec) return k.end('not_found')
+  if (!rec) return stop('not_found')
   // 🔴 06.12 (שלמה): מצב הכרטסת גובר על שורת החלוקה — מי שנדחה או שסדר הדורות שלו
   // עדיין בבדיקה לא משייך כרטיס, גם אם קיבל שובר.
-  if (ben.eligibility_status === 'rejected') return k.end('family_rejected')
-  if (isAwaitingFix(ben)) return k.end('awaiting_fix')
-  if (ben.eligibility_status === 'deep_review') return k.end('card_deep_review')
-  if (rec.approval_status !== 'approved') return k.end('pending_approval')
-  if (!rec.center_id) return k.end('card_no_center')
-  if (await isCenterPostponed(dist.id, rec.center_id)) return k.end('center_postponed')
+  if (ben.eligibility_status === 'rejected') return stop('family_rejected')
+  if (isAwaitingFix(ben)) return stop('awaiting_fix')
+  if (ben.eligibility_status === 'deep_review') return stop('card_deep_review')
+  if (rec.approval_status !== 'approved') return stop('pending_approval')
+  if (!rec.center_id) return stop('card_no_center')
+  if (await isCenterPostponed(dist.id, rec.center_id)) return stop('center_postponed')
   // מוקד שטרם החל לחלק חוסם; מוקד שסיים — לא (מי שמחזיק כרטיס כבר היה שם).
-  if (pickupPhaseOf(await centerOpening(dist.id, rec.center_id)) === 'not_started') return k.end('card_center_not_open')
+  if (pickupPhaseOf(await centerOpening(dist.id, rec.center_id)) === 'not_started') return stop('card_center_not_open')
   // כרטיס שכבר חובר — לא מחליפים (כסף שנטען היה נשאר על כרטיס שאיש אינו מחזיק).
-  if (rec.card_number) return k.end('card_already')
+  if (rec.card_number) return stop('card_already')
 
   const askCard = (name: string, lead: TlFile[]) =>
     askDigits(name, CARD_MAX_DIGITS, [...lead, ...k.files('card_ask')], { min: 1, maskLog: true, post: true })
