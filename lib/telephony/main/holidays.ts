@@ -31,7 +31,7 @@ import { askDigits, digits, fill, hangup, menu, say } from '../modules'
 import { nameFile } from '../voiceFiles'
 import type { TlContext, TlFile, TlResponse, TlResult } from '../types'
 import {
-  centerCapacities, centerOpening, clearFailedCard, findMemberById, findMemberByPassportDigits, findMembersByPhone, getCenter,
+  centerCapacities, centerOpening, isCenterPostponed, clearFailedCard, findMemberById, findMemberByPassportDigits, findMembersByPhone, getCenter,
   getRecipient, getSpokenCenter, getVoucherEmail, sendVoucherToRegisteredEmail, latestDistribution, loadCard, memberCanRegister, openCenters,
   pickupEverStarted, readableName, saveCenterChoice, type Member, type SpokenCenter,
 } from './holidaysData'
@@ -265,6 +265,7 @@ async function cardForMember(k: Kit, dist: CardDist, ben: Member, firstLead: TlF
   if (ben.eligibility_status === 'deep_review') return k.end('card_deep_review')
   if (rec.approval_status !== 'approved') return k.end('pending_approval')
   if (!rec.center_id) return k.end('card_no_center')
+  if (await isCenterPostponed(dist.id, rec.center_id)) return k.end('center_postponed')
   // מוקד שטרם החל לחלק חוסם; מוקד שסיים — לא (מי שמחזיק כרטיס כבר היה שם).
   if (pickupPhaseOf(await centerOpening(dist.id, rec.center_id)) === 'not_started') return k.end('card_center_not_open')
   // כרטיס שכבר חובר — לא מחליפים (כסף שנטען היה נשאר על כרטיס שאיש אינו מחזיק).
@@ -375,6 +376,7 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
     const label = centerLabel(c) ?? ''
     const phase = pickupPhaseOf(await centerOpening(dist.id, rec.center_id))
     if (phase === 'ended') return k.end('card_center_ended')
+    if (await isCenterPostponed(dist.id, rec.center_id)) return k.end('center_postponed')
     const readyKey = centerStatusKey({ centerPickupOpen: phase === 'active', loaded: rec.load_status === 'loaded' })
     const details = await spokenWithRules(rec.center_id, label)
     return [{ type: 'simpleMessage', files: [...k.files(readyKey), ...details] }, hangup()]
@@ -618,6 +620,7 @@ async function assignedCenterRoute(k: Kit, live: LiveDistribution): Promise<TlRe
   if ('reply' in id) return id.reply
   const { ben, rec } = id
   if (!rec.center_id) return k.end('center_none')
+  if (await isCenterPostponed(live.id, rec.center_id)) return k.end('center_postponed')
 
   const c = await getSpokenCenter(rec.center_id)
   console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} hear assigned center=${rec.center_id}`)
