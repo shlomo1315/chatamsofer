@@ -5,7 +5,7 @@ import { matchFamilyByPhoneAndId } from '@/lib/holidayCardActivation'
 const { data, dist, cards, rules } = vi.hoisted(() => ({
   data: {
     findMembersByPhone: vi.fn(), latestDistribution: vi.fn(), getRecipient: vi.fn(),
-    centerOpening: vi.fn(), loadCard: vi.fn(), clearFailedCard: vi.fn(),
+    centerOpening: vi.fn(), isCenterPostponed: vi.fn().mockResolvedValue(false), loadCard: vi.fn(), clearFailedCard: vi.fn(),
   },
   dist: {
     getOpenDistribution: vi.fn(), isRegistrationDeadlinePassed: vi.fn().mockResolvedValue(false),

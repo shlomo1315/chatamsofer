@@ -43,7 +43,7 @@ export const PHONE_MAP: MapExt[] = [
     stages: [
       { title: 'שלב "החלוקה פתוחה": פתיחת השלוחה', when: 'מ-06.12: תפריט 4 מקשים — 1 שיוך כרטיס, 2 המוקד וימי החלוקה, 3 כתובת המייל, 4 שובר בפקס', keys: ['phase_menu_dist'] },
       { title: 'שלב "החלוקה פתוחה" · מקש 1 שיוך כרטיס', when: 'רק מהטלפון הרשום, ואז ת״ז של הבעל או האשה', keys: ['card_phone_unknown', 'activation_ask_id', 'activation_ask_id_single'] },
-      { title: 'שלב "החלוקה פתוחה" · מקש 2 המוקד שלכם', when: 'זיהוי לפי הטלפון (ת״ז רק בטלפון משותף או לא מזוהה), ואז המוקד, הכתובת והימים בשבוע — משפט מוקלט לכל מוקד — והאזהרה', keys: ['center_ask_id', 'center_ask_id_multi', 'center_assigned', 'center_strict_warning', 'center_none'] },
+      { title: 'שלב "החלוקה פתוחה" · מקש 2 המוקד שלכם', when: 'זיהוי לפי הטלפון (ת״ז רק בטלפון משותף או לא מזוהה), ואז המוקד, הכתובת והימים בשבוע — משפט מוקלט לכל מוקד — והאזהרה', keys: ['center_ask_id', 'center_ask_id_multi', 'center_postponed', 'center_assigned', 'center_strict_warning', 'center_none'] },
       { title: 'שלב "החלוקה פתוחה" · מקש 3 כתובת המייל', when: 'ת״ז, ואז תחילת הכתובת והדומיין בקול רגיל', keys: ['email_ask_id', 'email_sent_to', 'email_will_send', 'email_none'] },
       { title: 'שלב "החלוקה פתוחה" · מקש 5 השובר במייל', when: 'זיהוי כמו במקש 2, שליחת השובר למייל הרשום, והסבר על מייל עם ת״ז בנושא לתיבת החגים', keys: ['mailv_ask_id', 'mailv_ask_id_multi', 'mailv_sent', 'mailv_no_email', 'mailv_failed'] },
       { title: 'פתיחת השלוחה: שלב בחירת המוקדים', when: 'זה מה שנשמע עכשיו: מקש 1 בחירת מוקד, מקש 2 זכאות. מקשים 3, 4 ו-5 פעילים אבל לא מוכרזים', keys: ['phase_menu_centers'] },
@@ -67,7 +67,7 @@ export const PHONE_MAP: MapExt[] = [
         'reg_success_received', 'reg_final_plural', 'reg_goodbye', 'failed'] },
       { title: 'שלב חלוקה פעילה · מקש 3 ושיוך כרטיס', when: 'פרטי החלוקה, ושיוך כרטיס נדרים במקש 1', keys: [
         'phase_dist_details', 'phase_card_prompt', 'card_already', 'card_pickup_closed', 'card_pickup_ended', 'card_phone_unknown', 'card_ask_id_multi',
-        'card_id_not_on_phone', 'card_no_center', 'card_deep_review', 'awaiting_fix', 'card_center_not_open', 'card_ask', 'card_invalid', 'card_readback', 'card_success', 'card_failed', 'card_ready'] },
+        'card_id_not_on_phone', 'card_no_center', 'card_deep_review', 'awaiting_fix', 'center_postponed', 'card_center_not_open', 'card_ask', 'card_invalid', 'card_readback', 'card_success', 'card_failed', 'card_ready'] },
       { title: 'חלוקה בלי שלבים ("טלפון בלבד" או מצב תשרי)', when: 'רק כשאין חלוקה בשלבים', keys: ['reg_main_menu', 'main_menu', 'ask_id', 'ask_confirm', 'success', 'already', 'closed'] },
     ],
     // ask_region/ask_city/ask_center: את רשימות האזורים, הערים והמוקדים הקוד מקריא בעצמו, והנוסחים האלה לא מושמעים.

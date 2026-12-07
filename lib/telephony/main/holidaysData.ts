@@ -179,6 +179,18 @@ export async function centerOpening(distributionId: string, centerId: string): P
   return (data as OpeningRow | null) ?? null
 }
 
+/**
+ * 🔴 07.12 (שלמה): מוקדים שהחלוקה בהם נדחתה — רשימת מזהים ב-app_settings
+ * holiday_postponed_centers:<dist>. מקש 2 ושיוך כרטיס משמיעים center_postponed.
+ */
+export async function isCenterPostponed(distributionId: string, centerId: string): Promise<boolean> {
+  const { data } = await db().from('app_settings').select('value').eq('key', `holiday_postponed_centers:${distributionId}`).maybeSingle()
+  try {
+    const ids = JSON.parse((data as { value?: string } | null)?.value ?? '[]')
+    return Array.isArray(ids) && ids.includes(centerId)
+  } catch { return false }
+}
+
 export async function getCenter(centerId: string): Promise<CenterRow | null> {
   const { data } = await db().from('holiday_centers').select('id, city, name, region, sort_order').eq('id', centerId).maybeSingle()
   return (data as CenterRow | null) ?? null
