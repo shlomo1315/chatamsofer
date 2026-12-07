@@ -3,6 +3,7 @@ import type { UserPermissions, SectionKey } from '@/types'
 import { TABLES, tableByName, schemaFor, type TableSpec } from './schema'
 import { assessLineageReliability } from '../lineageReliability'
 import { fetchAllRows } from '../fetchAllRows'
+import { escapeOr } from '../escapeOr'
 
 /** גיל בשנים מתאריך לידה (או null אם חסר/לא תקין). */
 function ageFromBirthDate(s: string | null | undefined): number | null {
@@ -414,7 +415,8 @@ async function searchRows(
     if (data?.length) return data as never
   }
 
-  const words = term.split(/\s+/)
+  // 🔒 escapeOr: פסיק/סוגריים במילת חיפוש היו מוסיפים תנאים ל-.or() (הזרקת מסנן)
+  const words = escapeOr(term).split(/\s+/)
     .map(w => w.trim())
     .filter(w => w.length >= 2 && !['הרב', 'רבי', 'מרת', 'של'].includes(w))
   if (!words.length) return []

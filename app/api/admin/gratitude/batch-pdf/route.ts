@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { requireStaff, forbidden, getServiceClient } from '@/lib/apiAuth'
+import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { buildGratitudeBatchLetters } from '@/lib/gratitudeBatchLetters'
 import { scrambleBytes, DOC_CIPHER_ID } from '@/lib/docCipher'
 import { GRATITUDE_LETTER_SELECT, type GratitudeLetterRow } from '../[id]/shared'
@@ -31,7 +31,7 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
 async function generateBatchPdf(input: { from?: string | null; to?: string | null; sent?: string }) {
-  const staff = await requireStaff()
+  const staff = await requirePermission('maternity', 'view')
   if (!staff) return forbidden('הפקת הקובץ שמורה לצוות')
 
   const db = getServiceClient()

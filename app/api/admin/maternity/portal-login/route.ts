@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { requireStaff, getServiceClient } from '@/lib/apiAuth'
+import { requirePermission, getServiceClient } from '@/lib/apiAuth'
 import { portalCookieName } from '@/app/api/portal/login/route'
 import { createRecoveryPortalToken, RECOVERY_PORTAL_MAX_AGE } from '@/lib/recoveryPortalAuth'
 import { logActivity } from '@/lib/activityLog'
@@ -17,7 +17,9 @@ export async function GET(request: NextRequest) {
     process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin
   ).replace(/\/$/, '')
 
-  const staff = await requireStaff(['admin', 'secretary'])
+  // 🔒 עריכה ביולדות, ולא "מייל בלבד" — הכניסה מעניקה גישה מלאה לפורטל בית ההחלמה
+  const perm = await requirePermission('maternity', 'edit')
+  const staff = perm && !(perm.mailOnly && perm.role !== 'admin') ? perm : null
   if (!staff) {
     // לא מחובר כצוות מורשה — להפניה לכניסת הניהול
     return NextResponse.redirect(new URL('/login', origin))

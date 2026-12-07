@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
   if (!(await requirePermission('maternity', 'view'))) return unauthorized()
 
   // ספרות בלבד — הערך נכנס ל-.or() (הזרקת מסנן PostgREST)
-  const idNumber = (request.nextUrl.searchParams.get('id_number') ?? '').replace(/D/g, '')
+  const idNumber = (request.nextUrl.searchParams.get('id_number') ?? '').replace(/\D/g, '')
   if (!idNumber) return NextResponse.json({ error: 'חסר מספר תעודת זהות' }, { status: 400 })
 
   const db = getServiceClient()

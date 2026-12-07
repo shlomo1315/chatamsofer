@@ -27,6 +27,10 @@ const CODE_TTL_MS = 30 * 60 * 1000
 //     דומיין אצל Gmail ומגדילה את הסיכוי שההודעה הבאה תיחסם.
 // נאכף בצד השרת (מקור-אמת) ומשוקף ל-UI דרך cooldown/retryAfter בתשובה.
 const EMAIL_RESEND_COOLDOWN_MS = 120 * 1000
+/** שיחות קוד יוצאות לכתובת IP בשעה. ⚠️ לא פחות מ-60: משתמשי נטפרי חולקים IP. */
+export const VERIFY_CALLS_PER_IP_PER_HOUR = 60
+/** שיחות קוד יוצאות ביום למערכת כולה. */
+export const VERIFY_CALLS_PER_DAY = 3000
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 // תוצאה ניטרלית ל-HTTP: ה-route ממיר ל-NextResponse (עם/בלי CORS).
@@ -60,10 +64,9 @@ export async function sendVerifyCode(
   // הגבלת קצב:
   //   • per-value — הגנה על מספר/מייל *ספציפי* מהצפה (אותו אדם מבקש שוב ושוב).
   //     נשאר הדוק (4 לטלפון / 5 למייל) — זה בריא ואינו מפריע לרישום לגיטימי.
-  //   • per-IP — ⚠️ הועלה דרסטית (20→3000): הרישום המאסיבי נעשה גם *מעמדות /
-  //     מחשב מרכזי*, שכל הרישומים מהן יוצאים מ-IP אחד. תקרה נמוכה חסמה את
-  //     הנרשם ה-21 מאותה עמדה. ההגנה האמיתית מפני spam היא ה-per-value + אימות
-  //     הקוד עצמו, לא ה-IP.
+  //   • per-IP — 60 לשעה (שיחות טלפון). היה 3000 לרבע שעה בגלל עמדות רישום
+  //     מרכזיות, אבל כל שיחה עולה כסף — 60 עדיין מכסה עמדה ומשתמשי נטפרי
+  //     שחולקים IP. + תקרה יומית למערכת כולה (VERIFY_CALLS_PER_DAY).
   const admin = getServiceClient()
   if (!admin) return { status: 500, body: { error: 'שגיאת שרת' } }
   const key = `verify:${channel}:${value}`
@@ -125,8 +128,15 @@ export async function sendVerifyCode(
   if (channel === 'phone') {
     const ip = clientIp(request)
     if (!rateLimit(`verify-send:phone:${value}`, 4, 15 * 60 * 1000) ||
-        !rateLimit(`verify-send-ip:${ip}`, 3000, 15 * 60 * 1000)) {
+        // 🔴 07.12.2026: 3000 לרבע שעה לכתובת IP = עלות שיחות יוצאות בלי
+        // תקרה מעשית. 60 לשעה — לא פחות, כי משתמשי נטפרי חולקים IP.
+        !rateLimit(`verify-send-ip:${ip}`, VERIFY_CALLS_PER_IP_PER_HOUR, 60 * 60 * 1000)) {
       return { status: 429, body: { error: 'יותר מדי ניסיונות. נסו שוב מאוחר יותר.' } }
+    }
+    // 🔴 תקרה יומית למערכת כולה — בלם אחרון מפני הצפה מכתובות רבות.
+    if (!rateLimit('verify-send-global-day:phone', VERIFY_CALLS_PER_DAY, 24 * 60 * 60 * 1000)) {
+      console.error('[verify/send] daily phone cap hit — possible flooding attack')
+      return { status: 429, body: { error: 'השירות עמוס כעת. אנא נסו שוב מאוחר יותר.' } }
     }
     if (!rateLimit('verify-send-global:phone', 8000, 15 * 60 * 1000)) {
       console.error('[verify/send] global phone cap hit — possible flooding attack')

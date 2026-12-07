@@ -37,9 +37,12 @@ D -c "do \$\$ declare r record; begin
     for r in select n.nspname s, p.proname n, pg_get_function_identity_arguments(p.oid) a from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='auth' loop execute format('alter function %I.%I(%s) owner to supabase_auth_admin', r.s, r.n, r.a); end loop;
     for r in select t.typname n from pg_type t join pg_namespace n on n.oid=t.typnamespace where n.nspname='auth' and t.typtype='e' loop execute format('alter type auth.%I owner to supabase_auth_admin', r.n); end loop;
   end if; end \$\$;
-  grant all on all tables in schema public to anon, authenticated, service_role;
-  grant all on all sequences in schema public to anon, authenticated, service_role;
-  grant execute on all functions in schema public to anon, authenticated, service_role;"
+  grant all on all tables in schema public to authenticated, service_role;
+  grant all on all sequences in schema public to authenticated, service_role;
+  grant execute on all functions in schema public to authenticated, service_role;"
+# 🔴 בלי anon כאן, במכוון. הרשאות ל-anon מגיעות רק ממיגרציות מפורשות.
+# grant גורף ל-anon (טבלאות + execute על כל הפונקציות) הפך 26 פונקציות
+# SECURITY DEFINER לניתנות להרצה בלי התחברות — בוטל בשרת ב-07.12.2026.
 # דוח: שורות לכל טבלה, מקור מול יעד
 Q="select table_schema||'.'||table_name from information_schema.tables where table_type='BASE TABLE' and table_schema in ($(echo $SCHEMAS | sed "s/\([a-z_]*\)/'\1'/g; s/' '/','/g")) order by 1"
 PGPASSWORD="$SRC_PASS" psql -h "$SRC_HOST" -U "$SRC_USER" -d postgres -At -c "$Q" > /tmp/tables.txt

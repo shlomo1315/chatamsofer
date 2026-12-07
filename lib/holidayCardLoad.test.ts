@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { eligibleForLoad, DEFAULT_LOAD_AMOUNT } from './holidayCardLoad'
+import { eligibleForLoad, DEFAULT_LOAD_AMOUNT, claimHolidayLoad, HOLIDAY_LOAD_CLAIM_STALE_MS } from './holidayCardLoad'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 🔴 כל שורה שעוברת את הסינון הזה = 500₪ שיוצאים מהתקציב.
@@ -144,5 +144,61 @@ describe('eligibleForLoad — מי מקבל טעינה', () => {
 describe('DEFAULT_LOAD_AMOUNT', () => {
   it('500 ש"ח כברירת מחדל', () => {
     expect(DEFAULT_LOAD_AMOUNT).toBe(500)
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🔴 נעילת הטעינה — מבין בקשות מקבילות רק אחת מגיעה ל-addTlush.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** מקליט כל שרשרת UPDATE; כל await מחזיר את התוצאה הבאה בתור. */
+function claimDb(results: { data?: unknown; error?: unknown }[]) {
+  const chains: [string, unknown[]][][] = []
+  let i = 0
+  const from = () => {
+    const calls: [string, unknown[]][] = []
+    chains.push(calls)
+    const q: Record<string, unknown> = {}
+    for (const m of ['update', 'eq', 'neq', 'is', 'lt', 'or', 'select'])
+      q[m] = (...a: unknown[]) => { calls.push([m, a]); return q }
+    q.then = (res: (v: unknown) => unknown) => Promise.resolve(results[i++] ?? { data: [], error: null }).then(res)
+    return q
+  }
+  return { db: { from } as never, chains }
+}
+
+describe('claimHolidayLoad — נעילה אטומית לפני addTlush', () => {
+  it('שורה פנויה — ננעלת, בתנאי "לא נטען" ו"לא נעול"', async () => {
+    const { db, chains } = claimDb([{ error: null }, { data: [{ id: 'r1' }], error: null }])
+    expect(await claimHolidayLoad(db, 'r1')).toEqual({ claimed: true })
+    const claim = chains[1]
+    expect(claim).toContainEqual(['neq', ['load_status', 'loaded']])
+    expect(claim).toContainEqual(['is', ['load_claimed_at', null]])
+    expect(claim.some(([m]) => m === 'select')).toBe(true)
+  })
+
+  it('נעולה כעת (ולא פגה) — לא נתפסת', async () => {
+    const { db } = claimDb([{ error: null }, { data: [], error: null }, { data: [], error: null }])
+    expect(await claimHolidayLoad(db, 'r1')).toEqual({ claimed: false })
+  })
+
+  it('נעילה ישנה מ-15 דקות — נתפסת בניסיון השני', async () => {
+    const { db, chains } = claimDb([{ error: null }, { data: [], error: null }, { data: [{ id: 'r1' }], error: null }])
+    expect(await claimHolidayLoad(db, 'r1')).toEqual({ claimed: true })
+    const lt = chains[2].find(([m]) => m === 'lt')!
+    expect(lt[1][0]).toBe('load_claimed_at')
+    const ageMs = Date.now() - new Date(String(lt[1][1])).getTime()
+    expect(Math.abs(ageMs - HOLIDAY_LOAD_CLAIM_STALE_MS)).toBeLessThan(5000)
+  })
+
+  it('אף פעם לא or() (נדחה ב-PostgREST 13)', async () => {
+    const { db, chains } = claimDb([{ error: null }, { data: [], error: null }, { data: [], error: null }])
+    await claimHolidayLoad(db, 'r1')
+    expect(chains.flat().some(([m]) => m === 'or')).toBe(false)
+  })
+
+  it('שגיאת מסד מוחזרת ולא נבלעת כ"תפוס"', async () => {
+    const { db } = claimDb([{ error: null }, { data: null, error: { message: 'column load_claimed_at does not exist' } }])
+    expect(await claimHolidayLoad(db, 'r1')).toEqual({ claimed: false, error: 'column load_claimed_at does not exist' })
   })
 })

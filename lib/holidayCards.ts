@@ -344,9 +344,25 @@ export async function linkHolidayCard(
     card_link_error: null,
     card_linked_phone: opts.phone ?? null,
   }
-  let upErr = (await db.from('distribution_recipients').update(linkedRow).eq('id', rec.id)).error
-  if (upErr) {
-    upErr = (await db.from('distribution_recipients').update(linkedRow).eq('id', rec.id)).error
+  // 🔴 כתיבה מותנית: רק אם לשורה עוד אין כרטיס משויך (card_linked_at ריק).
+  // שתי שיחות מקבילות עם שני כרטיסים שונות היו דורסות זו את זו, והכרטיס
+  // שנשמר אצלנו לא היה הכרטיס שנטען.
+  // ⚠️ לפי card_linked_at ולא card_number: מספר בלי חותמת שיוך הוא "כרטיס
+  // מת" שמותר לשייך מחדש (ראו decideCardEligibility).
+  const writeLinked = () => db.from('distribution_recipients')
+    .update(linkedRow).eq('id', rec.id).is('card_linked_at', null).select('id')
+  let w = await writeLinked()
+  if (w.error) w = await writeLinked()
+  const upErr = w.error
+  if (!upErr && !w.data?.length) {
+    // לא נכתב — כבר יש כרטיס משויך. אותו כרטיס (ניסיון חוזר שהצליח) = הצלחה.
+    const { data: cur } = await db.from('distribution_recipients')
+      .select('card_number').eq('id', rec.id).maybeSingle()
+    const existing = String((cur as { card_number?: string | null } | null)?.card_number ?? '')
+    if (existing !== digits) {
+      console.error(`[holidayCards] 🔴 לשורה כבר משויך כרטיס אחר rec=${rec.id} new=${digits.slice(-4)} existing=${existing.slice(-4)}`)
+      return { ok: false, linked: false, error: 'למשפחה כבר משויך כרטיס אחר' }
+    }
   }
   if (upErr) {
     // 🔴 הכרטיס שויך בנדרים ואצלנו הרשומה ריקה — פער שגורר פנייה חוזרת

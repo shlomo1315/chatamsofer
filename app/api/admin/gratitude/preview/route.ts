@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { requireStaff, forbidden, getServiceClient } from '@/lib/apiAuth'
+import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { mailFor, DEPARTMENTS, type DepartmentKey } from '@/lib/departments'
 import { loadGratitudeLetter, donorEmailHtml, DONOR_EMAIL_SUBJECT } from '../[id]/shared'
 
@@ -19,7 +19,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: NextRequest) {
-  const staff = await requireStaff()
+  const staff = await requirePermission('maternity', 'view')
   if (!staff) return forbidden('התצוגה המקדימה שמורה לצוות')
 
   const db = getServiceClient()
