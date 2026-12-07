@@ -1,6 +1,6 @@
 import { voucherFamilyName } from '@/lib/voucherFamilyName'
 import { NextResponse, type NextRequest } from 'next/server'
-import { requireStaff, unauthorized, getServiceClient } from '@/lib/apiAuth'
+import { requirePermission, unauthorized, getServiceClient } from '@/lib/apiAuth'
 import { buildHolidayVoucher, holidayDistributionLabel, HOLIDAY_VOUCHER_DEFAULTS, type HolidayVoucherData } from '@/lib/holidayVoucher'
 import { getLiveDistribution } from '@/lib/holidayDistributions'
 import { isChanukahDistribution } from '@/lib/chanukahVoucher'
@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic'
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function GET(request: NextRequest) {
-  const staff = await requireStaff()
+  const staff = await requirePermission('distributions', 'view')
   if (!staff) return unauthorized()
 
   const recipientId = request.nextUrl.searchParams.get('recipient_id') ?? ''

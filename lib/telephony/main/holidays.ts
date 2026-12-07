@@ -318,7 +318,9 @@ async function linkAndLoad(
       familyName: ben.family_name ?? null, fullName: ben.full_name ?? null,
       nedarimIdHoliday: ben.nedarim_id_holiday ?? null,
     }], amount, { expiryIso: dist.card_expiry, testMode: !!dist.test_mode })
-    const bad = summary.outcomes.find(o => !o.ok)
+    // ⚠️ skipped = שיחה/בקשה מקבילה כבר טוענת את השורה. ניקוי הכרטיס כאן
+    // היה מוחק את השיוך מתחת לטעינה שרצה.
+    const bad = summary.outcomes.find(o => !o.ok && !o.skipped)
     if (bad) {
       // מנקים את מספר הכרטיס: השארתו הייתה חוסמת ניסיון חוזר על כרטיס שלא הוטען.
       await clearFailedCard(rec.id, bad.error ?? 'טעינה נכשלה')

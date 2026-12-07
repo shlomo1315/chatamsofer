@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { requireStaff, forbidden, getServiceClient } from '@/lib/apiAuth'
+import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { buildGratitudeBatchLetters } from '@/lib/gratitudeBatchLetters'
 import { GRATITUDE_LETTER_SELECT, benOf, type GratitudeLetterRow } from '../[id]/shared'
 import { selectBatch, type BatchFilters, type SentFilter } from '@/lib/gratitudeBatch'
@@ -13,7 +13,7 @@ export const maxDuration = 300
 const mb = (n: number) => Math.round(n / 1024 / 1024)
 
 export async function GET(request: NextRequest) {
-  const staff = await requireStaff()
+  const staff = await requirePermission('maternity', 'view')
   if (!staff) return forbidden('אבחון שמור לצוות')
 
   const db = getServiceClient()

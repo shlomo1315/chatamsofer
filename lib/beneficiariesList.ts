@@ -6,6 +6,7 @@ import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
 import type { Beneficiary } from '@/types'
 import type { readListParams } from '@/lib/listParams'
 import { BLANK } from '@/lib/tableSort'
+import { escapeOr } from '@/lib/escapeOr'
 import { SORT_COLUMNS, FILTER_COLUMNS, ageToBirthRange, hasAdvFilters, type AdvFilters } from '@/lib/listParams'
 
 // רק העמודות שטבלת הרשימה מציגה/ממיינת/מחפשת בהן — משמיט שדות כבדים (children JSON,
@@ -38,10 +39,7 @@ const SEARCH_COLUMNS = [
   'address', 'city', 'marital_status', 'spouse_name', 'spouse_id_number', 'nedarim_id',
 ]
 
-function escapeOr(v: string) {
-  // ב-.or() של PostgREST פסיק/סוגריים הם תוחמים — מנטרלים אותם מקלט המשתמש.
-  return v.replace(/[,()]/g, ' ')
-}
+// escapeOr — ב-lib/escapeOr.ts (משותף גם לחיפוש של העוזר)
 
 /**
  * 🔴 חיפוש לפי מילים: "נוימן שלמה" מתפצל ל"נוימן" ול"שלמה", וכל מילה צריכה

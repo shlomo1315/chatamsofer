@@ -63,13 +63,56 @@ export interface LoadOutcome {
    * המשפחה ונכשל ב"המשפחה אינה קיימת בנדרים" — על משפחה שהוקמה זה עתה.
    */
   clientId?: string | null
+  /** 🔴 לא ננעל — בקשה אחרת מטפלת בשורה. אינו כשל, ואסור לנקות בגללו את הכרטיס. */
+  skipped?: boolean
 }
 
 export interface LoadSummary {
   attempted: number
   loaded: number
   failed: number
+  /** שורות שבקשה אחרת כבר נעלה (או שכבר נטענו) — לא נשלחו לנדרים ולא נכתבו. */
+  skipped?: number
   outcomes: LoadOutcome[]
+}
+
+/** נעילה שלא שוחררה (קריסה באמצע) פגה אחרי 15 דקות. */
+export const HOLIDAY_LOAD_CLAIM_STALE_MS = 15 * 60 * 1000
+
+export type HolidayClaimResult = { claimed: boolean; error?: string }
+
+/**
+ * 🔴 נעילה אטומית של שורת טעינה לפני הפנייה ל-addTlush.
+ *
+ * ⚠️ AddTlush אינה idempotent: שתי בקשות מקבילות (שתי לשוניות, לחיצה כפולה,
+ * שיחת טלפון במקביל לכפתור) שקראו את אותה שורה כ"לא נטענה" טענו פעמיים.
+ * הנעילה היא UPDATE מותנה אחד: מצליח רק אם השורה אינה 'loaded' ואינה נעולה
+ * (או שהנעילה פגה). מבין בקשות מקבילות רק אחת מקבלת שורה בחזרה.
+ *
+ * ⚠️ בלי or() — PostgREST 13 דוחה PATCH עם or() ו-select (ראו cardLoadClaim).
+ * לכן שני ניסיונות פשוטים: לא נעולה בכלל, ואז נעולה-ופגה. כל אחד אטומי.
+ *
+ * ⚠️ load_status ריק (null) אינו עובר neq — לכן הוא מנורמל קודם ל-pending.
+ */
+export async function claimHolidayLoad(db: SupabaseClient, recipientId: string): Promise<HolidayClaimResult> {
+  const now = new Date()
+  const { error: normErr } = await db.from('distribution_recipients')
+    .update({ load_status: 'pending' }).eq('id', recipientId).is('load_status', null)
+  if (normErr) return { claimed: false, error: normErr.message }
+
+  const stale = new Date(now.getTime() - HOLIDAY_LOAD_CLAIM_STALE_MS).toISOString()
+  for (const attempt of ['free', 'stale'] as const) {
+    let q = db.from('distribution_recipients')
+      .update({ load_claimed_at: now.toISOString() })
+      .eq('id', recipientId)
+      .neq('load_status', 'loaded')
+    q = attempt === 'free' ? q.is('load_claimed_at', null) : q.lt('load_claimed_at', stale)
+    const { data, error } = await q.select('id')
+    // ⚠️ שגיאה אינה "תפוס": מוחזרת כדי שתדווח, ולא תדלג בשקט
+    if (error) return { claimed: false, error: error.message }
+    if (data?.length) return { claimed: true }
+  }
+  return { claimed: false }
 }
 
 /**
@@ -291,16 +334,33 @@ export async function runLoadBatch(
       continue
     }
 
+    // 🔴 נעילה אטומית לפני שהכסף יוצא. שורה שלא ננעלה — לא נשלחת לנדרים
+    // ולא נכתבת: בקשה אחרת מחזיקה בה (או שכבר נטענה), וכתיבת 'failed'
+    // מעליה הייתה מוחקת את ה-'loaded' שלה ופותחת טעינה שנייה.
+    const claim = await claimHolidayLoad(db, t.recipientId)
+    if (!claim.claimed) {
+      summary.outcomes.push({
+        recipientId: t.recipientId, ok: false,
+        error: claim.error ? `נעילת הטעינה נכשלה — ${claim.error}` : 'בטעינה בבקשה אחרת או שכבר נטען — דולג',
+        skipped: !claim.error,
+      })
+      if (claim.error) summary.failed++; else summary.skipped = (summary.skipped ?? 0) + 1
+      continue
+    }
+
     // ⚠️ creds מובטח כאן: מצב בדיקה יצא ב-continue למעלה, ובלעדיו
     // הפונקציה כבר זרקה.
     const outcome = await loadOne(creds!, limitedId, t, amount, opts.expiryIso)
     summary.outcomes.push(outcome)
     if (outcome.ok) summary.loaded++; else summary.failed++
 
+    // ⚠️ הנעילה משתחררת כאן: 'loaded' חוסם לבדו, ו-'failed' צריך להיות
+    // פתוח לניסיון חוזר מיידי.
     await db.from('distribution_recipients').update({
       load_status: outcome.ok ? 'loaded' : 'failed',
       load_error: outcome.ok ? null : (outcome.error ?? 'תקלה'),
       loaded_at: outcome.ok ? new Date().toISOString() : null,
+      load_claimed_at: null,
     }).eq('id', t.recipientId)
 
     // 🔴 שמירת מזהה נדרים — גם כשהטעינה נכשלה.

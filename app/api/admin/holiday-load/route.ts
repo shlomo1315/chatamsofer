@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, unauthorized, getServiceClient } from '@/lib/apiAuth'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { distributionDisabledError } from '@/lib/distributionEnabled'
-import { eligibleForLoad, runLoadBatch, DEFAULT_LOAD_AMOUNT } from '@/lib/holidayCardLoad'
+import { eligibleForLoad, runLoadBatch } from '@/lib/holidayCardLoad'
 import { resolveTestMode } from '@/lib/holidayTestMode'
 
 export const dynamic = 'force-dynamic'
@@ -99,16 +99,16 @@ export async function GET(request: NextRequest) {
   const distributionId = request.nextUrl.searchParams.get('distribution_id') ?? ''
   if (!distributionId) return NextResponse.json({ error: 'חסר מזהה חלוקה' }, { status: 400 })
 
-  const amount = Number(request.nextUrl.searchParams.get('amount') ?? DEFAULT_LOAD_AMOUNT)
-
   const rows = await loadRows(db, distributionId)
   const targets = eligibleForLoad(rows)
 
   // ⚠️ מדווח כבר בתצוגה המקדימה: מנהל שלוחץ "טען" בלי לדעת שהחלוקה
   // במצב בדיקה מקבל "נטענו X" ומניח שהעבודה נגמרה.
   const { data: preRow } = await db.from('distributions')
-    .select('test_mode, test_email').eq('id', distributionId).maybeSingle()
+    .select('test_mode, test_email, amount_per_family').eq('id', distributionId).maybeSingle()
   const preTest = resolveTestMode(preRow as { test_mode?: boolean | null; test_email?: string | null } | null)
+  // 🔴 הסכום מהחלוקה בלבד — כמו ב-POST, כדי שהתצוגה המקדימה תתאים למה שייטען
+  const amount = Number((preRow as { amount_per_family?: number | null } | null)?.amount_per_family ?? 0)
 
   return NextResponse.json({
     amount,
@@ -175,21 +175,28 @@ export async function POST(request: NextRequest) {
   const off = await distributionDisabledError(db, distributionId)
   if (off) return NextResponse.json({ error: off }, { status: 409 })
 
-  const amount = Number(body.amount ?? DEFAULT_LOAD_AMOUNT)
+  // ⚠️ תוקף הכרטיס נלקח *מהחלוקה* ולא מהגדרה גלובלית: כל חג נפרק במועד
+  // אחר, והגדרה משותפת הייתה נכונה לחלוקה אחת ושגויה לכל השאר.
+  const { data: distRow } = await db.from('distributions')
+    .select('card_expiry, test_mode, test_email, amount_per_family').eq('id', distributionId).maybeSingle()
+  const dist = distRow as {
+    card_expiry?: string | null; test_mode?: boolean | null; test_email?: string | null; amount_per_family?: number | null
+  } | null
+
+  // 🔴 הסכום נלקח **רק** מהחלוקה (amount_per_family), לא מגוף הבקשה: סכום
+  // מהלקוח איפשר לטעון כל סכום עד התקרה לכל המשפחות. סכום שונה שנשלח — נדחה.
+  const amount = Number(dist?.amount_per_family ?? 0)
   if (!Number.isFinite(amount) || amount <= 0) {
-    return NextResponse.json({ error: 'סכום לא תקין' }, { status: 400 })
+    return NextResponse.json({ error: 'לא הוגדר סכום למשפחה בחלוקה — הגדירו אותו בעריכת החלוקה' }, { status: 400 })
+  }
+  if (body.amount !== undefined && body.amount !== null && Number(body.amount) !== amount) {
+    return NextResponse.json({ error: `הסכום שנשלח אינו תואם לסכום החלוקה (₪${amount})` }, { status: 400 })
   }
   // 🔴 תקרה: כל הטעינות עד היום היו ₪500. ₪5,000 בטעות הקלדה × 6,000
   // משפחות הוא נזק בלתי הפיך.
   if (amount > MAX_LOAD_AMOUNT) {
     return NextResponse.json({ error: `סכום חריג — המקסימום לטעינה הוא ₪${MAX_LOAD_AMOUNT}` }, { status: 400 })
   }
-
-  // ⚠️ תוקף הכרטיס נלקח *מהחלוקה* ולא מהגדרה גלובלית: כל חג נפרק במועד
-  // אחר, והגדרה משותפת הייתה נכונה לחלוקה אחת ושגויה לכל השאר.
-  const { data: distRow } = await db.from('distributions')
-    .select('card_expiry, test_mode, test_email').eq('id', distributionId).maybeSingle()
-  const dist = distRow as { card_expiry?: string | null; test_mode?: boolean | null; test_email?: string | null } | null
   const expiryIso = dist?.card_expiry ?? null
   // 🔴 מצב בדיקה נקרא *מהחלוקה* ולא מגוף הבקשה: לקוח לא יכול לבקש
   // "אל תטען באמת", וגם לא להפך — לכפות טעינה אמיתית על חלוקת בדיקה.
@@ -211,10 +218,18 @@ export async function POST(request: NextRequest) {
   // 🔴 לא במצב בדיקה: שם אין טעינה אמיתית, ושורה שנשארה 'pending' אחרי
   // בדיקה נראית כטעינה שרצה ונתקעה — ואיש לא ינסה אותה שוב. המשפחה
   // הייתה נשארת בלי כסף בכרטיס בלי שום סימן.
+  //
+  // 🔴 לעולם לא מעל 'loaded': בקשה מקבילה עשויה לטעון שורה מאז שנקראה,
+  // ודריסתה ל-pending הייתה פותחת אותה לטעינה שנייה. null מטופל בנפרד,
+  // כי neq אינו תופס null.
   if (!testMode.active) {
+    const ids = targets.map(t => t.recipientId)
     await db.from('distribution_recipients')
       .update({ load_status: 'pending', load_error: null })
-      .in('id', targets.map(t => t.recipientId))
+      .in('id', ids).neq('load_status', 'loaded')
+    await db.from('distribution_recipients')
+      .update({ load_status: 'pending', load_error: null })
+      .in('id', ids).is('load_status', null)
   }
 
   try {
@@ -223,7 +238,7 @@ export async function POST(request: NextRequest) {
     // בלי שום רמז שלא יצא שקל, וזו בדיוק ההודעה שגורמת לחשוב שהעבודה נגמרה.
     return NextResponse.json({
       ok: true, ...summary, outcomes: undefined,
-      failedList: summary.outcomes.filter(o => !o.ok),
+      failedList: summary.outcomes.filter(o => !o.ok && !o.skipped),
       testMode: testMode.active,
       testEmail: testMode.email,
     })

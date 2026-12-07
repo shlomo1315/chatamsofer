@@ -33,6 +33,10 @@ export async function POST(request: NextRequest) {
   if (!home || !password) {
     return NextResponse.json({ error: 'חסרים פרטים' }, { status: 400 })
   }
+  // 🔒 הגבלה גם לפי בית ההחלמה: ניחוש מכתובות IP רבות על אותו פורטל
+  if (!rateLimit(`portal-login-home:${String(home)}`, 20, 15 * 60 * 1000)) {
+    return NextResponse.json({ error: 'יותר מדי ניסיונות התחברות. נסה שוב בעוד מספר דקות.' }, { status: 429 })
+  }
 
   const admin = getAdminClient()
   if (!admin) {

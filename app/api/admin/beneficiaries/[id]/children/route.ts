@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
+import { roleAllows } from '@/lib/permissions'
+import type { UserPermissions } from '@/types'
 import { childrenPayload, type EditableChild } from '@/lib/childrenEditor'
 
 export const dynamic = 'force-dynamic'
@@ -24,6 +26,13 @@ export async function PUT(request: NextRequest, ctx: { params: Promise<{ id: str
     | null
   if (!body || !Array.isArray(body.children)) {
     return NextResponse.json({ error: 'נתונים חסרים' }, { status: 400 })
+  }
+  // 🔒 מחיקת תיקי לידה נוגעת בטבלת היולדות — דורשת גם עריכה ביולדות (כמו ב-beneficiaries/update)
+  const wantsAidDelete = Array.isArray(body.maternityAidIdsToDelete) && body.maternityAidIdsToDelete.some(Boolean)
+  const canEditMaternity = staff.role === 'admin'
+    || roleAllows(staff.role, staff.permissions as UserPermissions, 'maternity', 'edit')
+  if (wantsAidDelete && !canEditMaternity) {
+    return forbidden('מחיקת תיק לידה דורשת הרשאת עריכה ביולדות')
   }
   if (body.children.length > 30) {
     return NextResponse.json({ error: 'לא ניתן לרשום יותר מ-30 ילדים' }, { status: 400 })

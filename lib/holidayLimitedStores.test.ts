@@ -35,10 +35,21 @@ const fakeDb = () => {
   // השרשרת (await ...eq()) וגם כחוליה שאחריה .is().
   chain.update = () => chain
   chain.eq = () => chain
-  chain.is = () => Promise.resolve({ error: null })
+  chain.neq = () => chain
+  chain.lt = () => chain
+  chain.is = () => chain
   chain.select = () => chain
   chain.maybeSingle = () => Promise.resolve({ data: null, error: null })
-  chain.then = (res: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(res)
+  // ⚠️ data עם שורה: נעילת הטעינה (claimHolidayLoad) "מצליחה"
+  chain.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: [{ id: 'r1' }], error: null }).then(res)
+  return { from: () => chain } as never
+}
+
+/** מסד שבו הנעילה תמיד נכשלת — בקשה אחרת מחזיקה בשורה. */
+const lockedDb = () => {
+  const chain: Record<string, unknown> = {}
+  for (const m of ['update', 'eq', 'neq', 'lt', 'is', 'select']) chain[m] = () => chain
+  chain.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(res)
   return { from: () => chain } as never
 }
 
@@ -92,5 +103,18 @@ describe('טעינת חגים — אכיפת קבוצת הגבלת חנויות'
 
     expect(summary.loaded).toBe(1)
     expect(addTlush).not.toHaveBeenCalled()
+  })
+
+  it('🔴 שורה שבקשה אחרת נעלה — לא נשלחת לנדרים ומסומנת כמדולגת', async () => {
+    getHolidayLimitedId.mockResolvedValue('901')
+    const { runLoadBatch } = await import('./holidayCardLoad')
+
+    const summary = await runLoadBatch(lockedDb(), [target], 500, {})
+
+    expect(addTlush).not.toHaveBeenCalled()
+    expect(summary.loaded).toBe(0)
+    expect(summary.failed).toBe(0)
+    expect(summary.skipped).toBe(1)
+    expect(summary.outcomes[0].skipped).toBe(true)
   })
 })
