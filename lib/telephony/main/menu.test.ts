@@ -6,6 +6,15 @@ const msgs: Record<string, { text: string }> = {
 }
 vi.mock('@/lib/mainMenuPhone', () => ({ getMainMenuMessages: async () => msgs }))
 vi.mock('./holidays', () => ({ holidays: async () => ({ type: 'simpleMessage', files: [{ text: 'חגים' }] }) }))
+const postponed = { on: false }
+vi.mock('./holidaysData', () => ({
+  findMembersByPhone: async () => [{ id: 'b1' }],
+  getRecipient: async () => ({ center_id: 'c1' }),
+  isCenterPostponed: async () => postponed.on,
+}))
+vi.mock('@/lib/holidayDistributions', () => ({ getLiveDistribution: async () => ({ id: 'd1' }) }))
+vi.mock('@/lib/holidayPhoneMessages', () => ({ getHolidayMessages: async () => ({ center_postponed: { text: 'המוקד נדחה' } }) }))
+vi.mock('@/lib/awaitingFix', () => ({ isAwaitingFix: () => false }))
 vi.mock('./maternity', () => ({ maternity: async () => ({ type: 'simpleMessage', files: [{ text: 'יולדות' }] }) }))
 
 import { mainMenu } from './menu'
@@ -39,5 +48,22 @@ describe('תפריט ראשי: בלי שיוך וטעינה למוקדים', () 
   it('בחירה 1 וגם 2 עובדות כרגיל', async () => {
     expect(text(await mainMenu(ctx({ menuChoice: '1' })))).toContain('חגים')
     expect(text(await mainMenu(ctx({ menuChoice: '2' })))).toContain('יולדות')
+  })
+})
+
+describe('מוקד שנדחה (07.12)', () => {
+  it('בפתיחה ובמקש 9: הודעת הדחייה במקום ההודעה הכללית', async () => {
+    postponed.on = true
+    const a = text(await mainMenu(ctx()))
+    const b = text(await mainMenu(ctx({ menuChoice: '9' })))
+    postponed.on = false
+    expect(a).toContain('המוקד נדחה')
+    expect(a).not.toContain('הודעה זמנית')
+    expect(b).toContain('המוקד נדחה')
+  })
+  it('משפחה רגילה שומעת את ההודעה הכללית', async () => {
+    const r = text(await mainMenu(ctx()))
+    expect(r).toContain('הודעה זמנית')
+    expect(r).not.toContain('המוקד נדחה')
   })
 })
