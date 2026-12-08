@@ -1,26 +1,124 @@
 'use client'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Download } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Check, Download, Loader2, Pause, Play, RotateCw, Sparkles } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import VoicesPanel from './VoicesPanel'
 import type { TlVoiceState, VoiceMap } from '@/lib/matchmaker/conferenceVoices'
-import { matchesSearch, playableUrl, type ConfRegistration } from '@/lib/matchmaker/conference'
+import {
+  STATUS_LABEL, cleanTranscript, hasAudio, matchesSearch, regStatus,
+  type ConfKind, type ConfRegistration, type ConfStatus,
+} from '@/lib/matchmaker/conference'
+import { scrambleBytes, DOC_CIPHER_ID } from '@/lib/docCipher'
 import { useTablePagination } from '@/lib/useTablePagination'
 import Pagination from '@/components/ui/Pagination'
 
 const API = '/api/admin/matchmaker-grants/conference'
 const inputCls = 'h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-gold/40'
-const btnCls = 'h-10 px-4 inline-flex items-center gap-2 rounded-lg font-bold text-sm'
+const btnCls = 'h-10 px-4 inline-flex items-center gap-2 rounded-lg font-bold text-sm disabled:opacity-50'
+const linkCls = 'text-[13px] underline disabled:opacity-50'
 const fmtAt = (s: string) => new Date(s).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'short' })
 
-// הקלטה: נגן אם יש כתובת להשמעה, אחרת נתיב הקובץ כפי שטכנוליין החזירה. בשורה מתחת, השם בכתב שהוזן ידנית.
-function Recording({ audio, text }: { audio: string; text: string }) {
-  const url = playableUrl(audio)
+type Filter = 'all' | 'review' | 'approved' | 'waiting'
+type Draft = { name: string; city: string }
+
+const STATUS_CLS: Record<ConfStatus, string> = {
+  pending: 'bg-slate-100 text-slate-700',
+  error: 'bg-red-50 text-red-700',
+  review: 'bg-amber-50 text-amber-800',
+  approved: 'bg-emerald-50 text-emerald-800',
+}
+
+function StatusBadge({ r }: { r: ConfRegistration }) {
+  const s = regStatus(r)
   return (
-    <div className="space-y-1">
-      {url ? <audio controls preload="none" src={url} className="h-8 w-full max-w-[200px]" aria-label="הקלטה" />
-        : audio ? <span className="text-xs text-ink-soft break-all">הקלטה נשמרה: {audio}</span> : <span className="text-ink-soft">—</span>}
-      {text && <div>{text}</div>}
+    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${STATUS_CLS[s]}`}>
+      {s === 'approved' && <Check className="w-3.5 h-3.5" aria-hidden />}
+      {s === 'pending' && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}
+      {STATUS_LABEL[s]}
+    </span>
+  )
+}
+
+// ── נגן יחיד לכל המסך: השמעה חדשה עוצרת את הקודמת ──
+// 🔴 JSON מעורבל ולא <audio src>: נטפרי חוסם תגובת קובץ אודיו (lib/docCipher).
+function usePlayer(onError: (m: string) => void) {
+  const ref = useRef<HTMLAudioElement | null>(null)
+  const [loaded, setLoaded] = useState<string | null>(null)
+  const [playing, setPlaying] = useState<string | null>(null)
+  const [loading, setLoading] = useState<string | null>(null)
+  useEffect(() => () => { ref.current?.pause() }, [])
+
+  async function toggle(id: string, kind: ConfKind) {
+    const key = `${id}:${kind}`
+    const cur = ref.current
+    if (loaded === key && cur) {
+      if (cur.paused) { void cur.play(); setPlaying(key) } else { cur.pause(); setPlaying(null) }
+      return
+    }
+    cur?.pause(); ref.current = null; setLoaded(null); setPlaying(null); setLoading(key)
+    try {
+      const res = await fetch(`${API}/registrations/${id}/audio?kind=${kind}`, { cache: 'no-store' })
+      const p = await res.json().catch(() => null)
+      if (!res.ok || !p?.data) throw new Error(p?.error ?? 'ההשמעה נכשלה')
+      const bin = atob(p.data)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      if (p.enc === DOC_CIPHER_ID) scrambleBytes(bytes)
+      const a = new Audio(URL.createObjectURL(new Blob([bytes], { type: p.contentType || 'audio/mpeg' })))
+      a.onended = () => setPlaying((x) => (x === key ? null : x))
+      a.onerror = () => { setPlaying(null); setLoaded(null); onError('הדפדפן לא הצליח לנגן את ההקלטה') }
+      ref.current = a; setLoaded(key)
+      await a.play(); setPlaying(key)
+    } catch (e) {
+      onError(e instanceof Error ? e.message : 'ההשמעה נכשלה')
+    } finally { setLoading(null) }
+  }
+  return { toggle, playing, loading }
+}
+
+type Player = ReturnType<typeof usePlayer>
+
+function PlayButton({ r, kind, player }: { r: ConfRegistration; kind: ConfKind; player: Player }) {
+  const key = `${r.id}:${kind}`
+  const label = kind === 'name' ? 'השם' : 'העיר'
+  if (!hasAudio(r, kind)) return <span className="w-9 h-9 shrink-0" aria-hidden />
+  const isPlaying = player.playing === key
+  return (
+    <button type="button" onClick={() => player.toggle(r.id, kind)} disabled={player.loading === key}
+      aria-label={isPlaying ? `עצירת הקלטת ${label}` : `השמעת הקלטת ${label}`} title={`השמעת הקלטת ${label}`}
+      className={`w-9 h-9 shrink-0 rounded-full inline-flex items-center justify-center border ${isPlaying ? 'bg-navy text-white border-navy' : 'bg-white text-navy border-line hover:border-navy'}`}>
+      {player.loading === key ? <Loader2 className="w-4 h-4 animate-spin" /> : isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+    </button>
+  )
+}
+
+/** שדה אחד (שם או עיר): נגן, הערך הסופי לעריכה, ומתחת — מה ש-ElevenLabs שמע. */
+function FieldCell({ r, kind, value, onChange, onEnter, canEdit, player }: {
+  r: ConfRegistration; kind: ConfKind; value: string; onChange: (v: string) => void; onEnter: () => void
+  canEdit: boolean; player: Player
+}) {
+  const transcript = r[`${kind}_transcript`]
+  const suggested = kind === 'city' ? r.city_suggested : ''
+  const label = kind === 'name' ? 'שם' : 'עיר'
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-2">
+        <PlayButton r={r} kind={kind} player={player} />
+        {canEdit
+          ? <input className={`${inputCls} w-full min-w-0`} value={value} maxLength={200} aria-label={`${label} — ${r.phone}`}
+              placeholder={transcript === null ? 'ממתין לתמלול…' : `הקלידו ${label}`}
+              onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') onEnter() }} />
+          : <span className="font-medium">{value || '—'}</span>}
+      </div>
+      {transcript === '' && <div className="text-xs text-amber-800">לא זוהה דיבור בהקלטה — האזינו והקלידו ידנית</div>}
+      {transcript && cleanTranscript(transcript) !== value.trim() && (
+        <div className="text-xs text-ink-soft break-words">ElevenLabs שמע: «{transcript}»</div>
+      )}
+      {canEdit && suggested && suggested !== value.trim() && (
+        <button type="button" onClick={() => onChange(suggested)} className="text-xs text-navy underline inline-flex items-center gap-1">
+          <Sparkles className="w-3 h-3" aria-hidden />להחליף ביישוב הרשמי: {suggested}
+        </button>
+      )}
     </div>
   )
 }
@@ -29,45 +127,163 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
   const [rows, setRows] = useState<ConfRegistration[]>([])
   const [voices, setVoices] = useState<VoiceMap>({})
   const [tl, setTl] = useState<TlVoiceState | null>(null)
-  // 🔴 (02.12) שתי לשוניות: הנרשמים (ברירת מחדל) והקלטות המערכת. עד היום 13 כרטיסי
-  // ההקלטות ישבו מעל הטבלה ודחפו את רשימת הנרשמים אל מחוץ למסך.
+  const [transcribing, setTranscribing] = useState(false)
+  // 🔴 (02.12) שתי לשוניות: הנרשמים (ברירת מחדל) והקלטות המערכת.
   const [view, setView] = useState<'list' | 'voices'>('list')
   const [q, setQ] = useState('')
+  const [filter, setFilter] = useState<Filter>('all')
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [loaded, setLoaded] = useState(false)
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [busy, setBusy] = useState<string | null>(null)
   const [editing, setEditing] = useState<ConfRegistration | null>(null)
-  const [draft, setDraft] = useState({ phone: '', name_text: '', city_text: '' })
+  const [phoneDraft, setPhoneDraft] = useState('')
+  const player = usePlayer(setError)
 
   const load = useCallback(async () => {
     const res = await fetch(API, { cache: 'no-store' })
     if (!res.ok) { setError('שגיאה בטעינת הנרשמים'); return }
     const d = await res.json()
-    setError(''); setRows(d.registrations); setVoices(d.voices ?? {}); setTl(d.tl ?? null); setLoaded(true)
+    setRows(d.registrations); setVoices(d.voices ?? {}); setTl(d.tl ?? null); setTranscribing(!!d.transcribing); setLoaded(true)
   }, [])
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t) }, [load])
 
-  const shown = useMemo(() => rows.filter(r => matchesSearch(r, q)), [rows, q])
+  const counts = useMemo(() => {
+    const c = { all: rows.length, review: 0, approved: 0, waiting: 0 }
+    for (const r of rows) {
+      const s = regStatus(r)
+      if (s === 'approved') c.approved++; else if (s === 'review') c.review++; else c.waiting++
+    }
+    return c
+  }, [rows])
+
+  // כל עוד יש ממתינים לתמלול — רענון כל 4 שניות (התמלול רץ ברקע בשרת)
+  const pendingCount = useMemo(() => rows.filter((r) => regStatus(r) === 'pending').length, [rows])
+  useEffect(() => {
+    if (!pendingCount && !transcribing) return
+    const t = setInterval(load, 4000)
+    return () => clearInterval(t)
+  }, [pendingCount, transcribing, load])
+
+  const shown = useMemo(() => rows.filter((r) => {
+    if (!matchesSearch(r, q)) return false
+    const s = regStatus(r)
+    if (filter === 'review') return s === 'review'
+    if (filter === 'approved') return s === 'approved'
+    if (filter === 'waiting') return s === 'pending' || s === 'error'
+    return true
+  }), [rows, q, filter])
   // מספור לפי סדר ההרשמה (הראשון שנרשם = 1), קבוע גם בחיפוש ובדפדוף
   const seq = useMemo(() => {
     const byTime = [...rows].sort((a, b) => a.created_at.localeCompare(b.created_at))
     return new Map(byTime.map((r, i) => [r.id, i + 1]))
   }, [rows])
-  const pg = useTablePagination(shown, { resetKey: q })
+  const pg = useTablePagination(shown, { resetKey: `${q}|${filter}` })
 
-  async function send(url: string, method: string, body?: unknown) {
-    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-    if (!res.ok) { setError((await res.json().catch(() => null))?.error ?? 'הפעולה נכשלה'); return false }
-    setError(''); await load(); return true
+  const draftOf = (r: ConfRegistration): Draft => drafts[r.id] ?? { name: r.name_text, city: r.city_text }
+  const isDirty = (r: ConfRegistration) => {
+    const d = drafts[r.id]
+    return !!d && (d.name.trim() !== r.name_text || d.city.trim() !== r.city_text)
+  }
+  const setDraft = (r: ConfRegistration, patch: Partial<Draft>) =>
+    setDrafts((all) => ({ ...all, [r.id]: { ...draftOf(r), ...patch } }))
+  const replaceRow = (next: ConfRegistration) => setRows((all) => all.map((x) => (x.id === next.id ? next : x)))
+  const dropDraft = (id: string) => setDrafts((all) => { const n = { ...all }; delete n[id]; return n })
+
+  async function patch(r: ConfRegistration, body: Record<string, unknown>) {
+    setBusy(r.id); setError(''); setNotice('')
+    try {
+      const res = await fetch(`${API}/registrations/${r.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      const d = await res.json().catch(() => null)
+      if (!res.ok) { setError(d?.error ?? 'השמירה נכשלה'); return false }
+      replaceRow(d.registration); dropDraft(r.id); return true
+    } finally { setBusy(null) }
+  }
+  const textsOf = (r: ConfRegistration) => { const d = draftOf(r); return { name_text: d.name.trim(), city_text: d.city.trim() } }
+  const save = (r: ConfRegistration) => patch(r, textsOf(r))
+  const approve = (r: ConfRegistration) => patch(r, { ...textsOf(r), approve: true })
+  const unapprove = (r: ConfRegistration) => patch(r, { approve: false })
+
+  async function retranscribe(r: ConfRegistration) {
+    setBusy(r.id); setError(''); setNotice('')
+    try {
+      const res = await fetch(`${API}/transcribe`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id }) })
+      const d = await res.json().catch(() => null)
+      if (!res.ok) { setError(d?.error ?? 'התמלול נכשל'); return }
+      replaceRow(d.registration)
+      if (!isDirty(r)) dropDraft(r.id)
+      setNotice(d.registration.transcribe_error ? '' : 'התמלול עודכן')
+      if (d.registration.transcribe_error) setError(d.registration.transcribe_error)
+    } finally { setBusy(null) }
   }
 
-  function openEdit(r: ConfRegistration) { setEditing(r); setDraft({ phone: r.phone, name_text: r.name_text, city_text: r.city_text }) }
-  async function save() {
-    if (editing && await send(`${API}/registrations/${editing.id}`, 'PATCH', draft)) setEditing(null)
+  async function transcribeAll() {
+    setError(''); setNotice('')
+    const res = await fetch(`${API}/transcribe`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    if (!res.ok) { setError('הפעלת התמלול נכשלה'); return }
+    setTranscribing(true); setNotice('התמלול רץ ברקע. המסך מתעדכן מעצמו.')
+    await load()
   }
+
   async function remove(r: ConfRegistration) {
     if (!window.confirm(`למחוק את הנרשם ${r.phone}?`)) return
-    await send(`${API}/registrations/${r.id}`, 'DELETE')
+    const res = await fetch(`${API}/registrations/${r.id}`, { method: 'DELETE' })
+    if (!res.ok) { setError('המחיקה נכשלה'); return }
+    setRows((all) => all.filter((x) => x.id !== r.id))
   }
+
+  async function savePhone() {
+    if (editing && await patch(editing, { phone: phoneDraft.trim() })) setEditing(null)
+  }
+
+  function actions(r: ConfRegistration) {
+    if (!canEdit) return null
+    const s = regStatus(r)
+    const dirty = isDirty(r)
+    const working = busy === r.id
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <div className="flex flex-wrap gap-2">
+          {s !== 'approved' && (
+            <button type="button" onClick={() => approve(r)} disabled={working}
+              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg text-sm font-bold bg-emerald-600 text-white disabled:opacity-50">
+              <Check className="w-4 h-4" aria-hidden />{dirty ? 'שמירה ואישור' : 'אישור'}
+            </button>
+          )}
+          {dirty && (
+            <button type="button" onClick={() => save(r)} disabled={working}
+              className="h-9 px-3 rounded-lg text-sm font-bold bg-navy text-white disabled:opacity-50">שמירה</button>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-x-3 gap-y-1">
+          {s === 'approved' && <button type="button" onClick={() => unapprove(r)} disabled={working} className={`${linkCls} text-navy`}>ביטול אישור</button>}
+          <button type="button" onClick={() => retranscribe(r)} disabled={working} className={`${linkCls} text-navy inline-flex items-center gap-1`}>
+            {working ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden /> : <RotateCw className="w-3 h-3" aria-hidden />}תמלול מחדש
+          </button>
+          <button type="button" onClick={() => { setEditing(r); setPhoneDraft(r.phone) }} className={`${linkCls} text-navy`}>עריכת נייד</button>
+          <button type="button" onClick={() => remove(r)} className={`${linkCls} text-red-700`}>מחיקה</button>
+        </div>
+        {r.transcribe_error && <div className="text-xs text-red-700 break-words">{r.transcribe_error}</div>}
+        {s === 'approved' && r.reviewed_at && (
+          <div className="text-xs text-ink-soft">אושר {fmtAt(r.reviewed_at)}{r.reviewed_by ? ` · ${r.reviewed_by.split('@')[0]}` : ''}</div>
+        )}
+      </div>
+    )
+  }
+
+  const cell = (r: ConfRegistration, kind: ConfKind) => (
+    <FieldCell r={r} kind={kind} canEdit={canEdit} player={player}
+      value={kind === 'name' ? draftOf(r).name : draftOf(r).city}
+      onChange={(v) => setDraft(r, kind === 'name' ? { name: v } : { city: v })}
+      onEnter={() => { if (isDirty(r)) void save(r) }} />
+  )
+
+  const FILTERS: [Filter, string, number][] = [
+    ['all', 'הכל', counts.all], ['review', 'לבדיקה', counts.review], ['approved', 'אושרו', counts.approved], ['waiting', 'ממתינים / תקלה', counts.waiting],
+  ]
+  const empty = loaded && shown.length === 0
+  const emptyText = rows.length ? 'אין נרשמים שמתאימים לסינון.' : 'עוד אין נרשמים לכנס.'
 
   return (
     <div className="space-y-4">
@@ -81,82 +297,98 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
       </div>
 
       {error && <div role="alert" className="rounded-lg bg-red-50 text-red-700 px-4 py-2 text-sm">{error}</div>}
+      {notice && !error && <div role="status" className="rounded-lg bg-emerald-50 text-emerald-800 px-4 py-2 text-sm">{notice}</div>}
 
       {view === 'voices' && <VoicesPanel voices={voices} tl={tl} canEdit={canEdit} onChanged={load} />}
 
       {view === 'list' && <>
-      <div className="rounded-xl border border-line bg-paper p-3 flex flex-wrap items-end gap-2">
-        <input type="search" className={`${inputCls} flex-1 min-w-0 basis-56`} placeholder="חיפוש: נייד, שם או עיר" value={q} onChange={e => setQ(e.target.value)} aria-label="חיפוש חופשי" />
-        <span className="text-sm text-ink-soft tabular-nums">{shown.length} מתוך {rows.length} נרשמים</span>
-        {canEdit && <a href={`${API}/export`} className={`${btnCls} bg-gold text-navy-dark hover:brightness-105`}><Download className="w-4 h-4" />ייצוא לאקסל</a>}
-      </div>
-
-      <div className="md:hidden space-y-3">
-        {pg.rows.map(r => (
-          <div key={r.id} className="rounded-xl border border-line bg-paper p-3 space-y-2 text-sm">
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-2"><b className="tabular-nums text-ink-soft">{seq.get(r.id)}.</b><span className="tabular-nums" dir="ltr">{r.phone}</span></span>
-              <span className="text-xs text-ink-soft tabular-nums">{fmtAt(r.created_at)}</span>
-            </div>
-            <div className="border-t border-line pt-2"><div className="text-xs text-ink-soft">שם</div><Recording audio={r.name_audio} text={r.name_text} /></div>
-            <div className="border-t border-line pt-2"><div className="text-xs text-ink-soft">עיר</div><Recording audio={r.city_audio} text={r.city_text} /></div>
-            {canEdit && <div className="border-t border-line pt-2">
-              <button type="button" onClick={() => openEdit(r)} className="text-navy underline text-[13px] me-3">עריכה</button>
-              <button type="button" onClick={() => remove(r)} className="text-red-700 underline text-[13px]">מחיקה</button>
-            </div>}
-          </div>
-        ))}
-        {loaded && shown.length === 0 && <div className="rounded-xl border border-line bg-paper px-4 py-10 text-center text-sm text-ink-soft">{rows.length ? 'אין נרשמים שמתאימים לחיפוש.' : 'עוד אין נרשמים לכנס.'}</div>}
-      </div>
-
-      <div className="hidden md:block rounded-xl border border-line bg-paper">
-        <table className="w-full table-fixed text-sm break-words">
-          <thead>
-            <tr className="bg-navy text-white text-right">
-              <th scope="col" className="px-3 py-3 font-medium w-14">#</th>
-              <th scope="col" className="px-3 py-3 font-medium">תאריך ושעה</th>
-              <th scope="col" className="px-3 py-3 font-medium">נייד</th>
-              <th scope="col" className="px-3 py-3 font-medium">שם</th>
-              <th scope="col" className="px-3 py-3 font-medium">עיר</th>
-              <th scope="col" className="px-3 py-3 font-medium">תקנון</th>
-              {canEdit && <th scope="col" className="px-3 py-3 font-medium"><span className="sr-only">פעולות</span></th>}
-            </tr>
-          </thead>
-          <tbody>
-            {pg.rows.map(r => (
-              <tr key={r.id} className="border-t border-line align-top">
-                <td className="px-3 py-3 tabular-nums font-bold text-ink-soft">{seq.get(r.id)}</td>
-                <td className="px-3 py-3 tabular-nums">{fmtAt(r.created_at)}</td>
-                <td className="px-3 py-3 tabular-nums" dir="ltr" style={{ textAlign: 'right' }}>{r.phone}</td>
-                <td className="px-3 py-3"><Recording audio={r.name_audio} text={r.name_text} /></td>
-                <td className="px-3 py-3"><Recording audio={r.city_audio} text={r.city_text} /></td>
-                <td className="px-3 py-3">אושר</td>
-                {canEdit && <td className="px-3 py-3">
-                  <button type="button" onClick={() => openEdit(r)} className="text-navy underline text-[13px] me-3">עריכה</button>
-                  <button type="button" onClick={() => remove(r)} className="text-red-700 underline text-[13px]">מחיקה</button>
-                </td>}
-              </tr>
+        <div className="rounded-xl border border-line bg-paper p-3 space-y-3">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="סינון לפי מצב">
+            {FILTERS.map(([k, label, n]) => (
+              <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}
+                className={`h-9 px-3 rounded-full text-sm font-bold border ${filter === k ? 'bg-navy text-white border-navy' : 'bg-white text-navy border-line hover:border-navy'}`}>
+                {label} <span className="tabular-nums opacity-80">({n})</span>
+              </button>
             ))}
-            {loaded && shown.length === 0 && <tr><td colSpan={canEdit ? 7 : 6} className="px-4 py-10 text-center text-ink-soft">{rows.length ? 'אין נרשמים שמתאימים לחיפוש.' : 'עוד אין נרשמים לכנס.'}</td></tr>}
-          </tbody>
-        </table>
-      </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="search" className={`${inputCls} flex-1 min-w-0 basis-56`} placeholder="חיפוש: נייד, שם או עיר" value={q} onChange={(e) => setQ(e.target.value)} aria-label="חיפוש חופשי" />
+            {canEdit && counts.waiting > 0 && (
+              <button type="button" onClick={transcribeAll} disabled={transcribing} className={`${btnCls} border border-navy bg-white text-navy`}>
+                {transcribing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCw className="w-4 h-4" />}
+                {transcribing ? 'מתמלל…' : `תמלול הממתינים (${counts.waiting})`}
+              </button>
+            )}
+            {canEdit && <a href={`${API}/export`} className={`${btnCls} bg-gold text-navy-dark hover:brightness-105`}><Download className="w-4 h-4" />ייצוא לאקסל</a>}
+          </div>
+          <p className="text-xs text-ink-soft">
+            השם והעיר מתומללים אוטומטית ב-ElevenLabs מיד אחרי ההרשמה בטלפון. האזינו להקלטה, תקנו אם צריך ולחצו <b>אישור</b>.
+            {' '}תיקון ידני לא נדרס בתמלול חוזר.
+          </p>
+        </div>
 
-      {shown.length > 0 && <Pagination page={pg.page} size={pg.size} total={pg.total} onPage={pg.setPage} onSize={pg.setSize} />}
+        {/* נייד */}
+        <div className="md:hidden space-y-3">
+          {pg.rows.map((r) => (
+            <div key={r.id} className="rounded-xl border border-line bg-paper p-3 space-y-3 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2"><b className="tabular-nums text-ink-soft">{seq.get(r.id)}.</b><span className="tabular-nums" dir="ltr">{r.phone}</span></span>
+                <StatusBadge r={r} />
+              </div>
+              <div><div className="text-xs text-ink-soft mb-1">שם</div>{cell(r, 'name')}</div>
+              <div><div className="text-xs text-ink-soft mb-1">עיר</div>{cell(r, 'city')}</div>
+              <div className="flex items-end justify-between gap-2 border-t border-line pt-2">
+                {actions(r)}
+                <span className="text-xs text-ink-soft tabular-nums shrink-0">{fmtAt(r.created_at)}</span>
+              </div>
+            </div>
+          ))}
+          {empty && <div className="rounded-xl border border-line bg-paper px-4 py-10 text-center text-sm text-ink-soft">{emptyText}</div>}
+        </div>
+
+        {/* מחשב */}
+        <div className="hidden md:block rounded-xl border border-line bg-paper">
+          <table className="w-full table-fixed text-sm break-words">
+            <thead>
+              <tr className="bg-navy text-white text-right">
+                <th scope="col" className="px-3 py-3 font-medium w-12">#</th>
+                <th scope="col" className="px-3 py-3 font-medium w-[30%]">שם</th>
+                <th scope="col" className="px-3 py-3 font-medium w-[22%]">עיר</th>
+                <th scope="col" className="px-3 py-3 font-medium w-32">נייד ותאריך</th>
+                <th scope="col" className="px-3 py-3 font-medium w-32">מצב</th>
+                {canEdit && <th scope="col" className="px-3 py-3 font-medium">פעולות</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {pg.rows.map((r) => (
+                <tr key={r.id} className={`border-t border-line align-top ${regStatus(r) === 'approved' ? 'bg-emerald-50/30' : ''}`}>
+                  <td className="px-3 py-3 tabular-nums font-bold text-ink-soft">{seq.get(r.id)}</td>
+                  <td className="px-3 py-3">{cell(r, 'name')}</td>
+                  <td className="px-3 py-3">{cell(r, 'city')}</td>
+                  <td className="px-3 py-3">
+                    <div className="tabular-nums" dir="ltr" style={{ textAlign: 'right' }}>{r.phone}</div>
+                    <div className="text-xs text-ink-soft tabular-nums mt-1">{fmtAt(r.created_at)}</div>
+                  </td>
+                  <td className="px-3 py-3"><StatusBadge r={r} /></td>
+                  {canEdit && <td className="px-3 py-3">{actions(r)}</td>}
+                </tr>
+              ))}
+              {empty && <tr><td colSpan={canEdit ? 6 : 5} className="px-4 py-10 text-center text-ink-soft">{emptyText}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+
+        {shown.length > 0 && <Pagination page={pg.page} size={pg.size} total={pg.total} onPage={pg.setPage} onSize={pg.setSize} />}
       </>}
 
       {editing && (
-        <Modal open onClose={() => setEditing(null)} title="עריכת נרשם">
+        <Modal open onClose={() => setEditing(null)} title="עריכת נייד">
           <div className="space-y-3">
             <label className="block text-sm">נייד
-              <input className={`${inputCls} w-full mt-1`} dir="ltr" value={draft.phone} maxLength={10} inputMode="numeric" onChange={e => setDraft({ ...draft, phone: e.target.value })} /></label>
-            <label className="block text-sm">שם בכתב (אופציונלי, לחיפוש ולייצוא)
-              <input className={`${inputCls} w-full mt-1`} maxLength={200} value={draft.name_text} onChange={e => setDraft({ ...draft, name_text: e.target.value })} /></label>
-            <label className="block text-sm">עיר בכתב (אופציונלי)
-              <input className={`${inputCls} w-full mt-1`} maxLength={200} value={draft.city_text} onChange={e => setDraft({ ...draft, city_text: e.target.value })} /></label>
+              <input className={`${inputCls} w-full mt-1`} dir="ltr" value={phoneDraft} maxLength={10} inputMode="numeric" onChange={(e) => setPhoneDraft(e.target.value)} /></label>
             <div className="flex gap-2 justify-end">
               <button type="button" onClick={() => setEditing(null)} className={`${btnCls} border border-line bg-white text-navy`}>ביטול</button>
-              <button type="button" onClick={save} className={`${btnCls} bg-navy text-white`}>שמירה</button>
+              <button type="button" onClick={savePhone} className={`${btnCls} bg-navy text-white`}>שמירה</button>
             </div>
           </div>
         </Modal>

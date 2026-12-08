@@ -9,6 +9,7 @@ import {
   TL_SETTING_KEY, VOICES_SETTING_KEY, parseTlState, parseVoiceMap, pendingUploads,
 } from '@/lib/matchmaker/conferenceVoices'
 import { kickConferenceVoiceSync, toGenerate } from '@/lib/matchmaker/conferenceVoiceSync'
+import { kickConferenceTranscribe } from '@/lib/matchmaker/conferenceTranscribe'
 import type { TlHandler } from '../types'
 import { bye, conferenceTurn, type Voices } from './conferenceTurn'
 
@@ -44,9 +45,12 @@ export const conference: TlHandler = async ({ phone, params, callId }) => {
   const { error } = await db.from(TABLE).insert({
     call_id: callId || null, phone: turn.save.mobile, caller_phone: caller,
     name_audio: turn.save.nameAudio, city_audio: turn.save.cityAudio, terms_accepted_at: new Date().toISOString(),
+    name_file_id: turn.save.nameFileId, city_file_id: turn.save.cityFileId,
   })
   // 23505 = שיחה מקבילה עם אותו נייד הקדימה אותנו
   if (error?.code === '23505') return bye(voices, 'already')
   if (error) { console.error(`[telephony:matchmakers] save failed callId=${callId}:`, error.message); return bye(voices, 'fail') }
+  // תמלול השם והעיר ב-ElevenLabs ברקע — המתקשר לא ממתין
+  kickConferenceTranscribe()
   return turn.result
 }

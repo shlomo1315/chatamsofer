@@ -51,11 +51,16 @@ const recordingOf = (params: TlParams, name: string): string | undefined => {
   return t ? t.slice(0, MAX_PATH) : undefined
 }
 
+/** מזהה הקובץ בטכנוליין (FILEID_<name>) — להורדה ולתמלול.
+ * 🔴 07.12: <name> לבדו מחזיר "17791" (מספר השלוחה) ואינו מזהה את ההקלטה. */
+const fileIdOf = (params: TlParams, name: string): string =>
+  String(params[`FILEID_${name}`] ?? '').trim().slice(0, MAX_PATH)
+
 export type ConferenceTurn = {
   /** הנייד המאומת, כשכבר נקלט (לבדיקת "נרשם כבר") */
   mobile?: string
   /** מה לשמור, רק אחרי אישור התקנון */
-  save?: { mobile: string; nameAudio: string; cityAudio: string }
+  save?: { mobile: string; nameAudio: string; cityAudio: string; nameFileId: string; cityFileId: string }
   result: TlResult
 }
 
@@ -100,5 +105,5 @@ export function conferenceTurn(params: TlParams, callerPhone: string, voices: Vo
   if (String(terms).trim() !== '1') return { mobile, result: bye(voices, 'not_approved') }
 
   // 5. אושר: שמירה וסיום
-  return { mobile, save: { mobile, nameAudio, cityAudio }, result: bye(voices, 'thanks') }
+  return { mobile, save: { mobile, nameAudio, cityAudio, nameFileId: fileIdOf(params, 'name'), cityFileId: fileIdOf(params, 'city') }, result: bye(voices, 'thanks') }
 }
