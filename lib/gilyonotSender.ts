@@ -5,6 +5,7 @@ import { getServiceClient } from './apiAuth'
 import { isBlockedForMail } from './jewishCalendar'
 import { GILYONOT_FROM_EMAIL, GILYONOT_FROM_NAME } from './gilyonot'
 import { buildGilyonHtml, gilyonotUrls } from './gilyonotMail'
+import { normalizeDesign } from './gilyonotDesign'
 import { sanitizeMailHtml } from './gilyonotRichHtml'
 import { cleanOutgoingHtml, stripInvisibleChars } from './emailSanitize'
 import { advanceIssueCounter, heichalotMissingError } from './gilyonotHeichalot'
@@ -205,6 +206,9 @@ export function issueEmail(issue: MailFields, r: { deliveryToken: string; subscr
       bodyHtml: cleanBody(issue.body_html), design: issue.design,
       unsubscribeUrl, senderEmail: GILYONOT_FROM_EMAIL, senderName: GILYONOT_FROM_NAME,
       pixelUrl: gilyonotUrls.pixel(r.deliveryToken),
+      logoUrl: gilyonotUrls.logo(r.deliveryToken),
+      // כפתור הורדה בנוסף לקובץ המצורף: כל לחיצה נרשמת כהורדה וכפתיחה
+      downloadUrl: normalizeDesign(issue.design).showButton ? gilyonotUrls.download(r.deliveryToken) : null,
     }),
     unsubscribeUrl,
   }
@@ -219,6 +223,9 @@ export async function sendGilyonTest(db: SupabaseClient, issue: IssueRow, to: st
   const html = cleanOutgoingHtml(buildGilyonHtml({
     title: issue.title, parasha: issue.parasha, intro: issue.intro, bodyHtml: cleanBody(issue.body_html), design: issue.design,
     unsubscribeUrl: await testUnsubscribeUrl(db, to), senderEmail: GILYONOT_FROM_EMAIL, senderName: GILYONOT_FROM_NAME,
+    // אותו מראה כמו אצל הנמענים: הלוגו (טוקן לדוגמה, לא נספר) וכפתור ההורדה (מוביל לדף "הקובץ לא נמצא", כי אין משלוח אמיתי)
+    logoUrl: gilyonotUrls.logo('test'),
+    downloadUrl: normalizeDesign(issue.design).showButton ? gilyonotUrls.download('test') : null,
   }))
   // באותה שיטה כמו השליחה האמיתית, כדי שמייל הניסיון יראה בדיוק מה הנמענים יקבלו
   const resend = new Resend(apiKey)

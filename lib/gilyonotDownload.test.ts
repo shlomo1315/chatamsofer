@@ -45,11 +45,21 @@ describe('קישור הורדה', () => {
 
 describe('המייל לנמען', () => {
   const issue = { title: 'גיליון', parasha: 'וירא', intro: '', body_html: '<p>שלום</p>', design: null } as never
-  it('כולל פיקסל, בלי כפתור הורדה (הקובץ מצורף), ובלי שם ובלי "לכבוד"', () => {
+  it('לוגו סופר פתיחות במקום פיקסל נסתר, כפתור הורדה עם מעקב, ובלי שם ובלי "לכבוד"', () => {
     const { html } = issueEmail(issue, { deliveryToken: TOKEN, subscriberToken: null })
-    expect(html).not.toContain(`/api/gilyonot/d/${TOKEN}`)
-    expect(html).toContain(`/api/gilyonot/o/${TOKEN}`)
-    expect(html).not.toContain('להורדת הגיליון')
+    expect(html).toContain(`/api/gilyonot/o/${TOKEN}.png`)
+    expect(html).not.toContain('width="1" height="1"')
+    expect(html).toContain(`/api/gilyonot/d/${TOKEN}`)
+    expect(html).toContain('להורדת הגיליון')
     expect(html).not.toContain('לכבוד')
+  })
+
+  it('לוגו וכפתור כבויים בעיצוב: חוזר הפיקסל הנסתר ואין כפתור', () => {
+    const off = { ...(issue as object), design: { showLogo: false, showButton: false } } as never
+    const { html } = issueEmail(off, { deliveryToken: TOKEN, subscriberToken: null })
+    expect(html).toContain(`/api/gilyonot/o/${TOKEN}"`)
+    expect(html).toContain('width="1" height="1"')
+    expect(html).not.toContain(`.png`)
+    expect(html).not.toContain(`/api/gilyonot/d/${TOKEN}`)
   })
 })

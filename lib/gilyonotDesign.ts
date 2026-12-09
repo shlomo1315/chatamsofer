@@ -8,6 +8,8 @@ export const SYSTEM_BLUE = '#2563eb'
 export interface MailDesign {
   bgColor: string
   showHeader: boolean
+  /** לוגו היכל החתם סופר בראש המייל. הוא גם התמונה שסופרת פתיחות (במקום פיקסל נסתר). */
+  showLogo: boolean
   headerColor: string
   kicker: string
   /** ריק = שם הגיליון */
@@ -29,6 +31,7 @@ export const NAME_TOKEN = '{{שם}}'
 export const DEFAULT_DESIGN: MailDesign = {
   bgColor: '#f1f5f9',
   showHeader: true,
+  showLogo: true,
   headerColor: SYSTEM_BLUE,
   kicker: 'גיליונות החתם סופר',
   headerTitle: '',

@@ -660,6 +660,10 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
             <div className="space-y-4 p-4" role="tabpanel">
               {tab === 'header' && <>
                 <Toggle label="להציג כותרת עליונה" checked={design.showHeader} onChange={v => set('showHeader', v)} />
+                <div>
+                  <Toggle label="לוגו היכל החתם סופר בראש המייל" checked={design.showLogo} onChange={v => set('showLogo', v)} />
+                  <p className="mt-1 text-xs text-slate-500">הלוגו הוא גם מה שסופר פתיחות. בלעדיו נשאר רק פיקסל נסתר, שנחסם אצל יותר נמענים.</p>
+                </div>
                 {design.showHeader && <>
                   <ColorField label="צבע הכותרת" value={design.headerColor} onChange={v => set('headerColor', v)} />
                   <Field label="שורה קטנה מעל"><input className={input} value={design.kicker} maxLength={80} onChange={e => set('kicker', e.target.value)} /></Field>
@@ -669,11 +673,21 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
                   </div>
                 </>}
               </>}
-              {tab === 'footer' && (
+              {tab === 'footer' && <>
+                <div>
+                  <Toggle label="כפתור להורדת הגיליון (בנוסף לקובץ המצורף)" checked={design.showButton} onChange={v => set('showButton', v)} />
+                  <p className="mt-1 text-xs text-slate-500">כל לחיצה נספרת כהורדה וכפתיחה.</p>
+                </div>
+                {design.showButton && (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="טקסט הכפתור"><input className={input} value={design.buttonLabel} maxLength={60} onChange={e => set('buttonLabel', e.target.value)} /></Field>
+                    <ColorField label="צבע הכפתור" value={design.buttonColor} onChange={v => set('buttonColor', v)} />
+                  </div>
+                )}
                 <Field label="טקסט הפוטר" hint="קישור הסרה מהרשימה מתווסף תמיד בסוף.">
                   <textarea className={`${input} h-20`} value={design.footerText} maxLength={600} onChange={e => set('footerText', e.target.value)} />
                 </Field>
-              )}
+              </>}
               {tab === 'bg' && <ColorField label="צבע הרקע מסביב למייל" value={design.bgColor} onChange={v => set('bgColor', v)} />}
             </div>
           </div>
