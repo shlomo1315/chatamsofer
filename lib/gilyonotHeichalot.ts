@@ -5,9 +5,20 @@ export function issueNumberLabel(n: number): string {
   return String(gematriya(n)).replace(/״/g, "''")
 }
 
-/** שם החודש העברי בלי ניקוד, למשל "כסלו". */
+/**
+ * שם החודש העברי הנוכחי בלי ניקוד, למשל "כסלו".
+ * ל' בחודש הוא היום הראשון של ראש חודש, ולכן כבר נחשב החודש הבא (ל' כסלו -> טבת).
+ */
 export function hebrewMonthLabel(date: Date = new Date()): string {
-  return Locale.hebrewStripNikkud(Locale.gettext(new HDate(date).getMonthName(), 'he'))
+  const h = new HDate(date)
+  const m = h.getDate() === 30 ? h.add(1, 'd') : h
+  return Locale.hebrewStripNikkud(Locale.gettext(m.getMonthName(), 'he'))
+}
+
+/** בנושא שנשמר בתבנית: מעדכן את "היכלות" - חודש X לחודש הנוכחי. נושא בלי הקטע הזה חוזר כמו שהוא. */
+export function refreshHeichalotMonth(subject: string, date?: Date): string {
+  const month = hebrewMonthLabel(date)
+  return subject.replace(/("היכלות"\s*-\s*חודש\s+)([^|]+?)(\s*(?:\||$))/, (_, a: string, _m: string, c: string) => `${a}${month}${c}`)
 }
 
 /**

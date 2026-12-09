@@ -11,7 +11,8 @@ import {
   Link2, List, ListOrdered, Loader2, Minus, Monitor, MousePointerClick, Palette, PilcrowRight, Redo2, RotateCcw, Save,
   Smartphone, Strikethrough, Trash2, Underline, Undo2, Unlink, X, Heading1, Heading2, Heading3, Quote, Type,
 } from 'lucide-react'
-import { HEADING_SNIPPETS, TEXT_SNIPPETS, imageHtml, isBlankHtml, isNewIssue, pickDefaultTemplate, type Snippet } from '@/lib/gilyonotDefaultTemplate'
+import { HEADING_SNIPPETS, TEXT_SNIPPETS, copyName, imageHtml, isBlankHtml, isNewIssue, pickDefaultTemplate, templateBodyForIssue, type Snippet } from '@/lib/gilyonotDefaultTemplate'
+import { refreshHeichalotMonth } from '@/lib/gilyonotHeichalot'
 import { DEFAULT_DESIGN, normalizeDesign, SYSTEM_BLUE, type MailDesign } from '@/lib/gilyonotDesign'
 import { alignBlocks, type Align } from '@/lib/gilyonotAlign'
 import { FONTS, HILITES, Pop, SIZES, Sep, SWATCHES, Swatches, TEXT_BLOCKS, Tool, cleanPaste, escHtml, rgbToHex, withScheme } from '@/components/editor/richTextTools'
@@ -110,10 +111,13 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
   const [templates, setTemplates] = useState<Template[]>([])
   const [tplId, setTplId] = useState('')
   const [tplBusy, setTplBusy] = useState(false)
+  const [tplMsg, setTplMsg] = useState('')
+  const [confirmUpdate, setConfirmUpdate] = useState(false)
 
   // תוכן התחלתי פעם אחת: מכאן העורך מנהל את ה-DOM בעצמו.
+  const initialDom = useRef('')
   useEffect(() => {
-    if (ed.current) ed.current.innerHTML = htmlRef.current
+    if (ed.current) { ed.current.innerHTML = htmlRef.current; initialDom.current = ed.current.innerHTML }
     document.execCommand('defaultParagraphSeparator', false, 'p')
   }, [])
 
@@ -217,6 +221,7 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
   // גיליון חדש נפתח עם תבנית "גיליון החתם סופר" טעונה. נדרס רק עורך ריק שלא נגעו בו,
   // והנושא נשאר כמו שהוא (נוצר אוטומטית מהפרשה). השמירה האוטומטית מקבעת את התבנית בגיליון.
   const autoLoad = useRef(isNewIssue(issue))
+  const introAtOpen = useRef(issue.intro)
   useEffect(() => {
     call('/api/admin/gilyonot/templates').then(d => {
       const list = (d.templates ?? []) as Template[]
@@ -230,8 +235,10 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
       }
       autoLoad.current = false
       const t = pickDefaultTemplate(list)
-      if (!t || !isBlankHtml(ed.current?.innerHTML ?? htmlRef.current)) return
-      const body = t.body_html || '<p><br></p>'
+      // נטען רק כשלא נגעו עדיין בעורך (ריק, או רק הפתיח שנוצר בטופס)
+      const cur = ed.current?.innerHTML ?? htmlRef.current
+      if (!t || (!isBlankHtml(cur) && cur !== initialDom.current)) return
+      const body = templateBodyForIssue(t.body_html || '<p><br></p>', introAtOpen.current)
       if (ed.current) ed.current.innerHTML = body
       setHtml(body); setDesign(normalizeDesign(t.design)); setTplId(t.id)
     }).catch(() => {})
@@ -243,22 +250,45 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
     const body = t.body_html || '<p><br></p>'
     if (ed.current) ed.current.innerHTML = body
     setHtml(body); setDesign(normalizeDesign(t.design)); setPicked(null)
-    if (t.subject && t.subject !== issue.subject) {
-      try { await call(base, jsonInit('PATCH', { subject: t.subject })); setSubject(t.subject); router.refresh() } catch { /* הנושא יישאר כמו שהוא */ }
+    // החודש שבנושא השמור מתעדכן לחודש הנוכחי (תבנית שנשמרה בכסלו לא תשלח "חודש כסלו" בטבת)
+    const tplSubject = t.subject ? refreshHeichalotMonth(t.subject) : ''
+    if (tplSubject && tplSubject !== issue.subject) {
+      try { await call(base, jsonInit('PATCH', { subject: tplSubject })); setSubject(tplSubject); router.refresh() } catch { /* הנושא יישאר כמו שהוא */ }
     }
   }
-  async function saveTemplate(asNew: boolean) {
-    const cur = templates.find(x => x.id === tplId)
-    const name = asNew || !cur ? prompt('שם לתבנית:', `תבנית ${issue.title}`)?.trim() : cur.name
-    if (!name) return
-    if (!asNew && cur && !confirm(`לעדכן את התבנית "${cur.name}" לפי המייל הנוכחי?`)) return
+  async function postTemplate(id: string | undefined, name: string, okText: string) {
     setTplBusy(true)
     try {
-      const d = await call('/api/admin/gilyonot/templates', jsonInit('POST', { id: asNew ? undefined : cur?.id, name, subject: subjectRef.current, body_html: htmlRef.current, design: designRef.current }))
+      const d = await call('/api/admin/gilyonot/templates', jsonInit('POST', { id, name, subject: subjectRef.current, body_html: ed.current?.innerHTML ?? htmlRef.current, design: designRef.current }))
       const t = d.template as Template
-      setTemplates(list => [t, ...list.filter(x => x.id !== t.id)]); setTplId(t.id); setErr('')
+      setTemplates(list => [t, ...list.filter(x => x.id !== t.id)]); setTplId(t.id); setErr(''); setTplMsg(okText)
     } catch (e) { setErr(e instanceof Error ? e.message : 'שמירת התבנית נכשלה') }
     finally { setTplBusy(false) }
+  }
+  async function saveNewTemplate() {
+    const name = prompt('שם לתבנית:', `תבנית ${issue.title}`)?.trim()
+    if (name) await postTemplate(undefined, name, `נשמרה תבנית חדשה: "${name}"`)
+  }
+  // עדכון תבנית קיימת עובר תמיד דרך חלונית: "כן, אני בטוח" או שכפול (המקור לא משתנה).
+  function askUpdateTemplate() {
+    setTplMsg('')
+    if (isBlankHtml(ed.current?.innerHTML ?? htmlRef.current)) {
+      setErr('המייל ריק, ולכן אי אפשר לעדכן לפיו את התבנית. התבנית לא שונתה.')
+      return
+    }
+    if (templates.some(x => x.id === tplId)) setConfirmUpdate(true)
+  }
+  async function confirmOverwrite() {
+    const cur = templates.find(x => x.id === tplId)
+    setConfirmUpdate(false)
+    if (cur) await postTemplate(cur.id, cur.name, `התבנית "${cur.name}" עודכנה`)
+  }
+  async function duplicateInstead() {
+    const cur = templates.find(x => x.id === tplId)
+    setConfirmUpdate(false)
+    if (!cur) return
+    const name = copyName(cur.name, templates.map(t => t.name))
+    await postTemplate(undefined, name, `נשמר עותק חדש: "${name}". התבנית "${cur.name}" נשארה כמו שהייתה.`)
   }
   async function deleteTemplate() {
     const cur = templates.find(x => x.id === tplId)
@@ -374,12 +404,23 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
           {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
         <button type="button" className={`${btnGhost} min-h-9 px-3`} disabled={!tplId || tplBusy} onClick={loadTemplate}>טעינה</button>
-        <button type="button" className={`${btnGhost} min-h-9 px-3`} disabled={tplBusy} onClick={() => saveTemplate(true)}><Save className="h-4 w-4" aria-hidden />שמירה כתבנית</button>
-        {tplId && <button type="button" className={`${btnGhost} min-h-9 px-3`} disabled={tplBusy} onClick={() => saveTemplate(false)}>עדכון התבנית</button>}
+        <button type="button" className={`${btnGhost} min-h-9 px-3`} disabled={tplBusy} onClick={saveNewTemplate}><Save className="h-4 w-4" aria-hidden />שמירה כתבנית</button>
+        {tplId && <button type="button" className={`${btnGhost} min-h-9 px-3`} disabled={tplBusy} onClick={askUpdateTemplate}>עדכון התבנית</button>}
         {tplId && <button type="button" className={`${btnDanger} min-h-9 px-3`} disabled={tplBusy} onClick={deleteTemplate} aria-label="מחיקת התבנית"><Trash2 className="h-4 w-4" aria-hidden /></button>}
       </div>
 
       {err && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">{err}</p>}
+      {tplMsg && !err && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{tplMsg}</p>}
+
+      {confirmUpdate && (
+        <ConfirmUpdateDialog
+          name={templates.find(x => x.id === tplId)?.name ?? ''}
+          busy={tplBusy}
+          onOverwrite={confirmOverwrite}
+          onDuplicate={duplicateInstead}
+          onCancel={() => setConfirmUpdate(false)}
+        />
+      )}
 
       <div className="grid gap-5 xl:grid-cols-[13.5rem_minmax(0,1fr)_minmax(0,1fr)]">
         {/* ── פאנל אלמנטים (בצד ימין) ── */}
@@ -644,6 +685,36 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
             </div>
             <p className="mt-2 text-xs text-slate-500">כך ייראה המייל אצל הנמען. השינויים נשמרים אוטומטית.</p>
           </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** אישור לפני עדכון תבנית קיימת: דריסה, או שמירת המייל כעותק חדש כך שהמקור נשאר. */
+function ConfirmUpdateDialog({ name, busy, onOverwrite, onDuplicate, onCancel }: {
+  name: string; busy: boolean; onOverwrite: () => void; onDuplicate: () => void; onCancel: () => void
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onCancel])
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm" onClick={onCancel}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="tpl-upd-title" aria-describedby="tpl-upd-desc" dir="rtl"
+        onClick={e => e.stopPropagation()} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl ring-1 ring-slate-900/10">
+        <h2 id="tpl-upd-title" className="text-lg font-bold text-slate-900">לעדכן את התבנית &quot;{name}&quot;?</h2>
+        <p id="tpl-upd-desc" className="text-sm leading-relaxed text-slate-600">
+          האם אתם בטוחים שברצונכם לעדכן את התבנית הנוכחית? העדכון עלול לדרוס את מה שכבר מוגדר בה.
+        </p>
+        <div className="flex flex-col gap-2">
+          <button type="button" autoFocus className={`${btnPrimary} w-full`} disabled={busy} onClick={onDuplicate}>
+            שכפול התבנית
+            <span className="text-xs font-normal opacity-90">(המייל יישמר כעותק חדש, והתבנית הקיימת לא תשתנה)</span>
+          </button>
+          <button type="button" className={`${btnDanger} w-full`} disabled={busy} onClick={onOverwrite}>כן, אני בטוח</button>
+          <button type="button" className={`${btnGhost} w-full`} onClick={onCancel}>ביטול</button>
         </div>
       </div>
     </div>

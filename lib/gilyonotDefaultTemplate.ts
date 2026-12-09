@@ -6,14 +6,37 @@ interface TemplateLike { name: string }
 interface IssueLike { body_html?: string | null; intro?: string | null }
 
 // גיליון חדש = אין בו עדיין גוף שמור ואין פתיח ישן. גיליון עם תוכן לעולם לא נדרס.
+// פתיח שנוצר בטופס (כולל פסקת ההיכלות האוטומטית) לא הופך גיליון ל"לא חדש": התבנית נטענת והפתיח משולב בה.
 export function isNewIssue(issue: IssueLike): boolean {
-  return !issue.body_html?.trim() && !issue.intro?.trim()
+  return !issue.body_html?.trim()
+}
+
+// פסקאות ההיכלות שנוצרות אוטומטית (heichalotParagraph). בתבנית כבר יש פסקת היכלות שכתבתם, ולכן לא מכפילים.
+const AUTO_HEICHALOT = /^(ראו זה חדש! מצורף הקובץ החדש "היכלות"|לטובת חובבי תורת משה צירפנו שוב את קובץ החודשי היכלות)/
+
+/** גוף התבנית לגיליון חדש: פתיח שנכתב בטופס (אם יש) בראש, ואחריו התבנית. */
+export function templateBodyForIssue(templateHtml: string, intro?: string | null): string {
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const extra = (intro ?? '').trim().split(/\n{2,}/).map(p => p.trim()).filter(p => p && !AUTO_HEICHALOT.test(p))
+  return extra.map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('') + templateHtml
 }
 
 // התבנית שנטענת כברירת מחדל: זו ששמה מכיל "גיליון החתם סופר" (הראשונה ברשימה היא העדכנית ביותר).
 // בלי התאמה בשם לא טוענים כלום, כדי לא לדרוס גיליון בתבנית אקראית.
+// עותק (נוצר בכפתור "שכפול התבנית") לא תופס את מקום המקור, גם כשהוא חדש יותר.
+export const COPY_SUFFIX = ' - עותק'
 export function pickDefaultTemplate<T extends TemplateLike>(templates: T[]): T | null {
-  return templates.find(t => t.name.includes(DEFAULT_NAME)) ?? null
+  const named = templates.filter(t => t.name.includes(DEFAULT_NAME))
+  return named.find(t => !t.name.includes(COPY_SUFFIX.trim())) ?? named[0] ?? null
+}
+
+/** שם פנוי לעותק: "X - עותק", ואם תפוס "X - עותק 2" וכן הלאה. */
+export function copyName(name: string, taken: string[]): string {
+  const base = `${name.replace(/ - עותק( \d+)?$/, '')}${COPY_SUFFIX}`
+  if (!taken.includes(base)) return base
+  let n = 2
+  while (taken.includes(`${base} ${n}`)) n++
+  return `${base} ${n}`
 }
 
 // התוכן בעורך ריק (אין טקסט, תמונה או קו מפריד).
