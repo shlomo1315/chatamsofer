@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { alignBlocks } from './gilyonotAlign'
+import { alignBlocks, lineHeightBlocks } from './gilyonotAlign'
 import { sanitizeMailHtml } from './gilyonotRichHtml'
 import { buildGilyonHtml } from './gilyonotMail'
 
@@ -58,5 +58,18 @@ describe('יישור בעורך הגיליונות', () => {
     range.setEnd(ps[1].firstChild!, 0)
     alignBlocks(root, range, 'center')
     expect([...ps].map(p => p.style.textAlign)).toEqual(['center', ''])
+  })
+})
+
+describe('גובה שורה בעורך הגיליונות', () => {
+  it('חל רק על השורות המסומנות, ונשמר אחרי הניקוי', () => {
+    const { root } = setup('<p>ראשונה</p><p>שנייה</p><p>שלישית</p>')
+    const range = document.createRange()
+    range.selectNodeContents(root.children[1])
+    expect(lineHeightBlocks(root, range, '1.2')).toBe(1)
+    const ps = root.querySelectorAll('p')
+    expect((ps[1] as HTMLElement).style.lineHeight).toBe('1.2')
+    expect((ps[0] as HTMLElement).style.lineHeight).toBe('')
+    expect(sanitizeMailHtml(root.innerHTML)).toContain('line-height:1.2')
   })
 })

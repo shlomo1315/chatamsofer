@@ -14,7 +14,7 @@ import {
 import { HEADING_SNIPPETS, TEXT_SNIPPETS, copyName, imageHtml, isBlankHtml, isNewIssue, pickDefaultTemplate, templateBodyForIssue, type Snippet } from '@/lib/gilyonotDefaultTemplate'
 import { refreshHeichalotMonth } from '@/lib/gilyonotHeichalot'
 import { DEFAULT_DESIGN, normalizeDesign, SYSTEM_BLUE, type MailDesign } from '@/lib/gilyonotDesign'
-import { alignBlocks, type Align } from '@/lib/gilyonotAlign'
+import { alignBlocks, lineHeightBlocks, type Align } from '@/lib/gilyonotAlign'
 import { FONTS, HILITES, Pop, SIZES, Sep, SWATCHES, Swatches, TEXT_BLOCKS, Tool, cleanPaste, escHtml, rgbToHex, withScheme } from '@/components/editor/richTextTools'
 import { btnDanger, btnGhost, btnPrimary, input } from './ui'
 import type { IssueView } from './GilyonotClient'
@@ -23,6 +23,8 @@ interface Template { id: string; name: string; subject: string | null; body_html
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error'
 
 const BLOCKS = TEXT_BLOCKS
+// גובה שורה לשורות המסומנות. 1.8 = ברירת המחדל של המייל
+const LINE_HEIGHTS: [string, string][] = [['1', 'צמוד'], ['1.2', 'צפוף'], ['1.5', 'קטן'], ['1.8', 'רגיל'], ['2.2', 'מרווח'], ['2.6', 'מרווח מאוד']]
 const clean = cleanPaste
 const esc = escHtml
 const buttonHtml = (label: string, href: string, bg = SYSTEM_BLUE, fg = '#ffffff') =>
@@ -95,7 +97,7 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
 
   const [mode, setMode] = useState<'visual' | 'code'>('visual')
   const [code, setCode] = useState('')
-  const [pop, setPop] = useState<'' | 'block' | 'font' | 'size' | 'color' | 'hilite' | 'link' | 'button' | 'image'>('')
+  const [pop, setPop] = useState<'' | 'block' | 'font' | 'size' | 'lh' | 'color' | 'hilite' | 'link' | 'button' | 'image'>('')
   const [linkText, setLinkText] = useState('')
   const [linkUrl, setLinkUrl] = useState('')
   const [imgUrl, setImgUrl] = useState('')
@@ -157,6 +159,14 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
       exec(a === 'center' ? 'justifyCenter' : a === 'right' ? 'justifyRight' : 'justifyLeft')
       return
     }
+    setPop('')
+    sync()
+  }
+  const lineHeight = (v: string) => {
+    restore()
+    const s = document.getSelection()
+    const r = s?.rangeCount ? s.getRangeAt(0) : null
+    if (ed.current && r) lineHeightBlocks(ed.current, r, v)
     setPop('')
     sync()
   }
@@ -508,6 +518,12 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
                 <Tool label="יישור לימין" onClick={() => align('right')}><AlignRight className="h-4 w-4" /></Tool>
                 <Tool label="מרכוז" onClick={() => align('center')}><AlignCenter className="h-4 w-4" /></Tool>
                 <Tool label="יישור לשמאל" onClick={() => align('left')}><AlignLeft className="h-4 w-4" /></Tool>
+                <div className="relative">
+                  <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => openPop('lh')} title="גובה השורות המסומנות" className="h-9 rounded-lg px-2 text-sm text-slate-700 hover:bg-white hover:shadow-sm">גובה שורה ▾</button>
+                  <Pop open={pop === 'lh'}>
+                    <div className="flex w-40 flex-col">{LINE_HEIGHTS.map(([v, l]) => <button key={v} type="button" onMouseDown={e => e.preventDefault()} onClick={() => lineHeight(v)} className="flex items-center justify-between rounded-lg px-2 py-1.5 text-right text-sm hover:bg-slate-100"><span>{l}</span><span className="text-xs tabular-nums text-slate-400">{v}</span></button>)}</div>
+                  </Pop>
+                </div>
                 <Tool label="פסקה משמאל לימין (אנגלית)" onClick={() => setDir('ltr')}><span className="text-[11px] font-bold">LTR</span></Tool>
                 <Tool label="פסקה מימין לשמאל" onClick={() => setDir('rtl')}><span className="text-[11px] font-bold">RTL</span></Tool>
                 <Tool label="רשימה" onClick={() => exec('insertUnorderedList')}><List className="h-4 w-4" /></Tool>
