@@ -7,7 +7,7 @@ import { say, menu, message } from '../modules'
 import type { TlHandler } from '../types'
 import { holidays } from './holidays'
 import { maternity } from './maternity'
-import { findMembersByPhone, getRecipient, isCenterPostponed } from './holidaysData'
+import { centerNotice, findMembersByPhone, getRecipient, isCenterPostponed } from './holidaysData'
 import { isAwaitingFix } from '@/lib/awaitingFix'
 import { getLiveDistribution } from '@/lib/holidayDistributions'
 import { getHolidayMessages } from '@/lib/holidayPhoneMessages'
@@ -30,6 +30,12 @@ async function callerPostponedNotice(phone: string | null | undefined): Promise<
     if (rec?.center_id && await isCenterPostponed(live.id, rec.center_id)) {
       return (await getHolidayMessages()).center_postponed?.text || null
     }
+  }
+  // 🔴 09.12: הודעה דחופה למוקד (צפת — אין חלוקה ביום רביעי) — במקום ההודעה הכללית.
+  for (const m of members) {
+    const rec = await getRecipient(live.id, m.id, 'center_id')
+    const notice = rec?.center_id ? await centerNotice(live.id, rec.center_id) : null
+    if (notice) return notice
   }
   return null
 }

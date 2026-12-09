@@ -191,6 +191,31 @@ export async function isCenterPostponed(distributionId: string, centerId: string
   } catch { return false }
 }
 
+/**
+ * 🔴 09.12 (שלמה, צפת): הודעה דחופה למוקד מסוים — app_settings holiday_center_notices:<dist>
+ * = { "<centerId>": { "text": "...", "until": "<ISO>" } }. מושמעת מיד בפתיחת הקו, במקש 9
+ * ובמקש 2 למשפחות המשובצות למוקד. until חובה: ההודעה פגה מעצמה (נוסח של "היום" לא
+ * יישמע למחרת). בלי חסימה של שיוך כרטיס — רק הודעה.
+ */
+export type CenterNotice = { text: string; until: string }
+export const CENTER_NOTICES_PREFIX = 'holiday_center_notices:'
+
+export function activeNotice(n: unknown, now = Date.now()): string | null {
+  if (!n || typeof n !== 'object') return null
+  const { text, until } = n as Partial<CenterNotice>
+  if (typeof text !== 'string' || !text.trim() || typeof until !== 'string') return null
+  const end = Date.parse(until)
+  return Number.isFinite(end) && end > now ? text.trim() : null
+}
+
+export async function centerNotice(distributionId: string, centerId: string): Promise<string | null> {
+  const { data } = await db().from('app_settings').select('value').eq('key', `${CENTER_NOTICES_PREFIX}${distributionId}`).maybeSingle()
+  try {
+    const all = JSON.parse((data as { value?: string } | null)?.value ?? '{}') as Record<string, unknown>
+    return activeNotice(all?.[centerId])
+  } catch { return null }
+}
+
 export async function getCenter(centerId: string): Promise<CenterRow | null> {
   const { data } = await db().from('holiday_centers').select('id, city, name, region, sort_order').eq('id', centerId).maybeSingle()
   return (data as CenterRow | null) ?? null

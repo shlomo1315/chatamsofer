@@ -262,6 +262,17 @@ export async function collectCenterSegments(h: Record<string, { text?: string }>
     }
     add(spokenCenterName(c) || label)
   }
+  // 🔴 09.12: הודעות דחופות למוקד (holiday_center_notices:<dist>) — בקול המוקלט, ולא נמחקות בסנכרון.
+  try {
+    const { data: notices } = await db.from('app_settings').select('value').like('key', 'holiday_center_notices:%')
+    for (const r of (notices ?? []) as { value: string }[]) {
+      try {
+        for (const x of Object.values(JSON.parse(r.value) as Record<string, { text?: unknown }>)) {
+          if (typeof x?.text === 'string') add(x.text.trim())
+        }
+      } catch { /* ערך פגום — מדלגים */ }
+    }
+  } catch { /* בלי הודעות — שאר המשפטים ממשיכים */ }
   const cityTpl = h.ask_city_item?.text || CITY_ITEM_DEFAULT
   const centerTpl = h.ask_center_item?.text || CENTER_ITEM_DEFAULT
   for (const city of citiesByNumber(centers)) {
