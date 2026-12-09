@@ -62,6 +62,10 @@ const DOMAIN_FIXES: Record<string, string> = {
   'gmaik.com': 'gmail.com',
   'gmaul.com': 'gmail.com',
   'gmaol.com': 'gmail.com',
+  // l↔j ו-a↔d — שכנות במקלדת. חזרו בגיליונות שבוע אחרי שבוע (10.12: 28 ו-5).
+  // ⚠️ gmall.com ו-jmail.com חזרו גם הם, אך *אינם* כאן: הם עשויים להיות דומיינים אמיתיים.
+  'gmaij.com': 'gmail.com',
+  'gmdil.com': 'gmail.com',
   'gmaill.co.il': 'gmail.com',
   'gmial.co.il': 'gmail.com',
   'gnail.co.il': 'gmail.com',
@@ -188,6 +192,26 @@ export function suggestDomainFix(email: string | null | undefined): DomainFix | 
   if (!target || target === domain) return null
 
   return { original: raw, fixed: `${local}@${target}`, fromDomain: domain, toDomain: target }
+}
+
+/**
+ * תיקון לפי הרשימה המפורשת (DOMAIN_FIXES) בלבד, בלי ניחוש לפי מרחק עריכה.
+ *
+ * 🔴 לשליחה אוטומטית (הגיליונות): אין אדם שמאשר את התיקון, ולכן רק מה שידוע
+ * בוודאות. suggestDomainFix כולל גם את nearMissDomain, שהיה "מתקן" למשל
+ * gmall.com ו-jmail.com, שעשויים להיות דומיינים אמיתיים.
+ *
+ * מחזיר תמיד כתובת: מנוקה (אותיות קטנות, בלי תווים בלתי נראים), ומתוקנת רק
+ * כשהדומיין ברשימה והחלק שלפני ה-@ תקין.
+ */
+export function fixKnownDomainTypo(email: string | null | undefined): string {
+  const raw = stripInvisible(email).toLowerCase()
+  const at = raw.lastIndexOf('@')
+  if (at <= 0 || at === raw.length - 1) return raw
+  const local = raw.slice(0, at)
+  const target = DOMAIN_FIXES[raw.slice(at + 1)]
+  if (!target || !/^[\x21-\x7E]+$/.test(local) || local.includes('..')) return raw
+  return `${local}@${target}`
 }
 
 /**

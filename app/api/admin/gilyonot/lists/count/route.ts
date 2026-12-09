@@ -14,6 +14,6 @@ export async function POST(req: Request) {
   if (!Array.isArray(listIds) || listIds.some(x => typeof x !== 'string') || listIds.length > 100) return NextResponse.json({ error: 'בקשה לא תקינה' }, { status: 400 })
   try {
     const r = await resolveRecipients(db, listIds as string[])
-    return NextResponse.json({ total: r.recipients.length, perList: r.perList, duplicates: r.duplicates, suppressed: r.suppressed })
+    return NextResponse.json({ total: r.recipients.length, perList: r.perList, duplicates: r.duplicates, suppressed: r.suppressed, bounced: r.bounced, fixed: r.fixed.length })
   } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }) }
 }
