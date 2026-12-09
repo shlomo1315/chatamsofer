@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { imageHtml, isBlankHtml, isNewIssue, pickDefaultTemplate } from './gilyonotDefaultTemplate'
+import { imageHtml, isBlankHtml, isNewIssue, pickDefaultTemplate, templateBodyForIssue } from './gilyonotDefaultTemplate'
 
 describe('גיליון חדש', () => {
   it('בלי גוף ובלי פתיח נחשב חדש', () => {
     expect(isNewIssue({ body_html: null, intro: null })).toBe(true)
     expect(isNewIssue({ body_html: '  ', intro: '' })).toBe(true)
   })
-  it('גיליון עם גוף או פתיח לא נחשב חדש ולא נדרס', () => {
+  it('גיליון עם גוף שמור לא נחשב חדש ולא נדרס', () => {
     expect(isNewIssue({ body_html: '<p>שלום</p>' })).toBe(false)
-    expect(isNewIssue({ intro: 'פתיח' })).toBe(false)
+  })
+  it('פתיח מהטופס (למשל פסקת ההיכלות) לא מונע טעינת תבנית', () => {
+    expect(isNewIssue({ intro: 'לטובת חובבי תורת משה צירפנו שוב את קובץ החודשי היכלות לחודש כסלו.' })).toBe(true)
+  })
+  it('התבנית נטענת בלי פסקת ההיכלות האוטומטית, ופתיח שנכתב ביד נשמר בראש', () => {
+    const tpl = '<p>שלום רב</p>'
+    expect(templateBodyForIssue(tpl, 'ראו זה חדש! מצורף הקובץ החדש "היכלות" לחודש טבת.')).toBe(tpl)
+    expect(templateBodyForIssue(tpl, 'פתיח <מיוחד>\n\nלטובת חובבי תורת משה צירפנו שוב את קובץ החודשי היכלות לחודש כסלו.'))
+      .toBe('<p>פתיח &lt;מיוחד&gt;</p><p>שלום רב</p>')
+    expect(templateBodyForIssue(tpl, null)).toBe(tpl)
   })
 })
 

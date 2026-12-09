@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { requirePermission, forbidden, getServiceClient, serverMisconfigured } from '@/lib/apiAuth'
 import { sanitizeMailHtml } from '@/lib/gilyonotRichHtml'
 import { normalizeDesign } from '@/lib/gilyonotDesign'
+import { isBlankHtml } from '@/lib/gilyonotDefaultTemplate'
 
 // תבניות שמורות למייל הגיליון: גוף, עיצוב ונושא. נשמרות כמו שהן ונטענות לעורך.
 export const dynamic = 'force-dynamic'
@@ -37,6 +38,8 @@ export async function POST(request: Request) {
     updated_at: new Date().toISOString(),
   }
   const id = typeof body.id === 'string' && UUID.test(body.id) ? body.id : null
+  // עדכון תבנית קיימת לפי מייל ריק היה דורס אותה בלי תוכן: נחסם תמיד, גם אם הלקוח לא בדק.
+  if (id && (!row.body_html || isBlankHtml(row.body_html))) return NextResponse.json({ error: 'המייל ריק, ולכן אי אפשר לעדכן לפיו את התבנית. התבנית לא שונתה.' }, { status: 400 })
   const q = id
     ? db.from('gilyonot_templates').update(row).eq('id', id)
     : db.from('gilyonot_templates').insert({ ...row, created_by: staff.userId })
