@@ -1,5 +1,26 @@
 import { describe, it, expect } from 'vitest'
-import { suggestDomainFix, groupFixes , stripInvisible } from './emailDomainFix'
+import { suggestDomainFix, groupFixes , stripInvisible, fixKnownDomainTypo } from './emailDomainFix'
+
+describe('fixKnownDomainTypo — רשימה מפורשת בלבד (לשליחת הגיליונות)', () => {
+  it('מתקן דומיינים מהרשימה, כולל gmaij ו-gmdil', () => {
+    expect(fixKnownDomainTypo('Moshe@GMIL.com ')).toBe('moshe@gmail.com')
+    expect(fixKnownDomainTypo('a@gmaij.com')).toBe('a@gmail.com')
+    expect(fixKnownDomainTypo('a@gmdil.com')).toBe('a@gmail.com')
+    expect(fixKnownDomainTypo('a@gmeil.com')).toBe('a@gmail.com')
+    expect(fixKnownDomainTypo('‫a@gmal.com‬')).toBe('a@gmail.com')
+  })
+  it('לא מנחש לפי מרחק עריכה: gmall.com ו-jmail.com נשארים', () => {
+    expect(fixKnownDomainTypo('a@gmall.com')).toBe('a@gmall.com')
+    expect(fixKnownDomainTypo('a@jmail.com')).toBe('a@jmail.com')
+    expect(suggestDomainFix('a@gmall.com')?.fixed).toBe('a@gmail.com') // הכלי הרחב כן מנחש, ולכן לא משמש לשליחה
+  })
+  it('כתובת תקינה או שם פגום: לא נוגעים', () => {
+    expect(fixKnownDomainTypo('a@gmail.com')).toBe('a@gmail.com')
+    expect(fixKnownDomainTypo('א ב@gmil.com')).toBe('א ב@gmil.com')
+    expect(fixKnownDomainTypo('no-at')).toBe('no-at')
+    expect(fixKnownDomainTypo(null)).toBe('')
+  })
+})
 
 describe('suggestDomainFix — מתקן רק שגיאות דומיין ודאיות', () => {
   it('שגיאות כתיב נפוצות ב-gmail מתוקנות', () => {

@@ -8,7 +8,7 @@ import { buildGilyonHtml, gilyonotUrls } from './gilyonotMail'
 import { sanitizeMailHtml } from './gilyonotRichHtml'
 import { cleanOutgoingHtml, stripInvisibleChars } from './emailSanitize'
 import { advanceIssueCounter, heichalotMissingError } from './gilyonotHeichalot'
-import { loadLists, resolveRecipients, type Recipient } from './gilyonotLists'
+import { loadLists, resolveRecipients, type Recipient, type FixedEmail } from './gilyonotLists'
 import { wrapGilyonLinks } from './gilyonotTracking'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -256,10 +256,14 @@ export async function startIssueSend(db: SupabaseClient, issueId: string, listId
     await db.from('gilyonot_issues').update({ status: 'draft', started_at: null, scheduled_at: null, scheduled_list_ids: null }).eq('id', issueId)
   }
   // הרשימות שנבחרו, מאוחדות לפי מייל. בלי בחירה = הרשימה הראשית בלבד (כמו קודם).
+  // הכתובות כבר מתוקנות (דומיין שגוי לפי הרשימה המפורשת) ובלי כתובות שחזרו שוב ושוב: lib/gilyonotBounces.ts
   let recipients: Recipient[]
+  let fixed: FixedEmail[]
   try {
     const ids = listIds?.length ? listIds : (await loadLists(db)).filter(l => l.kind === 'subscribers').map(l => l.id)
-    recipients = (await resolveRecipients(db, ids)).recipients
+    const resolved = await resolveRecipients(db, ids)
+    recipients = resolved.recipients
+    fixed = resolved.fixed
   } catch {
     await rollback()
     return { ok: false, error: 'טעינת רשימות התפוצה נכשלה' }
@@ -282,10 +286,31 @@ export async function startIssueSend(db: SupabaseClient, issueId: string, listId
     return { ok: false, error: 'אין נמענים ברשימות שנבחרו' }
   }
   await db.from('gilyonot_issues').update({ total_count: total }).eq('id', issueId)
+  await fixSubscriberEmails(db, fixed).catch(e => console.error('[gilyonot] תיקון כתובות המנויים נכשל:', e))
   // השליחה האמיתית יצאה לדרך (לא נכשלה ולא חזרה לטיוטה): מקדמים את מספר הגיליון הבא.
   // פעם אחת לגיליון, ולא במייל ניסיון.
   await advanceIssueCounter(db, issueId).catch(() => null)
   return { ok: true, total }
+}
+
+/**
+ * התיקון נשמר גם במקור: המנוי עצמו (gilyonot_subscribers) מקבל את הכתובת המתוקנת.
+ * רק מנויים; רשימות אנשי קשר ומפיצים שייכים למערכות אחרות ולא נוגעים בהם (מתוקנים בכל שליחה מחדש).
+ * ⚠️ התנגשות עם מנוי קיים: לעמודה email יש אינדקס ייחודי, העדכון נדחה (23505) והמנוי נשאר כמו שהוא.
+ */
+export async function fixSubscriberEmails(db: SupabaseClient, fixes: FixedEmail[]): Promise<number> {
+  const subs = fixes.filter(f => f.subscriberId)
+  let done = 0
+  for (let i = 0; i < subs.length; i += 10) {
+    await Promise.all(subs.slice(i, i + 10).map(async f => {
+      const { data, error } = await db.from('gilyonot_subscribers')
+        .update({ email: f.to, updated_at: new Date().toISOString() })
+        .eq('id', f.subscriberId!).eq('email', f.from).select('id')
+      if (error) { if (error.code !== '23505') console.error('[gilyonot] תיקון כתובת נכשל:', error.message); return }
+      if (data?.length) done++
+    }))
+  }
+  return done
 }
 
 /** בדיקה בזמן התזמון שהקובץ קיים ונכנס במייל (אותה בדיקה כמו בשליחה). */
