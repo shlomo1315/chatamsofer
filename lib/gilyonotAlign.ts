@@ -27,7 +27,7 @@ function setAlign(el: HTMLElement, align: Align) {
   if (el.hasAttribute('align')) el.removeAttribute('align')
 }
 
-function process(container: HTMLElement, range: Range, align: Align): number {
+function process(container: HTMLElement, range: Range, apply: (el: HTMLElement) => void): number {
   let n = 0
   let line: Node[] = []
   const flush = () => {
@@ -41,7 +41,7 @@ function process(container: HTMLElement, range: Range, align: Align): number {
     container.insertBefore(div, nodes[0])
     for (const x of content) div.appendChild(x)
     for (const x of nodes) if (x.nodeName === 'BR') x.parentNode?.removeChild(x)
-    setAlign(div, align)
+    apply(div)
     n++
   }
   for (const child of [...container.childNodes]) {
@@ -54,13 +54,13 @@ function process(container: HTMLElement, range: Range, align: Align): number {
     if (SKIP.has(child.tagName) || !touches(range, child)) continue
     if (child.tagName === 'UL' || child.tagName === 'OL') {
       for (const li of [...child.children]) {
-        if (li instanceof HTMLElement && touches(range, li)) { setAlign(li, align); n++ }
+        if (li instanceof HTMLElement && touches(range, li)) { apply(li); n++ }
       }
     } else if (isLeaf(child)) {
-      setAlign(child, align)
+      apply(child)
       n++
     } else {
-      n += process(child, range, align)
+      n += process(child, range, apply)
     }
   }
   flush()
@@ -69,5 +69,10 @@ function process(container: HTMLElement, range: Range, align: Align): number {
 
 /** מיישר את כל הבלוקים שהטווח נוגע בהם. מחזיר כמה בלוקים עודכנו (0 = אין מה ליישר). */
 export function alignBlocks(root: HTMLElement, range: Range, align: Align): number {
-  return process(root, range, align)
+  return process(root, range, el => setAlign(el, align))
+}
+
+/** גובה שורה לכל הבלוקים שהטווח נוגע בהם (אותו כיסוי כמו היישור). מחזיר כמה בלוקים עודכנו. */
+export function lineHeightBlocks(root: HTMLElement, range: Range, value: string): number {
+  return process(root, range, el => { el.style.lineHeight = value })
 }
