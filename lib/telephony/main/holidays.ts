@@ -31,7 +31,7 @@ import { askDigits, digits, fill, hangup, menu, say } from '../modules'
 import { nameFile } from '../voiceFiles'
 import type { TlContext, TlFile, TlResponse, TlResult } from '../types'
 import {
-  centerCapacities, centerOpening, isCenterPostponed, clearFailedCard, findMemberById, findMemberByPassportDigits, findMembersByPhone, getCenter,
+  centerCapacities, centerNotice, centerOpening, isCenterPostponed, clearFailedCard, findMemberById, findMemberByPassportDigits, findMembersByPhone, getCenter,
   getRecipient, getSpokenCenter, getVoucherEmail, sendVoucherToRegisteredEmail, latestDistribution, loadCard, memberCanRegister, openCenters,
   pickupEverStarted, readableName, saveCenterChoice, type Member, type SpokenCenter,
 } from './holidaysData'
@@ -386,7 +386,9 @@ async function centers(k: Kit, mode: 'hear' | 'pick', known?: { ben: Member; lea
     if (await isCenterPostponed(dist.id, rec.center_id)) return k.end('center_postponed')
     const readyKey = centerStatusKey({ centerPickupOpen: phase === 'active', loaded: rec.load_status === 'loaded' })
     const details = await spokenWithRules(rec.center_id, label)
-    return [{ type: 'simpleMessage', files: [...k.files(readyKey), ...details] }, hangup()]
+    // 🔴 09.12: הודעה דחופה למוקד (צפת) — לפני הפרטים.
+    const notice = await centerNotice(dist.id, rec.center_id).catch(() => null)
+    return [{ type: 'simpleMessage', files: [...(notice ? say(notice) : []), ...k.files(readyKey), ...details] }, hangup()]
   }
 
   // לא התקבלה בחירה אחרי כל החזרות בתפריט — מסיימים במקום לחזור על השאלה בלי סוף.

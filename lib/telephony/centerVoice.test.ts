@@ -18,7 +18,7 @@ vi.mock('@/lib/apiAuth', () => ({
     from: (t: string) => ({
       select: () => t === 'holiday_centers'
         ? Promise.resolve({ data: centers })
-        : { eq: () => ({ maybeSingle: async () => ({ data: index ? { value: JSON.stringify(index) } : null }) }) },
+        : { eq: () => ({ maybeSingle: async () => ({ data: index ? { value: JSON.stringify(index) } : null }) }), like: async () => ({ data: [] }) },
     }),
     storage: { from: () => storage },
   }),
