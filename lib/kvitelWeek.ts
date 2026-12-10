@@ -89,6 +89,18 @@ const inTab = (iso: string | null, t: Pick<KvitelWeekTab, 'week' | 'since' | 'un
 // סדר הערוצים כמו בעיצוב
 export const CHANNEL_ORDER: KvitelChannel[] = ['web', 'nedarim', 'phone', 'email']
 
+// "הקוויטל הנוכחי" במסך השבוע — בלי שבועות קודמים:
+//  - השבוע הפתוח: כל מה שעוד לא נשלח (לבדיקה + ממתין, גם אם הוגש לפני הסגירה הקודמת),
+//    ומה שנמחק מאז הסגירה הקודמת.
+//  - שבוע שנשלח: מה שסומן "נשלח לציון" במנה הזו, ומה שנמחק באותו שבוע.
+export function currentKvitelRows<R extends Pick<KvitelRequestRow, 'status' | 'submitted_at' | 'done_at'>>(
+  rows: R[], t: Pick<KvitelWeekTab, 'week' | 'since' | 'until'>, isOpen: boolean,
+): R[] {
+  return rows.filter(r => r.status === 'cancelled' ? inTab(r.submitted_at, t)
+    : isOpen ? r.status === 'review' || r.status === 'pending'
+    : r.status === 'done' && inTab(r.done_at ?? null, t))
+}
+
 // "נכנסו השבוע": כל מה שהוגש מאז הסגירה הקודמת (ועד הסגירה של המנה), לפי ערוץ.
 export function weekIntake(rows: KvitelRequestRow[], t: Pick<KvitelWeekTab, 'week' | 'since' | 'until'>) {
   const inside = rows.filter(r => inTab(r.submitted_at, t))

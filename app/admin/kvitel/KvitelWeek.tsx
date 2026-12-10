@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { kvitelCloseFlow, type KvitelFormat } from '@/lib/kvitelCloseFlow'
 import { CalendarDays, Check, Download, Send, type LucideIcon } from 'lucide-react'
 import { israelDay, type KvitelFilters, type KvitelRequestRow } from '@/lib/kvitelQuery'
-import { kvitelFile, kvitelWeekTabs, sentLabel, weekIntake } from '@/lib/kvitelWeek'
+import { currentKvitelRows, kvitelFile, kvitelWeekTabs, sentLabel } from '@/lib/kvitelWeek'
 import { exportLockReason } from '@/lib/kvitelView'
 import { downloadKvitel } from './KvitelPreview'
 import KvitelClient from './KvitelClient'
@@ -40,7 +40,6 @@ export default function KvitelWeek({ rows, filters, canEdit, tabs, onReload }: {
   const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null)
   const [closing, setClosing] = useState(false)
   const [batches, setBatches] = useState<BatchList | null>(null)
-  const [chan, setChan] = useState('')   // ערוץ שנבחר בכרטיס "נכנסו השבוע" — מסנן את הטבלה
 
   // השבוע מתחלף בשליחה לציון ולא לפי הלוח: הלשונית האחרונה היא השבוע הפתוח (הפרשה שאחרי המנה האחרונה),
   // והקודמות הן המנות שנשלחו — ראו kvitelWeekTabs
@@ -51,15 +50,14 @@ export default function KvitelWeek({ rows, filters, canEdit, tabs, onReload }: {
   const tab = weeks[weekIdx]
   const w = tab.week
   const isCurrent = weekIdx === weeks.length - 1
-  const prevBatch = weeks[weekIdx - 1]?.batch ?? null
 
   const reviewCount = useMemo(() => rows.filter(r => r.status === 'review').length, [rows])
-  // בטבלה, כמו ברשימה: "לבדיקה" מוצג כ"לא נשלח" עם תגית וכפתור אישור
-  const listRows = useMemo(() => rows.map(r => (r.status === 'review' ? { ...r, status: 'pending' as const, needsReview: true } : r)), [rows])
+  // בטבלה רק הקוויטל של השבוע שנבחר (lib/kvitelWeek currentKvitelRows), בלי שבועות קודמים.
+  // כמו ברשימה: "לבדיקה" מוצג כ"לא נשלח" עם תגית וכפתור אישור
+  const listRows = useMemo(() => currentKvitelRows(rows, tab, isCurrent)
+    .map(r => (r.status === 'review' ? { ...r, status: 'pending' as const, needsReview: true } : r)), [rows, tab, isCurrent])
   const file = useMemo(() => kvitelFile(rows), [rows])
   const exportLock = exportLockReason({ canEdit, loaded: !!batches, isCurrent, fileCount: file.ids.length, reviewCount })
-  const intake = useMemo(() => weekIntake(rows, tab), [rows, tab])
-  const maxChan = Math.max(1, ...intake.byChannel.map(c => c.n))
 
   const loadBatches = () => fetchBatches().then(setBatches)
   useEffect(() => { void fetchBatches().then(setBatches) }, [])
@@ -146,44 +144,6 @@ export default function KvitelWeek({ rows, filters, canEdit, tabs, onReload }: {
           </div>
         </div>
 
-        <div className={s.pipe}>
-          <div>
-            <p className={s.k}>נכנסו השבוע</p>
-            <p className={cx(s.v, s.num)}>{intake.total}</p>
-            <div className={s.chan}>
-              {intake.byChannel.map(c => (
-                <button key={c.channel} type="button" className={cx(chan === c.channel && s.on)} aria-pressed={chan === c.channel}
-                  title={chan === c.channel ? 'ביטול הסינון' : `הצגת בקשות מ${c.label} בטבלה`}
-                  onClick={() => setChan(v => (v === c.channel ? '' : c.channel))}>
-                  <span>{c.label}</span><i style={{ width: `${Math.round((c.n / maxChan) * 100)}%` }} /><span className={s.num}>{c.n}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className={s.warn}>
-            <p className={s.k}><span className={s.dot} style={{ color: 'var(--warn)' }} />צריך עין</p>
-            <p className={cx(s.v, s.num)}>{reviewCount}</p>
-            <p className={s.d}>לא ייכנסו לקובץ לפני שמישהו יאשר</p>
-          </div>
-          <div className={s.hot}>
-            <p className={s.k}><span className={s.dot} style={{ color: 'var(--info)' }} />בקובץ</p>
-            <p className={cx(s.v, s.num)}>{file.ids.length} <span style={{ fontSize: 'var(--t-lg)', fontWeight: 700, color: 'var(--ink-2)' }}>בקשות</span></p>
-            <p className={s.d}><b className={s.num}>{file.lines.length}</b> שמות · <span className={s.num}>{file.pages}</span> עמודי A4</p>
-          </div>
-          <div>
-            <p className={s.k}><span className={s.dot} style={{ color: 'var(--ok)' }} />נשלח לציון</p>
-            {tab.batch
-              ? <>
-                  <p className={cx(s.v, s.num)}>{tab.batch.request_count} <span style={{ fontSize: 'var(--t-lg)', fontWeight: 700, color: 'var(--ink-2)' }}>בקשות</span></p>
-                  <p className={s.d}>נשלחו {sentLabel(tab.batch.closed_at)}</p>
-                </>
-              : <>
-                  <p className={s.v} style={{ fontSize: 'var(--t-xl)', marginTop: 'var(--s4)' }}>עוד לא</p>
-                  {prevBatch ? <p className={s.d}>{prevBatch.parsha ?? 'המנה הקודמת'}: {prevBatch.request_count} בקשות, נשלחו {sentLabel(prevBatch.closed_at)}</p> : null}
-                </>}
-          </div>
-        </div>
-
         <section className={s.listSec} aria-labelledby="kvitel-list-t">
           <div className={s.actBar}>
             <div>
@@ -202,8 +162,7 @@ export default function KvitelWeek({ rows, filters, canEdit, tabs, onReload }: {
               : `${w.parsha} כבר נשלח לציון. השליחה הבאה היא של ${current.parsha}.`}
           </p>
           {msg && <p role={msg.err ? 'alert' : 'status'} className={cx(s.msg, msg.err && s.err)}>{msg.text}</p>}
-          <KvitelClient embedded allRows={listRows} filters={filters} canEdit={canEdit} onReload={() => void onReload()}
-            channel={chan} onChannel={setChan} />
+          <KvitelClient embedded allRows={listRows} filters={filters} canEdit={canEdit} onReload={() => void onReload()} />
         </section>
       </div>
 

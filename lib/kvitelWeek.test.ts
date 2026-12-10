@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { KvitelRequestRow } from './kvitelQuery'
 import {
   addDays, batchShabbat, closeAt, closeLabel, hoursToClose, kvitelBatch, kvitelFile, kvitelPages, kvitelWeek, kvitelWeekTabs,
-  maskPhone, openKvitelWeek, recentWeeks, sentLabel, shabbatOf, weekIntake, whenLabel,
+  currentKvitelRows, maskPhone, openKvitelWeek, recentWeeks, sentLabel, shabbatOf, weekIntake, whenLabel,
 } from './kvitelWeek'
 
 const row = (over: Partial<KvitelRequestRow>): KvitelRequestRow => ({
@@ -138,5 +138,24 @@ describe('kvitelWeek', () => {
     expect(whenLabel('2026-11-19T06:12:00Z', now)).toBe('היום 08:12')
     expect(whenLabel('2026-11-18T19:40:00Z', now)).toBe('אתמול 21:40')
     expect(whenLabel('2026-11-17T12:20:00Z', now)).toBe('ג׳ 14:20')
+  })
+})
+
+describe('currentKvitelRows: הקוויטל הנוכחי בלבד, בלי שבועות קודמים', () => {
+  const lastClose = '2026-12-03T10:00:00Z'
+  const open = { week: kvitelWeek('2026-12-12'), since: lastClose, until: null }
+  const rows = [
+    row({ id: 'p-old', status: 'pending', submitted_at: '2026-11-20T08:00:00Z' }),   // לא נשלח עדיין — שייך לקוויטל הנוכחי
+    row({ id: 'r', status: 'review', submitted_at: '2026-12-09T08:00:00Z' }),
+    row({ id: 'd', status: 'done', submitted_at: '2026-11-30T08:00:00Z', done_at: '2026-12-03T09:59:00Z' }),
+    row({ id: 'c-new', status: 'cancelled', submitted_at: '2026-12-08T08:00:00Z' }),
+    row({ id: 'c-old', status: 'cancelled', submitted_at: '2026-11-28T08:00:00Z' }),
+  ]
+  it('השבוע הפתוח: לא נשלח + לבדיקה, ומה שנמחק מאז הסגירה. בלי מה שנשלח ובלי מחיקות ישנות', () => {
+    expect(currentKvitelRows(rows, open, true).map(r => r.id)).toEqual(['p-old', 'r', 'c-new'])
+  })
+  it('שבוע שנשלח: רק מה שנשלח במנה הזו, ומה שנמחק באותו שבוע', () => {
+    const sent = { week: kvitelWeek('2026-12-05'), since: '2026-11-26T10:00:00Z', until: lastClose }
+    expect(currentKvitelRows(rows, sent, false).map(r => r.id)).toEqual(['d', 'c-old'])
   })
 })
