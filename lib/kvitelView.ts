@@ -139,7 +139,8 @@ export function parseRawFields(raw: string | null | undefined): { key: string; v
 
 // הבקשות להדפסת "קוויטלאך חדשים": רק ממתינות לשליחה ועם שמות. אלה גם המזהים שיסומנו "נשלח לציון".
 export function pendingForPrint(rows: KvitelRequestRow[]): KvitelRequestRow[] {
-  return rows.filter(r => r.status === 'pending' && r.kvitel_request_lines.length > 0)
+  // needsReview: "לבדיקה" שמוצגת בלשונית לא-נשלח. לא נכנסת לקובץ ולכן גם לא מסומנת "נשלח לציון".
+  return rows.filter(r => r.status === 'pending' && !r.needsReview && r.kvitel_request_lines.length > 0)
 }
 
 export const MAX_TRANSCRIPT = 4000

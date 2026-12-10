@@ -339,10 +339,32 @@ describe('kvitelNedarimPull: פרטי הבקשה בעמודות הטקסט הא�
     expect(p.lines[0].requestNote).toContain('הסמרטפון')
   })
 
-  it('בקשה במקום שאין בו אדם לא נבלעת: עוברת לטקסט החופשי', () => {
+  it('בקשה במקום שאין בו אדם לא נבלעת ולא מודבקת לאדם אחר: מסומנת לבדיקה', () => {
     const p = mapKvitelRow({ ID: '2', Field20: 'משה', Field21: 'בן', Field22: 'שרה', Field23: 'רבקה', Field24: 'בת', Field25: 'לאה', Field5Max: REQ_4498102 }, auto)
     expect(p.lines).toHaveLength(2)
-    expect(p.freeText).toContain(REQ_4498102)
+    expect(p.lines.every(l => !l.requestNote)).toBe(true)
+    expect(String(p.flags[1])).toContain(REQ_4498102.slice(0, 20))
+  })
+
+  it('אדם אחד ושתי בקשות: הבקשה השנייה לא מתחברת לראשונה (4560303)', () => {
+    const p = mapKvitelRow({ ID: '4560303', Field20: 'יוטא טויבא', Field21: 'בת', Field22: 'רבקה', Field1Max: 'לרפואה שלמה בקרוב ממש בבריאות איתנה', Field2Max: 'שכל צאצאי אברהם בן פינחס מנחם יגדלו בתורה' }, auto)
+    expect(p.lines).toHaveLength(1)
+    expect(p.lines[0]).toMatchObject({ name: 'יוטא טויבא', relation: 'bat', parentName: 'רבקה', requestNote: 'לרפואה שלמה בקרוב ממש בבריאות איתנה' })
+    expect(String(p.flags[0])).toContain('בקשה 2')
+  })
+
+  it('שם שמתחיל ב"בת"/"בן" (בת שבע, בן ציון) נשאר במקומו ברצף (4561351)', () => {
+    const p = mapKvitelRow({ ID: '4561351', Field20: 'שלמה דב', Field21: 'בן', Field22: 'בת שבע חנה', Field23: 'משה', Field24: 'בן', Field25: 'רחל שינדל', Field1Max: 'להצלחה בכל העיינים', Field2Max: 'לרפואה שלימה' }, auto)
+    expect(p.lines.map(l => [l.name, l.relation, l.parentName])).toEqual([['שלמה דב', 'ben', 'בת שבע חנה'], ['משה', 'ben', 'רחל שינדל']])
+    expect(p.lines[1]).toMatchObject({ requestType: 'refua' })
+    const q = mapKvitelRow({ ID: '4561508', Field20: 'בן ציון', Field21: 'בן', Field22: 'צפורה', Field1Max: 'שיחזור לתלמודו ויצליח ויעשה חיל' }, auto)
+    expect(q.lines).toEqual([expect.objectContaining({ name: 'בן ציון', relation: 'ben', parentName: 'צפורה', requestNote: 'שיחזור לתלמודו ויצליח ויעשה חיל' })])
+    expect(q.freeText).toBe('')
+  })
+
+  it('בקשה לאדם השני כשלראשון אין בקשה: נשארת אצל השני (4558646)', () => {
+    const p = mapKvitelRow({ ID: '4558646', Field20: 'אביגדור', Field21: 'בן', Field22: 'יוטל', Field23: 'פריידא הענא', Field24: 'בת', Field25: 'רחל גרידל', Field26: 'ברוך', Field27: 'בן', Field28: 'יוטל', Field2Max: 'לבנות בית נאמן בישראל', Field3Max: 'לזיווג הגון' }, auto)
+    expect(p.lines.map(l => l.requestNote ?? l.requestType)).toEqual(['', 'לבנות בית נאמן בישראל', 'zivug'])
   })
 
   it('בקשה לכל שם: לפי הסדר', () => {

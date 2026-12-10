@@ -4,6 +4,7 @@ import { logActivity } from '@/lib/activityLog'
 import { loadKvitelRequests, parseKvitelFilters } from '@/lib/kvitelQuery'
 import { kvitelBatch } from '@/lib/kvitelWeek'
 import { loadOpenKvitelWeek } from '@/lib/kvitelOpenWeek'
+import { updateKvitelRequests } from '@/lib/kvitelStatusUpdate'
 
 // מנות שבועיות של קוויטלאך (app/admin/kvitel/KvitelWeek.tsx, טבלת kvitel_batches).
 // GET  — המנות האחרונות, בלי השורות עצמן (נטפרי חוסם דף עם שמות גלויים).
@@ -15,7 +16,7 @@ export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const MAX_IDS = 500
+const MAX_IDS = 5000   // המזהים בגוף הבקשה; העדכון עצמו מפוצל לקבוצות
 const LIST_LIMIT = 20
 // הטבלה עוד לא נוצרה במסד (המיגרציה 20261119_kvitel_batches.sql)
 const isMissingTable = (e: { code?: string } | null) => e?.code === '42P01' || e?.code === 'PGRST205'
@@ -60,17 +61,20 @@ export async function POST(req: NextRequest) {
 
   // קודם תופסים את הבקשות (pending → done), ורק מה שנתפס נרשם במנה. כך שתי בקשות סגירה במקביל
   // (אישור חוזר אחרי שהרשת נפלה, 26.11.2026: אותן 288 בקשות נרשמו כוישלח וגם כוישב) לא רושמות מנה כפולה.
+  // ⚠️ בקבוצות: מנה של מאות מזהים ב-.in() אחד החזירה 414 מהשער (10.12.2026, lib/kvitelStatusUpdate)
   const now = new Date().toISOString()
-  const { data, error } = await db.from('kvitel_requests')
-    .update({ status: 'done', done_at: now, done_by: staff.userId })
-    .in('id', wanted.ids)
-    .eq('status', 'pending')
-    .select('id')
-  if (error) {
-    console.error('[kvitel] batch status update failed:', error)
-    return NextResponse.json({ error: 'הסימון "נשלח לציון" נכשל' }, { status: 500 })
+  const undo = (ids: string[]) => updateKvitelRequests(db, ids, { status: 'pending', done_at: null, done_by: null }, { status: 'done', done_at: now })
+  const taken = await updateKvitelRequests(db, wanted.ids, { status: 'done', done_at: now, done_by: staff.userId }, { status: 'pending' })
+  if (taken.error) {
+    console.error('[kvitel] batch status update failed:', taken.error)
+    // חלק מהקבוצות כבר סומנו: מחזירים אותן ל"לא נשלח", כדי שלא יישארו "נשלח" בלי מנה רשומה
+    if (taken.ids.length) {
+      const back = await undo(taken.ids)
+      if (back.error) console.error('[kvitel] batch status undo failed:', back.error)
+    }
+    return NextResponse.json({ error: 'הסימון "נשלח לציון" נכשל. שום דבר לא סומן, אפשר לנסות שוב.' }, { status: 500 })
   }
-  const batch = kvitelBatch(rows, (data ?? []).map(r => r.id as string))
+  const batch = kvitelBatch(rows, taken.ids)
   if (!batch.ids.length) return NextResponse.json({ error: 'המנה הזו כבר נסגרה ונרשמה. רעננו את המסך.' }, { status: 409 })
 
   const { data: rec, error: insError } = await db.from('kvitel_batches').insert({
@@ -81,10 +85,8 @@ export async function POST(req: NextRequest) {
   if (insError && !isMissingTable(insError)) {
     console.error('[kvitel] batch insert failed:', insError)
     // הרישום נכשל: מחזירים ל"לא נשלח" רק את מה שסומן כאן, כדי שאפשר יהיה לאשר שוב
-    const { error: undoError } = await db.from('kvitel_requests')
-      .update({ status: 'pending', done_at: null, done_by: null })
-      .in('id', batch.ids).eq('status', 'done').eq('done_at', now)
-    if (undoError) console.error('[kvitel] batch status undo failed:', undoError)
+    const back = await undo(batch.ids)
+    if (back.error) console.error('[kvitel] batch status undo failed:', back.error)
     return NextResponse.json({ error: 'רישום המנה נכשל' }, { status: 500 })
   }
 
@@ -92,5 +94,5 @@ export async function POST(req: NextRequest) {
     userId: staff.userId, action: 'kvitel_batch_close', entityType: 'kvitel_batch', entityId: rec?.id ?? null,
     details: { parsha, requests: batch.ids.length, names: batch.lines.length, recorded: !!rec },
   })
-  return NextResponse.json({ ok: true, id: rec?.id ?? null, recorded: !!rec, updated: data?.length ?? 0, names: batch.lines.length })
+  return NextResponse.json({ ok: true, id: rec?.id ?? null, recorded: !!rec, updated: taken.ids.length, names: batch.lines.length })
 }

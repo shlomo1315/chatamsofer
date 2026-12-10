@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from '@/lib/fetchAllRows'
+import { fetchByIds } from '@/lib/fetchByIds'
 import { kvitelSource, messageIdOf, type MailSourceInput } from '@/lib/kvitelSource'
 import { KVITEL_CHANNELS, KVITEL_STATUSES, formatRequestLines, isRequestType, type KvitelChannel, type KvitelStatus } from '@/lib/kvitel'
 
@@ -95,15 +96,16 @@ export async function loadKvitelRequests(db: SupabaseClient, f: KvitelFilters): 
 
 // "מקור" לכל בקשה: לבקשת מייל, התיבה שנשמרה ב-inbound_emails (דרך source_ref = message_id), באצוות.
 // כשל בשליפת המיילים לא מפיל את הרשימה: הבקשות האלה יסומנו "לא ידוע".
-const MAIL_BATCH = 100
+// ⚠️ 30 ולא 100: מזהי מייל ארוכים, ו-100 בכתובת אחת החזירו 414 מהשער (יומן 10.12.2026) —
+// כל הבקשות של אותה קבוצה סומנו "לא ידוע" בעמודת המקור.
+const MAIL_BATCH = 30
 async function attachKvitelSource(db: SupabaseClient, rows: KvitelRequestRow[]): Promise<KvitelRequestRow[]> {
   const ids = [...new Set(rows.filter(r => r.channel === 'email').map(r => messageIdOf(r.source_ref)).filter((v): v is string => !!v))]
   const boxes = new Map<string, MailSourceInput>()
-  for (let i = 0; i < ids.length; i += MAIL_BATCH) {
-    const { data, error } = await db.from('inbound_emails').select('message_id, to_email, department').in('message_id', ids.slice(i, i + MAIL_BATCH))
-    if (error) { console.error('[kvitel-source] inbound_emails failed:', error.message); continue }
-    for (const m of (data ?? []) as (MailSourceInput & { message_id: string })[]) boxes.set(m.message_id, m)
-  }
+  const { rows: mails, error } = await fetchByIds<MailSourceInput & { message_id: string }>(ids,
+    chunk => db.from('inbound_emails').select('message_id, to_email, department').in('message_id', chunk), MAIL_BATCH)
+  if (error) console.error('[kvitel-source] inbound_emails failed:', error)
+  for (const m of mails) boxes.set(m.message_id, m)
   return rows.map(({ source_ref, ...r }) => ({
     ...r, source: kvitelSource(r.channel, boxes.get(messageIdOf(source_ref) ?? '')),
   }))

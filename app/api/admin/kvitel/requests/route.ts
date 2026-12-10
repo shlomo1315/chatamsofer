@@ -4,6 +4,7 @@ import { logActivity } from '@/lib/activityLog'
 import { KVITEL_STATUSES, type KvitelStatus } from '@/lib/kvitel'
 import { loadKvitelRequests, parseKvitelFilters } from '@/lib/kvitelQuery'
 import { encodeKvitelPayload } from '@/lib/kvitelPayload'
+import { updateKvitelRequests } from '@/lib/kvitelStatusUpdate'
 
 // עדכון סטטוס לבקשה אחת או לכמה יחד (app/admin/kvitel).
 // PATCH { ids: uuid[], status } — "נשלח לציון" (done) רושם מתי ומי; חזרה ממנו מנקה.
@@ -14,7 +15,7 @@ export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const MAX_IDS = 500
+const MAX_IDS = 5000   // המזהים בגוף הבקשה; העדכון עצמו מפוצל לקבוצות
 
 // רשימת הבקשות למסך, בערבול (lib/kvitelPayload): טקסט הבקשות לא נשלח גלוי ל-HTML כדי שנטפרי לא יחסום את הדף.
 export async function GET(request: NextRequest) {
@@ -44,18 +45,19 @@ export async function PATCH(request: NextRequest) {
   if (!(status in KVITEL_STATUSES)) return NextResponse.json({ error: 'סטטוס לא תקין' }, { status: 400 })
 
   const done = status === 'done'
-  const { data, error } = await db.from('kvitel_requests')
-    .update({ status, done_at: done ? new Date().toISOString() : null, done_by: done ? staff.userId : null })
-    .in('id', ids)
-    .select('id')
-  if (error) {
-    console.error('[kvitel] status update failed:', error)
-    return NextResponse.json({ error: 'העדכון נכשל' }, { status: 500 })
+  // ⚠️ בקבוצות: .in() עם מאות מזהים החזיר 414 מהשער (lib/kvitelStatusUpdate)
+  const res = await updateKvitelRequests(db, ids, { status, done_at: done ? new Date().toISOString() : null, done_by: done ? staff.userId : null })
+  const updated = res.ids.length
+  if (updated) {
+    await logActivity(db, {
+      userId: staff.userId, action: 'kvitel_status', entityType: 'kvitel_request',
+      entityId: ids.length === 1 ? ids[0] : null, details: { status, count: updated, ids: res.ids, ...(res.error ? { partial: true } : {}) },
+    })
   }
-
-  await logActivity(db, {
-    userId: staff.userId, action: 'kvitel_status', entityType: 'kvitel_request',
-    entityId: ids.length === 1 ? ids[0] : null, details: { status, count: data?.length ?? 0, ids },
-  })
-  return NextResponse.json({ ok: true, updated: data?.length ?? 0 })
+  if (res.error) {
+    console.error('[kvitel] status update failed:', res.error)
+    const error = updated ? `העדכון נכשל באמצע: עודכנו ${updated} מתוך ${ids.length}. נסו שוב` : 'העדכון נכשל'
+    return NextResponse.json({ error, updated }, { status: 500 })
+  }
+  return NextResponse.json({ ok: true, updated })
 }

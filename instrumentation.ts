@@ -499,9 +499,27 @@ export async function register() {
         const { pullKvitelFromNedarim } = await import('@/lib/kvitelNedarimPull')
         const res = await pullKvitelFromNedarim()
         if (res.added || res.error) console.log(`[kvitel] nedarim pull added=${res.added} review=${res.review} lastId=${res.lastId}${res.error ? ` error=${res.error}` : ''}`)
+        // בקשות פתוחות שהפענוח הישן (עד 10.12) שבר: מתוקנות לפי מבנה הטופס. בלי כאלה — לא נוגע בכלום.
+        const { repairKvitelNedarimParses } = await import('@/lib/kvitelNedarimPull')
+        const fix = await repairKvitelNedarimParses()
+        if (fix.repaired || fix.error) console.log(`[kvitel] nedarim repair repaired=${fix.repaired}${fix.error ? ` error=${fix.error}` : ''}`)
       } catch (err) { console.error('[kvitel] nedarim pull failed', err) }
     }
     setTimeout(() => { void tickKvitelPull(); setInterval(() => { void tickKvitelPull() }, 60 * MINUTE_MS) }, 9 * MINUTE_MS)
+
+    // שאלוני קוויטל טלפוניים (k@) שהתמלול שלהם ב-ElevenLabs נכשל בקליטה, או שנקלטו לפני 10.12:
+    // מתומללים שוב כל 15 דקות (lib/kvitelTranscribe.ts). בלי כאלה — שאילתה אחת ריקה.
+    const tickKvitelTranscribe = async () => {
+      try {
+        const { getServiceClient } = await import('@/lib/apiAuth')
+        const db = getServiceClient()
+        if (!db) return
+        const { transcribeOpenQuestionnaires } = await import('@/lib/kvitelTranscribe')
+        const res = await transcribeOpenQuestionnaires(db, { limit: 20, deadline: Date.now() + 10 * MINUTE_MS })
+        if (res.checked) console.log(`[kvitel] transcribe ${JSON.stringify(res)}`)
+      } catch (err) { console.error('[kvitel] transcribe failed', err) }
+    }
+    setTimeout(() => { void tickKvitelTranscribe(); setInterval(() => { void tickKvitelTranscribe() }, 15 * MINUTE_MS) }, 11 * MINUTE_MS)
   }
 
   // ─────────────────────────────────────────────────────────────────────────

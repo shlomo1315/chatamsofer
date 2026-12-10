@@ -4,6 +4,7 @@ import { Eye, FileDown, RotateCcw } from 'lucide-react'
 import { KVITEL_CHANNELS, type KvitelStatus } from '@/lib/kvitel'
 import type { KvitelRequestRow } from '@/lib/kvitelQuery'
 import { hebrewDay, parseRawFields } from '@/lib/kvitelView'
+import { readableNedarimFields } from '@/lib/kvitelNedarimForm'
 import KvitelLinesEditor from './KvitelLinesEditor'
 import KvitelOriginalMail from './KvitelOriginalMail'
 import { downloadKvitel } from './KvitelPreview'
@@ -35,7 +36,8 @@ export default function KvitelRowDetails({ r, canEdit, editing, onEditing, busy,
   }
   const lines = r.kvitel_request_lines
   const isMail = r.channel === 'email'
-  const rawFields = parseRawFields(r.raw_text)
+  // נדרים: לכל אדם שורה ("משה בן שרה") ובקשה משלו, ולא Field20 / Field21 / MasofId בסדר אקראי
+  const rawFields = r.channel === 'nedarim' ? readableNedarimFields(parseRawFields(r.raw_text)) : parseRawFields(r.raw_text)
   const { src: audioSrc, playable, failed: audioFailed } = useRecordingSrc(r.recording_url)
   return (
     // בקשת מייל: שני צדדים שווים להשוואה. בימין (ראשון ב-RTL) הפיענוח לתיקון, בשמאל המייל כפי שהגיע.

@@ -1,8 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { storagePath } from '@/lib/docUrl'
-import { transcribeHebrew } from '@/lib/elevenStt'
-import { aiParseKvitelEmail, parseKvitelEmailText } from '@/lib/kvitelEmail'
+import { transcribeHebrewDetailed } from '@/lib/elevenStt'
+import { aiParseKvitelEmail, namesFromTranscriptText } from '@/lib/kvitelEmail'
 import type { KvitelLineInput } from '@/lib/kvitel'
+import { TRANSCRIPT_MARK, withTranscript } from '@/lib/kvitelView'
 export { TRANSCRIPT_MARK, transcriptOf, withTranscript } from '@/lib/kvitelView'
 
 // תמלול הקלטה של בקשת קוויטל (כפתור "תמלול" במסך): ההקלטה נמשכת מהדלי, מתומללת ב-ElevenLabs,
@@ -33,17 +34,70 @@ export async function loadRecording(db: StorageReader, url: string): Promise<{ a
   return { audio: await data.arrayBuffer(), ...audioMime(url) }
 }
 
-export async function transcribeRecording(db: StorageReader, url: string): Promise<{ text: string } | { error: string }> {
+// text ריק = ההקלטה שקטה (לא תקלה). ⚠️ קודם שקט וכשל החזירו אותה שגיאה.
+export async function transcribeRecording(db: StorageReader, url: string, timeoutMs = 90_000): Promise<{ text: string } | { error: string }> {
   const rec = await loadRecording(db, url)
   if ('error' in rec) return rec
-  const text = await transcribeHebrew(rec.audio, { timeoutMs: 90_000, filename: rec.filename, mimeType: rec.mime })
-  return text ? { text } : { error: 'התמלול ב-ElevenLabs נכשל. אפשר לנסות שוב או להקליד ידנית.' }
+  const res = await transcribeHebrewDetailed(rec.audio, { timeoutMs, filename: rec.filename, mimeType: rec.mime })
+  return res.ok ? { text: res.text } : { error: `התמלול ב-ElevenLabs נכשל (${res.error}). אפשר לנסות שוב או להקליד ידנית.` }
 }
 
-// שמות מתוך טקסט התמלול: קודם לפי תבנית ("פלוני בן פלונית"), ואם לא נמצא כלום, פענוח AI.
+// שמות מתוך טקסט התמלול: קודם לפי תבנית ("פלוני בן פלונית"), ואם לא הכול פוענח, פענוח AI.
+// אותו פענוח כמו בקליטה האוטומטית של השאלון (namesFromTranscriptText).
 export async function namesFromTranscript(text: string, ai = aiParseKvitelEmail): Promise<KvitelLineInput[]> {
-  const parsed = parseKvitelEmailText('', text)
-  if (parsed.lines.length && !parsed.leftover.length) return parsed.lines
-  const res = await ai('תמלול הקלטה', text).catch(() => null)
-  return res?.lines.length ? res.lines : parsed.lines
+  return (await namesFromTranscriptText(text, ai)).lines
+}
+
+// ── תמלול שאלונים פתוחים שעוד לא תומללו ──
+// שאלון טלפוני שנקלט לפני 10.12 (אז השמות נלקחו מהתמלול השגוי של ידע פון), או שהתמלול שלו נכשל בקליטה:
+// מתומלל עכשיו ב-ElevenLabs. רץ מנתיב ההחלמה (/api/cron/kvitel-recover?step=transcribe).
+//  - רק בקשה "לבדיקה" עם הקלטה ובלי תמלול שמור.
+//  - בלי שורות, או רק שורות אוטומטיות של ידע פון: השמות מהתמלול נכנסים במקומן (לבדיקה מול ההקלטה).
+//  - שורות שנערכו ידנית לא נדרסות: נשמר רק התמלול, לעיון ולאישור בכפתור.
+const AUTO_LINE = /תמלול אוטומטי של שאלון טלפוני/
+export interface TranscribeOpenResult { checked: number; transcribed: number; named: number; keptManual: number; failed: number }
+
+type OpenRow = { id: string; recording_url: string; raw_text: string | null; kvitel_request_lines: { id: string; flag_reason: string | null }[] }
+
+export async function transcribeOpenQuestionnaires(db: SupabaseClient, opts: { limit?: number; deadline?: number } = {}): Promise<TranscribeOpenResult> {
+  const out: TranscribeOpenResult = { checked: 0, transcribed: 0, named: 0, keptManual: 0, failed: 0 }
+  const { data, error } = await db.from('kvitel_requests')
+    .select('id, recording_url, raw_text, kvitel_request_lines(id, flag_reason)')
+    .eq('channel', 'email').eq('status', 'review').not('recording_url', 'is', null)
+    .not('raw_text', 'ilike', `%${TRANSCRIPT_MARK}%`)
+    .order('submitted_at', { ascending: false }).limit(opts.limit ?? 40)
+  if (error) { console.error('[kvitel-transcribe] list failed:', error.message); return out }
+  for (const r of (data ?? []) as unknown as OpenRow[]) {
+    if (opts.deadline && Date.now() > opts.deadline) break
+    out.checked++
+    const res = await transcribeRecording(db, r.recording_url, 60_000)
+    if ('error' in res) { out.failed++; console.error('[kvitel-transcribe] failed:', r.id, res.error); continue }
+    const text = res.text.trim()
+    const old = r.kvitel_request_lines ?? []
+    const replace = old.every(l => AUTO_LINE.test(l.flag_reason ?? ''))
+    const parsed = text && replace ? await namesFromTranscriptText(text) : { lines: [], flags: [] }
+    if (parsed.lines.length) {
+      // קודם החדשות ואחר כך מחיקת הישנות: כשל באמצע לא מוחק שמות
+      const { error: insErr } = await db.from('kvitel_request_lines').insert(parsed.lines.slice(0, 40).map((l, i) => {
+        const flag = ['מתמלול ElevenLabs, לבדוק מול ההקלטה', parsed.flags[i]].filter(Boolean).join(' · ')
+        return {
+          request_id: r.id, position: i, name: l.name, relation: l.relation, parent_name: l.parentName,
+          request_type: l.requestType, request_note: l.requestNote ?? null, flagged: true, flag_reason: flag,
+        }
+      }))
+      if (insErr) { out.failed++; console.error('[kvitel-transcribe] lines insert failed:', r.id, insErr.message); continue }
+      if (old.length) await db.from('kvitel_request_lines').delete().in('id', old.map(l => l.id))
+      out.named++
+    }
+    if (!replace) out.keptManual++
+    const note = parsed.lines.length ? 'סוג: שאלון טלפוני עם הקלטה · השמות מתמלול ElevenLabs, יש לבדוק מול ההקלטה'
+      : !text ? 'סוג: שאלון טלפוני עם הקלטה · לא נשמע דיבור בהקלטה: יש להאזין ולהקליד את השם'
+      : replace ? 'סוג: שאלון טלפוני עם הקלטה · לא זוהה שם בתמלול: יש להאזין להקלטה ולהקליד את השם'
+      : null
+    const { error: upErr } = await db.from('kvitel_requests')
+      .update({ raw_text: withTranscript(r.raw_text, 'email', text || '(לא נשמע דיבור)'), ...(note ? { note } : {}) }).eq('id', r.id)
+    if (upErr) { out.failed++; console.error('[kvitel-transcribe] update failed:', r.id, upErr.message); continue }
+    out.transcribed++
+  }
+  return out
 }

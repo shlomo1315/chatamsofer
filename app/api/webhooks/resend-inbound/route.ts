@@ -892,18 +892,15 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 
-  // ── קוויטלאך: מייל ל-k@ מפוענח לשמות ונכנס למסך /admin/kvitel ──
-  // גם מייל עם "קויטל" בנושא בכל תיבה אחרת (בפועל הם מגיעים ל-m@ ול-office@), אבל רק אם נמצא בו שם.
+  // ── קוויטלאך: רק מייל ל-k@ מפוענח לשמות ונכנס למסך /admin/kvitel ──
+  // ⚠️ 10.12: בלי זיהוי לפי נושא או תוכן בתיבות אחרות — זה שלף מיילים של המשרד כקוויטל.
+  // שאלון טלפוני עם הקלטה מתומלל כאן ב-ElevenLabs (handleKvitelEmail), והשמות מהתמלול.
   // מחוץ ל-isNew (כמו מכתבי הברכה למטה). כפילות נמנעת לפי message-id, גם כשאותו מייל נשלח לכמה תיבות.
   // המייל ממשיך לטיפול הרגיל ונשאר גם בתיבה.
   try {
     const { detectKvitelEmail, handleKvitelEmail } = await import('@/lib/kvitelEmail')
     const text = (plain && plain.trim()) ? plain : htmlToPlainText(html ?? '')
-    // תיבה לא מזוהה (נפל למשרד הראשי או ללא מחלקה): ייתכן ש-k@ המקורית אבדה בהעברה, ואז מזהים לפי התוכן
-    const kvitelBy = detectKvitelEmail({
-      recipients: [resolvedToEmail, ...candidates], subject, fromEmail: from.email, isOrgAddr,
-      text, unresolvedMailbox: !resolvedDept || resolvedDept === 'main',
-    })
+    const kvitelBy = detectKvitelEmail({ recipients: [resolvedToEmail, ...candidates] })
     if (kvitelBy) {
       const { extractAttachmentTexts, audioAttachmentUrl, unreadAttachments } = await import('@/lib/kvitelAttachments')
       const readTexts = await extractAttachmentTexts(attachmentFiles)
@@ -912,7 +909,6 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
         attachments: readTexts,
         recordingUrl: audioAttachmentUrl(attachments),
         mailbox: kvitelBy === 'mailbox',
-        viaContent: kvitelBy === 'content',
         unreadFiles: unreadAttachments(attachments, readTexts),
       })
       console.log('[resend-inbound] קוויטל:', r)

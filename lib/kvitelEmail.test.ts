@@ -75,31 +75,17 @@ describe('kvitelEmail', () => {
     expect(decodeEntities('זצוק&quot;ל &#39;א&#39; &amp;')).toBe('זצוק"ל \'א\' &')
   })
 
-  it('זיהוי מייל קוויטל לפי תיבה או נושא', () => {
-    const isOrgAddr = (a: string) => /@chasamsofer\.info$/.test(a)
-    const base = { recipients: ['m@chasamsofer.info'], fromEmail: 'ytigross@gmail.com', isOrgAddr }
-    expect(detectKvitelEmail({ ...base, subject: 'ברצוני לשלוח קויטל לציון' })).toBe('subject')
-    expect(detectKvitelEmail({ ...base, subject: 'קוויטל' })).toBe('subject')
-    expect(detectKvitelEmail({ ...base, subject: 'Re: קויטל' })).toBe('subject')
-    expect(detectKvitelEmail({ ...base, subject: 'השב: קויטל' })).toBe('subject')
-    expect(detectKvitelEmail({ ...base, subject: 'Fwd: קויטל' })).toBeNull()
-    expect(detectKvitelEmail({ ...base, subject: 'TR: קויטל' })).toBeNull()
-    expect(detectKvitelEmail({ ...base, subject: 'קויטל', fromEmail: 'office@chasamsofer.info' })).toBeNull()
-    expect(detectKvitelEmail({ ...base, subject: 'שאלה' })).toBeNull()
-    expect(detectKvitelEmail({ ...base, recipients: ['k@chasamsofer.info'], subject: 'שמות' })).toBe('mailbox')
+  it('מייל קוויטל = רק מייל ל-k@. נושא "קויטל" או שמות בתוכן בתיבה אחרת לא נשלפים', () => {
+    expect(detectKvitelEmail({ recipients: ['k@chasamsofer.info'] })).toBe('mailbox')
+    expect(detectKvitelEmail({ recipients: ['K@ChasamSofer.co.il'] })).toBe('mailbox')
+    expect(detectKvitelEmail({ recipients: ['k+abc@chasamsofer.info'] })).toBe('mailbox')
+    expect(detectKvitelEmail({ recipients: ['office@chasamsofer.info', 'k@chasamsofer.info'] })).toBe('mailbox')
+    expect(detectKvitelEmail({ recipients: ['m@chasamsofer.info'] })).toBeNull()
+    expect(detectKvitelEmail({ recipients: ['office@chasamsofer.info'] })).toBeNull()
+    expect(detectKvitelEmail({ recipients: ['copy@in.chasamsofer.info'] })).toBeNull()
+    expect(detectKvitelEmail({ recipients: ['kk@chasamsofer.info'] })).toBeNull()
   })
 
-  it('זיהוי לפי תוכן רק כשהתיבה לא מזוהה (Google מוסר רק את copy@)', () => {
-    const isOrgAddr = (a: string) => /@chasamsofer\.info$/.test(a)
-    const base = { recipients: ['copy@in.chasamsofer.info'], fromEmail: 'ytigross@gmail.com', isOrgAddr, subject: 'שמות' }
-    const names = 'משה בן שרה - רפואה\nדוד בן חנה - פרנסה'
-    expect(detectKvitelEmail({ ...base, text: names, unresolvedMailbox: true })).toBe('content')
-    expect(detectKvitelEmail({ ...base, text: names, unresolvedMailbox: false })).toBeNull()
-    expect(detectKvitelEmail({ ...base, text: names })).toBeNull()
-    expect(detectKvitelEmail({ ...base, text: 'שלום, מתי פתוח המשרד?', unresolvedMailbox: true })).toBeNull()
-    expect(detectKvitelEmail({ ...base, subject: 'Fwd: שמות', text: names, unresolvedMailbox: true })).toBeNull()
-    expect(detectKvitelEmail({ ...base, fromEmail: 'office@chasamsofer.info', text: names, unresolvedMailbox: true })).toBeNull()
-  })
 
   it('פילוח סוג המייל', () => {
     const n = (names: number, o: object = {}) => classifyKvitelMail({ names, hasRecording: false, hasFiles: false, auto: false, ...o })

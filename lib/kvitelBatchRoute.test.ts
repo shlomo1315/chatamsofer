@@ -9,19 +9,25 @@ let batches: { parsha: string; request_ids: string[] }[]
 let snapshot: KvitelRequestRow[]
 let parsha: string
 let insertFails = false
+let failSelect: number | null = null   // מספר הקבוצה (מ-0) שתיכשל בעדכון
+let selectCalls = 0
 
 vi.mock('@/lib/apiAuth', async () => {
   const { NextResponse } = await import('next/server')
   const requests = {
     update: (patch: { status: string }) => {
       let ids: string[] = []
+      let inLen = 0
       const q = {
-        in: (_: string, v: string[]) => { ids = v; return q },
+        in: (_: string, v: string[]) => { ids = v; inLen = v.length; return q },
         eq: (col: string, val: string) => {
           if (col === 'status') ids = ids.filter(id => status.get(id) === val)
           return q
         },
         select: async () => {
+          // כמו השער באמזון (10.12.2026): יותר מדי מזהים בכתובת אחת = 414
+          if (inLen > 100) return { data: null, error: { message: '414 Request-URI Too Large' } }
+          if (failSelect !== null && selectCalls++ === failSelect) return { data: null, error: { message: '502 Bad Gateway' } }
           ids.forEach(id => status.set(id, patch.status))
           return { data: ids.map(id => ({ id })), error: null }
         },
@@ -62,15 +68,21 @@ const row = (id: string): KvitelRequestRow => ({
   raw_text: null, recording_url: null, note: null, submitted_at: '2026-11-25T08:00:00Z', done_at: null,
   kvitel_request_lines: [{ id: `l${id}`, position: 0, name: 'מאיר', relation: 'ben', parent_name: 'רחל', request_type: 'refua', request_note: null, flagged: false, flag_reason: null }],
 })
-const ids = [UUID(1), UUID(2), UUID(3)]
+let ids = [UUID(1), UUID(2), UUID(3)]
 const close = () => POST({ json: async () => ({ ids }) } as never)
+const reset = (list: string[]) => {
+  ids = list
+  status = new Map(ids.map(id => [id, 'pending']))
+  snapshot = ids.map(row)
+}
 
 beforeEach(() => {
-  status = new Map(ids.map(id => [id, 'pending']))
+  reset([UUID(1), UUID(2), UUID(3)])
   batches = []
-  snapshot = ids.map(row)
   parsha = 'וישלח'
   insertFails = false
+  failSelect = null
+  selectCalls = 0
 })
 
 describe('סגירת מנה (POST /api/admin/kvitel/batches)', () => {
@@ -93,5 +105,22 @@ describe('סגירת מנה (POST /api/admin/kvitel/batches)', () => {
     insertFails = false
     expect((await close()).status).toBe(200)
     expect(batches).toHaveLength(1)
+  })
+
+  it('🔴 10.12.2026: מנה של 380 בקשות נסגרת (קודם — 414 מהשער ו"הסימון נכשל")', async () => {
+    reset(Array.from({ length: 380 }, (_, i) => UUID(i + 1)))
+    const res = await close()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ ok: true, updated: 380, recorded: true })
+    expect([...status.values()].every(s => s === 'done')).toBe(true)
+    expect(batches[0].request_ids).toHaveLength(380)
+  })
+
+  it('קבוצה אחת נכשלה באמצע: מה שכבר סומן חוזר ל"לא נשלח", ואין מנה חצויה', async () => {
+    reset(Array.from({ length: 380 }, (_, i) => UUID(i + 1)))
+    failSelect = 5
+    expect((await close()).status).toBe(500)
+    expect([...status.values()].every(s => s === 'pending')).toBe(true)
+    expect(batches).toHaveLength(0)
   })
 })

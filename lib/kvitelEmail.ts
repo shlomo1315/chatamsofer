@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { MAX_LINES, validateLine, type KvitelLineInput, type KvitelRequestType } from '@/lib/kvitel'
+import { MAX_LINES, normalizePhone, validateLine, type KvitelLineInput, type KvitelRequestType } from '@/lib/kvitel'
+import { withTranscript } from '@/lib/kvitelView'
 import { askClaudeJson } from '@/lib/kvitelAi'
 import { ingestKvitel, reprocessKvitelRequest, type KvitelSubmission } from '@/lib/kvitelIngest'
 import type { KvitelAttachmentText, UnreadAttachment } from '@/lib/kvitelAttachments'
@@ -34,16 +35,9 @@ export function isKvitelMailbox(recipients: string[]): boolean {
   })
 }
 
-// קוויטלאך מגיעים בפועל גם לתיבות אחרות (m@, office@) עם "קויטל" בנושא.
-// תשובה או העברה (Re:/Fwd:/השב) היא שרשור, לא בקשה חדשה.
-const KVITEL_SUBJECT = /קו?ויטל|kvit(e|i)l/i
-const FORWARD_SUBJECT = /^\s*(fw|fwd|tr|הועבר)\s*:/i
+// תשובה (Re:/השב) ל-k@: נקלטת, עם חיתוך הציטוט (bodyLines).
 const REPLY_SUBJECT = /^\s*(re|aw|השב|תשובה)\s*:/i
 const isReplySubject = (subject: string) => REPLY_SUBJECT.test(subject)
-// תשובה (Re:) עם "קויטל" בנושא נקלטת, עם חיתוך הציטוט (bodyLines). העברה (Fwd) בתיבה אחרת לא.
-export function isKvitelSubject(subject: string): boolean {
-  return KVITEL_SUBJECT.test(subject) && !FORWARD_SUBJECT.test(subject)
-}
 
 // תשובה אוטומטית או "תודה" בלבד: רק אלה לא נקלטים כבקשה לבדיקה ידנית. כל חשד אחר נקלט.
 const AUTO_SENDER = /^(mailer-daemon|postmaster|no-?reply|do-?not-?reply)@/i
@@ -56,20 +50,12 @@ export function isAutoReplyMail(m: { subject: string; text: string; fromEmail: s
   return !!body && body.length <= 40 && THANKS_ONLY.test(body)
 }
 
-// איך זוהה מייל קוויטל: לפי התיבה k@, לפי הנושא בתיבה אחרת, או לפי התוכן.
-// Resend מוסר רק את היעד הסופי כשתיבה מועברת (Google dual-delivery), ולכן k@ המקורית לפעמים אבודה.
-// מייל כזה ("לא ידוע לאיזו תיבה נשלח": unresolvedMailbox) נקלט אם בטקסט שלו יש שם בתבנית "X בן/בת Y".
-// כל הזיהויים חוץ מ-k@ נקלטים רק אם נמצא בהם שם (handleKvitelEmail). מייל מכתובת הארגון עצמו לא נקלט בהם.
-export function detectKvitelEmail(m: {
-  recipients: string[]; subject: string; fromEmail: string; isOrgAddr: (a: string) => boolean
-  text?: string; unresolvedMailbox?: boolean
-}): 'mailbox' | 'subject' | 'content' | null {
-  if (isKvitelMailbox(m.recipients)) return 'mailbox'
-  if (m.isOrgAddr(m.fromEmail.toLowerCase())) return null
-  if (isKvitelSubject(m.subject)) return 'subject'
-  if (m.unresolvedMailbox && m.text && !FORWARD_SUBJECT.test(m.subject) && !isReplySubject(m.subject)
-    && parseKvitelEmailText(m.subject, stripYedaPhoneNoise(decodeEntities(m.text))).lines.length > 0) return 'content'
-  return null
+// מייל קוויטל = רק מייל שנשלח לתיבה k@ (החלטת שלמה, 10.12).
+// ⚠️ עד 10.12 זוהו גם מיילים לתיבות אחרות: לפי "קויטל" בנושא, ולפי תוכן ("X בן Y") כשהתיבה "לא ידועה".
+// בפועל זה שלף מיילים של המשרד (יחוס, לידה, תקלות רישום) כבקשות קוויטל, ו-k@ לא אבדה אף פעם:
+// בבדיקה של 14 יום כל 60 מיילי k@ הגיעו עם to_email=k@. לכן אין זיהוי אחר.
+export function detectKvitelEmail(m: { recipients: string[] }): 'mailbox' | null {
+  return isKvitelMailbox(m.recipients) ? 'mailbox' : null
 }
 
 // פילוח מייל קוויטל לפי סוג, להצגה ולמיון במסך. נשמר בתחילת הערת הבקשה ("סוג: ...").
@@ -243,17 +229,19 @@ ${text.slice(0, MAX_TEXT)}`,
 
 // נקרא מ-webhook של Resend לכל מייל קוויטל (ראו detectKvitelEmail). בטוח לקריאה חוזרת (sourceRef = message-id).
 // מייל לתיבה k@ נקלט תמיד: בלי שם מפוענח (תמונה, קובץ לא נקרא, כשל AI) הוא נכנס כבקשה "לבדיקה ידנית"
-// עם המקור. חריג: תשובה אוטומטית ו"תודה" בלבד. מייל בתיבה אחרת (לפי הנושא) נקלט רק אם נמצא בו שם.
+// עם המקור. חריג: תשובה אוטומטית ו"תודה" בלבד.
 // קבצים מצורפים (Word, PDF, טקסט) מפוענחים כמו הגוף, והשמות מהגוף ומהקבצים מתאחדים לבקשה אחת.
 export interface KvitelEmailMessage {
   messageId: string; fromEmail: string; fromName: string | null; subject: string; text: string
   attachments?: KvitelAttachmentText[]
   // הקלטה מצורפת (שאלון טלפוני). מייל עם הקלטה נקלט לבדיקה גם כשלא נמצא בו שם, כי השם בהקלטה.
   recordingUrl?: string | null
+  // תמלול ההקלטה ב-ElevenLabs. undefined = עוד לא תומלל (handleKvitelEmail מתמלל), null = התמלול נכשל.
+  // ⚠️ השמות בשאלון נלקחים רק מהתמלול הזה, ולא מ"שם:" שבגוף המייל: זה התמלול של ידע פון,
+  // והוא שגוי כמעט תמיד ("סיפור אהבה סגול", "שואב אבק" במקום שם).
+  transcript?: string | null
   // המייל הגיע לתיבה k@: גם בלי שם מפוענח הוא נקלט כבקשה לבדיקה ידנית (חוץ מתשובה אוטומטית ו"תודה")
   mailbox?: boolean
-  // זוהה לפי התוכן בלבד (התיבה המקורית אבדה בהעברה): נקלט רק עם שם, ותמיד לבדיקה
-  viaContent?: boolean
   // קבצים מצורפים שלא נקראו (תמונה, doc, xls, גדול): הצוות פותח אותם במקור
   unreadFiles?: UnreadAttachment[]
 }
@@ -289,7 +277,7 @@ export async function handleKvitelEmail(db: SupabaseClient, m: KvitelEmailMessag
     .eq('channel', 'email').eq('source_ref', m.messageId)
   if (count) return { ok: true, duplicate: true }
 
-  const d = await decodeKvitelEmail(m)
+  const d = await decodeKvitelEmail(await withRecordingTranscript(db, m))
   if (!d) return { ok: true, skipped: 'no-names' }
   if (await sameMailRequest(db, d)) return { ok: true, duplicate: true }
   const parts = splitSubmission(d)
@@ -308,7 +296,7 @@ export async function reingestKvitelEmail(db: SupabaseClient, m: KvitelEmailMess
   const { data: cur } = await db.from('kvitel_requests').select('id, status')
     .eq('channel', 'email').eq('source_ref', m.messageId).maybeSingle()
   if (cur && cur.status !== 'pending' && cur.status !== 'review') return { ok: false, error: 'הבקשה כבר נשלחה לציון או בוטלה, ולכן לא נקלטת מחדש' }
-  const d = await decodeKvitelEmail(m)
+  const d = await decodeKvitelEmail(await withRecordingTranscript(db, m))
   if (!d) return { ok: false, error: 'לא נמצא במייל אף שם', noNames: true }
   const parts = splitSubmission(d)
   if (cur) {
@@ -337,9 +325,63 @@ async function sameMailRequest(db: SupabaseClient, d: KvitelSubmission): Promise
   return data ?? null
 }
 
+// תמלול ההקלטה ב-ElevenLabs לפני הפענוח, פעם אחת לכל מייל. כשל = null, והמייל נקלט לבדיקה בלי שמות.
+// ⚠️ import דינמי: kvitelTranscribe מייבא את הקובץ הזה.
+const INGEST_TRANSCRIBE_MS = 60_000
+async function withRecordingTranscript(db: SupabaseClient, m: KvitelEmailMessage): Promise<KvitelEmailMessage> {
+  if (!m.recordingUrl || m.transcript !== undefined) return m
+  const { transcribeRecording } = await import('@/lib/kvitelTranscribe')
+  const res = await transcribeRecording(db, m.recordingUrl, INGEST_TRANSCRIBE_MS).catch(() => ({ error: 'exception' }))
+  if ('error' in res) console.error('[kvitel-email] תמלול ההקלטה נכשל:', m.messageId, res.error)
+  return { ...m, transcript: 'text' in res ? res.text : null }
+}
+
+const TRANSCRIBED_FLAG = 'מתמלול ElevenLabs, לבדוק מול ההקלטה'
+
+/** שמות מתוך תמלול: תבנית ("פלוני בן פלונית"), ואם לא הכול פוענח, AI. כשל AI: מה שהתבנית מצאה. */
+export async function namesFromTranscriptText(text: string, ai = aiParseKvitelEmail): Promise<{ lines: KvitelLineInput[]; flags: (string | null)[] }> {
+  const p = parseKvitelEmailText('', text)
+  if (p.lines.length && !p.leftover.length) return { lines: p.lines, flags: p.flags }
+  const res = await ai('תמלול הקלטה של שאלון טלפוני', text).catch(() => null)
+  return res && res.lines.length >= p.lines.length ? res : { lines: p.lines, flags: p.flags }
+}
+
+// טלפון המתקשר מגוף המייל של ידע פון ("טלפון: 0556730186"). מזהה את הפונה, כדי שלא כל השאלונים
+// יתאחדו לפונה אחד (noreply@yeda-phone). מספר מחו"ל נשמר כמו שהוא.
+function questionnairePhone(text: string): string | null {
+  const raw = /^\s*טלפון:\s*([+\d][\d\s-]{6,20})\s*$/m.exec(text)?.[1] ?? ''
+  const digits = raw.replace(/\D/g, '')
+  return normalizePhone(digits) ?? (/^\d{9,15}$/.test(digits) ? digits : null)
+}
+
+// שאלון טלפוני (מייל של ידע פון עם הקלטה): השמות רק מתמלול ElevenLabs של ההקלטה, וכל שורה לבדיקה מולה.
+// "שם:" שבגוף המייל הוא התמלול של ידע פון, ושם לא מחפשים שמות.
+async function decodeQuestionnaire(m: KvitelEmailMessage, recordingUrl: string): Promise<KvitelSubmission> {
+  const transcript = (m.transcript ?? '').trim()
+  const parsed = transcript ? await namesFromTranscriptText(transcript) : { lines: [], flags: [] }
+  const lines = parsed.lines.slice(0, EMAIL_MAX_LINES)
+  const note = m.transcript === null || m.transcript === undefined
+    ? 'התמלול ב-ElevenLabs נכשל: יש להאזין להקלטה ולתמלל שוב (כפתור "תמלול") או להקליד את השם'
+    : !transcript ? 'לא נשמע דיבור בהקלטה: יש להאזין ולהקליד את השם'
+    : lines.length ? `השמות מתמלול ElevenLabs, יש לבדוק מול ההקלטה`
+    : 'לא זוהה שם בתמלול: יש להאזין להקלטה ולהקליד את השם'
+  const phone = questionnairePhone(m.text)
+  const base = `${m.subject}\n\n${m.text}`.slice(0, MAX_TEXT)
+  return {
+    channel: 'email', status: 'review',
+    phone, email: phone ? null : m.fromEmail, contactName: m.fromName,
+    lines, lineFlags: lines.map((_, i) => [TRANSCRIBED_FLAG, parsed.flags[i]].filter(Boolean).join(' · ')),
+    recordingUrl,
+    rawText: withTranscript(base, 'email', transcript || null),
+    sourceRef: m.messageId,
+    note: `${KVITEL_KIND_PREFIX}${KVITEL_KIND_LABEL.phone} · ${note}`,
+  }
+}
+
 // הפענוח עצמו: תבנית, ו-AI כשהתבנית לא מצאה או השאירה שורות. null = לא נמצא אף שם.
 async function decodeKvitelEmail(m: KvitelEmailMessage): Promise<KvitelSubmission | null> {
   m = { ...m, subject: decodeEntities(m.subject), text: stripYedaPhoneNoise(decodeEntities(m.text)) }
+  if (m.recordingUrl) return decodeQuestionnaire(m, m.recordingUrl)
   const files = (m.attachments ?? []).filter(a => a.text.trim())
   const sources = [m.text, ...files.map(f => f.text)]
   const all: ParsedKvitelEmail = { lines: [], flags: [], leftover: [] }
@@ -366,13 +408,12 @@ async function decodeKvitelEmail(m: KvitelEmailMessage): Promise<KvitelSubmissio
     else if (all.leftover.length) note = `נשארו ${all.leftover.length} שורות שלא פוענחו — יש לבדוק את המקור`
     if (!ai && all.leftover.length) note = `נשארו ${all.leftover.length} שורות שלא פוענחו (ה-AI נכשל) — יש לבדוק את המקור`
   }
-  const recordingUrl = m.recordingUrl || null
   // תמונה קטנה (לוגו בחתימה) לא נחשבת כשיש שמות; בלי שמות כל קובץ שלא נקרא נרשם.
   const unread = (m.unreadFiles ?? []).filter(f => !parsed.lines.length || !f.smallImage)
   const unreadList = unread.map(f => f.filename).join(', ')
   let manual = false
   let auto = false
-  if (!parsed.lines.length && !recordingUrl) {
+  if (!parsed.lines.length) {
     if (!m.mailbox) return null
     // תשובה אוטומטית לא נעלמת: נקלטת כבקשה מבוטלת עם המקור, כדי שיהיה אפשר לראות שהגיעה
     auto = isAutoReplyMail({ subject: m.subject, text: m.text, fromEmail: m.fromEmail, hasFiles: !!unread.length })
@@ -381,17 +422,13 @@ async function decodeKvitelEmail(m: KvitelEmailMessage): Promise<KvitelSubmissio
     note = auto ? 'תשובה אוטומטית או "תודה" בלבד, לא נדרש טיפול'
       : `${MANUAL_REVIEW_NOTE}: ${aiFailed ? 'ה-AI נכשל בפענוח המייל' : 'לא זוהו שמות במייל'}${unread.length ? `, קבצים שלא נקראו: ${unreadList}` : ''}. יש לקרוא את המקור`
   } else if (unread.length) note = `${note} · קבצים שלא נקראו: ${unreadList}`
-  if (m.viaContent) note = `זוהה לפי התוכן: לא ידוע לאיזו תיבה נשלח (ייתכן k@ שהועבר), יש לבדוק · ${note}`
-  if (recordingUrl) note = parsed.lines.length
-    ? `${note} · שאלון טלפוני: השם מהתמלול האוטומטי, יש לבדוק מול ההקלטה`
-    : 'שאלון טלפוני: לא זוהה שם בתמלול, יש להאזין להקלטה ולהקליד את השם'
   // יותר שמות ממה שנכנס לבקשה אחת: לא נבלעים בשקט, הבקשה עוברת לבדיקה.
   const truncated = found > EMAIL_MAX_LINES
   if (truncated) note = `נמצאו ${found} שמות, נקלטו ${EMAIL_MAX_LINES} הראשונים — יש לבדוק את המקור`
 
   const bodyNames = parseKvitelEmailText(m.subject, m.text).lines.length
   const kind = classifyKvitelMail({
-    names: parsed.lines.length, hasRecording: !!recordingUrl, hasFiles: !!(m.unreadFiles?.length || files.length), auto,
+    names: parsed.lines.length, hasRecording: false, hasFiles: !!(m.unreadFiles?.length || files.length), auto,
     fromFile: !bodyNames && files.length > 0 && parsed.lines.length > 0,
   })
   note = `${KVITEL_KIND_PREFIX}${KVITEL_KIND_LABEL[kind]} · ${note}`
@@ -400,10 +437,9 @@ async function decodeKvitelEmail(m: KvitelEmailMessage): Promise<KvitelSubmissio
     channel: 'email',
     // שורות שלא פוענחו → כל הבקשה לבדיקה, גם אם הסוכן לא סימן דבר.
     status: auto ? 'cancelled'
-      : manual || m.viaContent || note.includes('נשארו') || truncated || unread.length || recordingUrl ? 'review' : undefined,
+      : manual || note.includes('נשארו') || truncated || unread.length ? 'review' : undefined,
     email: m.fromEmail, contactName: m.fromName,
-    lines: parsed.lines, lineFlags: recordingUrl ? parsed.lines.map((_, i) => parsed.flags[i] || 'תמלול אוטומטי של שאלון טלפוני, לבדוק מול ההקלטה') : parsed.flags,
-    recordingUrl,
+    lines: parsed.lines, lineFlags: parsed.flags,
     rawText: manual
       ? `${m.subject}\nמאת: ${m.fromName ? `${m.fromName} ` : ''}<${m.fromEmail}>\n\n${fullText}${unread.length ? `\n\n[קבצים שלא נקראו]\n${unread.map(f => `${f.filename}${f.url ? ` ${f.url}` : ''}`).join('\n')}` : ''}`.slice(0, MAX_TEXT)
       : `${m.subject}\n\n${fullText}`.slice(0, MAX_TEXT),

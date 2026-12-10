@@ -6,7 +6,8 @@
 //           כל מייל כזה מורץ מחדש דרך נתיב הקליטה עצמו (/api/webhooks/resend-inbound), עם אירוע שחתום
 //           בסוד האמיתי של ה-webhook. לכן הוא נשמר, מנותב ונקלט בדיוק כמו מייל חי, בלי קוד מקביל.
 //   sync:   מיילי קוויטל שנשמרו אבל אין להם בקשה (למשל "no-names" לפני #898) נקלטים מחדש, כמו כפתור הסנכרון.
-// ברירת מחדל: replay ואז sync. ?dry=1 מציג מה יורץ ולא משנה כלום.
+//   transcribe: שאלונים טלפוניים "לבדיקה" שעוד לא תומללו מתומללים ב-ElevenLabs (lib/kvitelTranscribe).
+// ברירת מחדל: replay, sync ואז transcribe. ?dry=1 מציג מה יורץ ולא משנה כלום.
 //
 // ⚠️ אי-כפילות: שמירת המייל לפי message_id (ignoreDuplicates) והבקשה לפי source_ref.
 // ⚠️ מוגן ב-CRON_SECRET ונכשל-סגור, כמו שאר נקודות ה-cron. רק מיילי k@ מורצים מחדש, לא תיבות אחרות.
@@ -19,6 +20,7 @@ import { signSvixHeaders } from '@/lib/svix'
 import { isKvitelMailbox } from '@/lib/kvitelEmail'
 import { recipientsFromReceivingGet, type AuditResendItem } from '@/lib/kvitelResendAudit'
 import { syncMails } from '@/lib/kvitelMailSync'
+import { transcribeOpenQuestionnaires } from '@/lib/kvitelTranscribe'
 import { POST as inboundWebhook } from '@/app/api/webhooks/resend-inbound/route'
 
 export const dynamic = 'force-dynamic'
@@ -44,8 +46,9 @@ export async function GET(request: NextRequest) {
   const started = Date.now()
   const out: Record<string, unknown> = {}
 
-  if (step !== 'sync') out.replay = await replay(db, since, dry, started)
-  if (step !== 'replay' && !dry) {
+  const runs = (s: string) => !step || step === s
+  if (runs('replay')) out.replay = await replay(db, since, dry, started)
+  if (runs('sync') && !dry) {
     const total = { created: 0, noNames: 0, failed: 0, skipped: 0, batches: 0 }
     let before: string | null = sp.get('before')
     let done = false
@@ -58,6 +61,8 @@ export async function GET(request: NextRequest) {
     }
     out.sync = { ...total, done, next: done ? null : before }
   }
+  // שאלונים טלפוניים פתוחים שעוד לא תומללו ב-ElevenLabs (נקלטו לפני 10.12, או שהתמלול נכשל בקליטה)
+  if (runs('transcribe') && !dry) out.transcribe = await transcribeOpenQuestionnaires(db, { deadline: started + BUDGET_MS })
   console.log('[kvitel-recover]', JSON.stringify(out))
   return NextResponse.json(out, { headers: { 'Cache-Control': 'no-store' } })
 }
