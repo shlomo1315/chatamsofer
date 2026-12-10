@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { Check, FileText, Loader2 } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import { kvitelExportLines, type KvitelRequestRow } from '@/lib/kvitelQuery'
-import { pendingForPrint } from '@/lib/kvitelView'
+import { patchKvitelStatus, pendingForPrint } from '@/lib/kvitelView'
 import { KvitelSheet, downloadKvitel } from './KvitelPreview'
 
 // הדפסת הקוויטלאך החדשים: כל הבקשות שבסטטוס "לא נשלח" (חדשות שאושרו ועוד לא נשלחו).
@@ -19,8 +19,10 @@ export default function PrintNewDialog({ open, onClose, rows, canEdit, onDone }:
   onDone: (message: string) => void
 }) {
   // ה-id-ים והשורות נקבעים יחד, כדי שהסימון יתאים בדיוק למה שהודפס
+  // ⚠️ בקשה "לבדיקה" מגיעה לכאן כ-pending עם needsReview (KvitelRequests). היא לא נכנסת לקובץ
+  // (print-file טוען רק pending אמיתי), ולכן גם לא תסומן "נשלח לציון" בלי שהודפסה ואושרה.
   const printed = useMemo(() => {
-    const list = pendingForPrint(rows)
+    const list = pendingForPrint(rows.filter(r => !r.needsReview))
     return { ids: list.map(r => r.id), lines: kvitelExportLines(list) }
   }, [rows])
   const [asked, setAsked] = useState(false)
@@ -51,15 +53,10 @@ export default function PrintNewDialog({ open, onClose, rows, canEdit, onDone }:
     setBusy(true)
     setError('')
     try {
-      const res = await fetch('/api/admin/kvitel/requests', {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: printed.ids, status: 'done' }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) { setError(data.error || 'הסימון נכשל'); return }
+      const res = await patchKvitelStatus(printed.ids, 'done')
+      if ('error' in res) { setError(res.error); return }
       setAsked(false)
-      onDone(`${data.updated} בקשות סומנו "נשלח לציון"`)
-    } catch {
-      setError('הסימון נכשל. בדוק את החיבור ונסה שוב.')
+      onDone(`${res.updated} בקשות סומנו "נשלח לציון"`)
     } finally {
       setBusy(false)
     }

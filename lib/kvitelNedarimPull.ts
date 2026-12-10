@@ -3,6 +3,7 @@ import { getServiceClient } from './apiAuth'
 import { KVITEL_REQUEST_TYPES, MAX_LINES, personKey, type KvitelLineInput, type KvitelRelation } from './kvitel'
 import { ingestKvitel, reprocessKvitelRequest } from './kvitelIngest'
 import { parseNedarimKvitel, rawToRecord, type ParsedNedarimKvitel } from './kvitelNedarim'
+import { formLayout, type FormLayout } from './kvitelNedarimForm'
 import { SAMPLE_FIELDS, fetchRows, getPullConfig, isFieldName, readJson, writeJson, type NedarimRow } from './gilyonotNedarimPull'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -93,6 +94,9 @@ type Tok = { kind: 'name' | 'relation' | 'request'; v: string }
  * שורה מלאה ("משה בן שרה") וטקסט ארוך נכנסים לטקסט החופשי, והרשומה המלאה נשמרת ב-rawText.
  */
 export function autoKvitelBody(row: NedarimRow): Record<string, string> {
+  // טופס עם שדות בן/בת: לפי המיקום (שם, בן/בת, שם האם ברצף; FieldNMax לאדם ה-N). ראו kvitelNedarimForm.
+  const layout = formLayout(row)
+  if (layout?.persons.length) return positionalBody(layout)
   const body: Record<string, string> = { ClientName: '', Phone: '', Mail: '', Comments: '' }
   const free: string[] = []
   const toks: Tok[] = []
@@ -164,6 +168,27 @@ export function autoKvitelBody(row: NedarimRow): Record<string, string> {
   return body
 }
 
+/** גוף לפי מיקום השדות: כל אדם בשורה משלו עם הבקשה שלו בלבד. */
+function positionalBody(layout: FormLayout): Record<string, string> {
+  const body: Record<string, string> = { ClientName: '', Phone: '', Mail: '', Comments: '' }
+  const free: string[] = []
+  for (const { value: v } of layout.rest) {
+    if (EMAIL_RE.test(v)) { if (!body.Mail) body.Mail = v }
+    else if (PHONE_RE.test(v)) { if (!body.Phone) body.Phone = v }
+    else if (NAME_LINE_RE.test(v) && v.split(/\s+/).length <= 8) free.push(v)
+    else if (!body.ClientName && NAME_RE.test(v) && v.split(/\s+/).length <= 4) body.ClientName = v
+  }
+  layout.persons.slice(0, MAX_LINES).forEach((p, i) => {
+    const n = i + 1
+    Object.assign(body, { [`name${n}`]: p.name, [`mother${n}`]: p.mother, [`relation${n}`]: p.relation, [`request${n}`]: p.request })
+  })
+  body.Comments = free.join('\n')
+  // בקשה שאין אדם במקום שלה (למשל "בקשה 2" כשמולא אדם אחד): לא מודבקת לאדם אחר. נשארת לבדיקה (parseBody).
+  if (layout.orphanRequests.length) body[ORPHAN_KEY] = layout.orphanRequests.map(o => `בקשה ${o.n}: ${o.text}`).join(' / ')
+  return body
+}
+const ORPHAN_KEY = 'OrphanRequests'
+
 /** מה שנשמר כמקור: כל העמודות של הרשומה כמו שנדרים החזירו, כדי שאפשר יהיה לראות ולעבד מחדש. */
 export function rawRowText(row: NedarimRow): string {
   return Object.entries(row)
@@ -186,7 +211,12 @@ export function nedarimCreatedAt(v: unknown): string | null {
 
 /** מפענח גוף שנבנה מהרשומה (שורות מובנות וגם טקסט חופשי, כמו בקליטה הישירה). */
 function parseBody(body: Record<string, string>, row: NedarimRow): ParsedNedarimKvitel {
-  const p = parseNedarimKvitel(body)
+  const { [ORPHAN_KEY]: orphans, ...rest } = body
+  const p = parseNedarimKvitel(rest)
+  if (orphans && p.lines.length) {
+    const i = p.lines.length - 1
+    p.flags[i] = [p.flags[i], `בטופס יש בקשה בלי שם מתאים, לבדוק: ${orphans.slice(0, 200)}`].filter(Boolean).join(' · ')
+  }
   p.sourceRef = row.ID ? `nedarim-form:${row.ID}` : null
   p.rawText = rawRowText(row)
   return p
@@ -340,7 +370,7 @@ const MAX_REPROCESS = 100
 // השלמת פרטי הבקשה זולה (עדכון שדה), ולכן כל הבקשות הפתוחות בהרצה אחת
 const MAX_FILL = 1000
 
-export interface KvitelReprocessResult { ok: boolean; checked: number; fixed: number; notes: number; noRequest: number; completed: number; stillEmpty: number; missing: number; error?: string }
+export interface KvitelReprocessResult { ok: boolean; checked: number; fixed: number; notes: number; noRequest: number; completed: number; stillEmpty: number; missing: number; repaired?: number; error?: string }
 
 type ReLine = { id: string; position?: number | null; name: string; relation: KvitelRelation; parent_name: string | null; request_type?: string | null; request_note: string | null }
 const hasRequest = (l: ReLine) => !!(l.request_note || l.request_type)
@@ -381,14 +411,20 @@ export async function reprocessKvitelFromNedarim(dbArg?: SupabaseClient): Promis
   const c = await getReadyConfig(db)
   if (!c) return { ...out, ok: false, error: 'צריך קודם להגדיר מוסד, מפתח וטופס' }
   const { data, error } = await db.from('kvitel_requests')
-    .select('id, source_ref, status, raw_text, kvitel_request_lines(id, position, name, relation, parent_name, request_type, request_note)').eq('channel', 'nedarim')
+    .select('id, source_ref, status, raw_text, note, kvitel_request_lines(id, position, name, relation, parent_name, request_type, request_note)').eq('channel', 'nedarim')
     .order('submitted_at', { ascending: false }).limit(1000)
   if (error) return { ...out, ok: false, error: 'קריאת הבקשות נכשלה' }
   const rows = (data ?? []) as unknown as ReRow[]
 
+  // 0. בקשות שהפענוח הישן שבר (בת שבע / בן ציון, שם ושם אם הפוכים): השורות מוחלפות בפענוח לפי מיקום.
+  //    לפני שלב 1, כדי שלא יתווספו שמות נכונים לצד השבורים.
+  const rep = await repairRows(db, rows)
+  if ('error' in rep) return { ...out, ok: false, error: rep.error }
+  out.repaired = rep.ids.length
+  const done = new Set<string>(rep.ids)
+
   // 1. השלמה מהמקור השמור: שמות שחסרים בבקשה פתוחה, וקליטה ישירה בלי שמות
   let budget = MAX_REPROCESS
-  const done = new Set<string>()
   for (const r of rows) {
     if (budget <= 0) break
     const stored = r.kvitel_request_lines ?? []
@@ -447,6 +483,92 @@ export async function reprocessKvitelFromNedarim(dbArg?: SupabaseClient): Promis
     if (s.lines) out.fixed++; else out.stillEmpty++
   }
   return out
+}
+
+// ── תיקון בקשות שהפענוח הישן שבר ──
+// ⚠️ עד 10.12 ערך כמו "בת שבע" או "בן ציון" נחשב שורה מלאה, והאנשים בטופס התערבבו:
+// "ברכה בת שבע" במקום "רפאל מאיר אליהו בן ברכה בת שבע", "רבקה בן אלחנן" במקום "אלחנן בן רבקה".
+// מתקנים רק בקשה פתוחה עם "חתימה" של הבאג. תיקון ידני (שם שלא מופיע בטופס) ושם שהוסר ככפילות לא נוגעים בהם.
+const REPAIR_NOTE = 'השמות תוקנו אוטומטית לפי מבנה הטופס בנדרים (10.12)'
+
+/** האם השורות השמורות נושאות סימן של הפענוח השבור, ביחס לאנשים שבטופס. */
+export function brokenStoredLines(stored: Pick<ReLine, 'name' | 'parent_name'>[], record: NedarimRow): boolean {
+  const layout = formLayout(record)
+  if (!layout?.persons.length) return false
+  if (!stored.length) return true
+  const names = new Set(layout.persons.map(p => p.name).filter(Boolean))
+  const mothers = new Set(layout.persons.map(p => p.mother).filter(Boolean))
+  // חלקים של ערך שיש בו "בת"/"בן" ("בת שבע" → "שבע"; "ברכה בת שבע" → "ברכה", "שבע"): כך נראה השבר
+  const fragments = new Set([...names, ...mothers].flatMap(v => {
+    const m = /^(.*?)\s*(?:^|\s)(?:בת|בן)\s+(.+)$/.exec(v)
+    return m ? [m[1].trim(), m[2].trim()].filter(Boolean) : []
+  }))
+  // שם שלא מופיע בשום מקום בטופס (גם לא כחלק מטקסט): הוקלד ידנית במסך, ולא דורסים
+  const texts = Object.entries(record).filter(([k]) => /^Field\d+(Max)?$/.test(k)).map(([, v]) => String(v ?? ''))
+  const typedByHand = (v: string) => !!v && !texts.some(t => t.includes(v))
+  if (stored.some(l => typedByHand((l.name ?? '').trim()) || typedByHand((l.parent_name ?? '').trim()))) return false
+  return stored.some(l => {
+    const name = (l.name ?? '').trim(), parent = (l.parent_name ?? '').trim()
+    if (!parent && layout.persons.some(p => p.name === name && p.mother)) return true
+    if (fragments.has(name) || fragments.has(parent)) return true
+    if (mothers.has(name) && !names.has(name)) return true
+    if (names.has(parent) && !mothers.has(parent)) return true
+    return false
+  })
+}
+
+type RepairRow = ReRow & { note?: string | null }
+async function repairRows(db: SupabaseClient, rows: RepairRow[]): Promise<{ ids: string[] } | { error: string }> {
+  const ids: string[] = []
+  for (const r of rows) {
+    if (!isOpen(r.status) || !r.source_ref?.startsWith(FORM_REF) || !r.raw_text) continue
+    const record = rawToRecord(r.raw_text)
+    const stored = [...(r.kvitel_request_lines ?? [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    if (!brokenStoredLines(stored, record)) continue
+    const p = mapKvitelRow(record, EMPTY_CONFIG)
+    if (!p.lines.length) continue
+    // בקשה (פרטים) שלא במקור השמור (הושלמה מאוחר יותר מנדרים): נלקחת מהשורה הישנה עם אותו שם או שם אם,
+    // ואם לכל השורות הישנות הייתה אותה בקשה — ממנה.
+    const reqOf = (l: ReLine) => ({ request_type: l.request_type ?? '', request_note: l.request_note ?? null })
+    const uniform = new Set(stored.map(l => JSON.stringify(reqOf(l)))).size === 1 && stored.length ? reqOf(stored[0]) : null
+    const seen = new Set<string>()
+    const lines = p.lines.map((l, i) => ({ l, flag: p.flags[i] ?? null })).filter(({ l }) => {
+      const k = personKey(l); if (seen.has(k)) return false; seen.add(k); return true
+    })
+    const rowsToInsert = lines.slice(0, MAX_LINES).map(({ l, flag }, i) => {
+      const old = stored.find(o => o.name === l.name || o.parent_name === l.parentName || o.name === l.parentName)
+      const fill = l.requestType || l.requestNote ? null : (old && hasRequest(old) ? reqOf(old) : uniform)
+      return {
+        request_id: r.id, position: i, name: l.name, relation: l.relation, parent_name: l.parentName,
+        request_type: fill?.request_type ?? l.requestType, request_note: fill?.request_note ?? l.requestNote ?? null,
+        flagged: !!flag, flag_reason: flag,
+      }
+    })
+    // קודם החדשות ואחר כך מחיקת הישנות: כשל באמצע לא מוחק שמות
+    const { error: insErr } = await db.from('kvitel_request_lines').insert(rowsToInsert)
+    if (insErr) return { error: 'תיקון השמות נכשל' }
+    if (stored.length) {
+      const { error: delErr } = await db.from('kvitel_request_lines').delete().in('id', stored.map(l => l.id))
+      if (delErr) return { error: 'תיקון השמות נכשל' }
+    }
+    const note = [r.note, REPAIR_NOTE].filter(Boolean).join(' · ')
+    await db.from('kvitel_requests').update({ note }).eq('id', r.id)
+    ids.push(r.id)
+  }
+  return { ids }
+}
+
+/** התיקון לבד (בלי פנייה לנדרים): רץ אחרי כל משיכה שעתית. */
+export async function repairKvitelNedarimParses(dbArg?: SupabaseClient): Promise<{ repaired: number; error?: string }> {
+  const db = dbArg ?? getServiceClient()
+  if (!db) return { repaired: 0, error: 'השרת אינו מוגדר' }
+  const { data, error } = await db.from('kvitel_requests')
+    .select('id, source_ref, status, raw_text, note, kvitel_request_lines(id, position, name, relation, parent_name, request_type, request_note)')
+    .eq('channel', 'nedarim').in('status', ['pending', 'review']).like('source_ref', `${FORM_REF}%`)
+    .order('submitted_at', { ascending: false }).limit(1000)
+  if (error) return { repaired: 0, error: 'קריאת הבקשות נכשלה' }
+  const res = await repairRows(db, (data ?? []) as unknown as RepairRow[])
+  return 'error' in res ? { repaired: 0, error: res.error } : { repaired: res.ids.length }
 }
 
 /** רשומות טופס לפי ID, במנות של 200 מה-ID הנמוך ועד הגבוה (ולא קריאה לכל בקשה). */

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const stt = vi.hoisted(() => ({ transcribeHebrew: vi.fn() }))
+const stt = vi.hoisted(() => ({ transcribeHebrewDetailed: vi.fn() }))
 vi.mock('@/lib/elevenStt', () => stt)
 
 import { audioMime, loadRecording, namesFromTranscript, transcribeRecording, transcriptOf, withTranscript, TRANSCRIPT_MARK } from './kvitelTranscribe'
@@ -10,7 +10,7 @@ function fakeDb(file: Blob | null) {
   return { db: { storage: { from: vi.fn(() => ({ download })) } } as never, download }
 }
 
-beforeEach(() => stt.transcribeHebrew.mockReset())
+beforeEach(() => stt.transcribeHebrewDetailed.mockReset())
 
 describe('transcriptOf / withTranscript', () => {
   it('בבקשת מייל התמלול נשמר אחרי גוף המייל ולא דורס אותו', () => {
@@ -74,16 +74,22 @@ describe('loadRecording', () => {
 
 describe('transcribeRecording', () => {
   it('שולח ל-ElevenLabs עם סוג הקובץ ומחזיר את הטקסט', async () => {
-    stt.transcribeHebrew.mockResolvedValue('משה בן שרה לרפואה')
+    stt.transcribeHebrewDetailed.mockResolvedValue({ ok: true, text: 'משה בן שרה לרפואה' })
     const { db } = fakeDb(new Blob([new Uint8Array([1])]))
     expect(await transcribeRecording(db, 'kvitel/r.mp3')).toEqual({ text: 'משה בן שרה לרפואה' })
-    expect(stt.transcribeHebrew).toHaveBeenCalledWith(expect.any(ArrayBuffer), expect.objectContaining({ mimeType: 'audio/mpeg', filename: 'r.mp3' }))
+    expect(stt.transcribeHebrewDetailed).toHaveBeenCalledWith(expect.any(ArrayBuffer), expect.objectContaining({ mimeType: 'audio/mpeg', filename: 'r.mp3' }))
   })
 
   it('כשל של ElevenLabs מחזיר הודעה ברורה', async () => {
-    stt.transcribeHebrew.mockResolvedValue(null)
+    stt.transcribeHebrewDetailed.mockResolvedValue({ ok: false, error: 'ElevenLabs החזיר שגיאה 500' })
     const { db } = fakeDb(new Blob([new Uint8Array([1])]))
     expect(await transcribeRecording(db, 'kvitel/r.mp3')).toEqual({ error: expect.stringContaining('ElevenLabs') })
+  })
+
+  it('הקלטה שקטה אינה תקלה: טקסט ריק', async () => {
+    stt.transcribeHebrewDetailed.mockResolvedValue({ ok: true, text: '' })
+    const { db } = fakeDb(new Blob([new Uint8Array([1])]))
+    expect(await transcribeRecording(db, 'kvitel/r.mp3')).toEqual({ text: '' })
   })
 })
 

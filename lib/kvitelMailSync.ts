@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { KVITEL_MAILBOX, detectKvitelEmail, isKvitelMailbox, isKvitelSubject, reingestKvitelEmail } from '@/lib/kvitelEmail'
+import { KVITEL_MAILBOX, isKvitelMailbox, reingestKvitelEmail } from '@/lib/kvitelEmail'
 import { audioAttachmentUrl, storedAttachmentTexts, unreadAttachments } from '@/lib/kvitelAttachments'
 import { mailPlainText } from '@/lib/kvitelMailDecode'
 
@@ -16,13 +16,8 @@ export type MailRow = {
   attachments?: { filename?: string | null; mimeType?: string | null; url?: string | null; size?: number | null }[] | null
 }
 
-// מייל בלי תיבה מזוהה (משרד ראשי או בלי מחלקה): k@ המקורית אולי אבדה בהעברה, ולכן מזהים גם לפי התוכן
-// (כמו בקליטה החיה, ב-detectKvitelEmail), כדי שהסנכרון ימצא גם מיילים שנקלטו לפני התיקון.
-export const isKvitelMail = (m: Pick<MailRow, 'to_email' | 'subject'> & Partial<MailRow>) =>
-  !!detectKvitelEmail({
-    recipients: [String(m.to_email ?? '')], subject: String(m.subject ?? ''), fromEmail: String(m.from_email ?? ''),
-    isOrgAddr: () => false, text: mailPlainText(m.plain_text, m.html), unresolvedMailbox: !m.department || m.department === 'main',
-  })
+// מייל קוויטל = מייל שנשלח ל-k@ בלבד (כמו בקליטה החיה, detectKvitelEmail). בלי זיהוי לפי נושא או תוכן.
+export const isKvitelMail = (m: Pick<MailRow, 'to_email'>) => isKvitelMailbox([String(m.to_email ?? '')])
 
 // הקבצים המצורפים (Word, PDF) נקראים מהדלי, כמו בקליטה החיה, וההקלטה נשמרת לבקשה
 export const toMessage = async (db: SupabaseClient, m: MailRow) => {
@@ -34,7 +29,6 @@ export const toMessage = async (db: SupabaseClient, m: MailRow) => {
     attachments,
     recordingUrl: audioAttachmentUrl(files),
     mailbox: isKvitelMailbox([String(m.to_email ?? '')]),
-    viaContent: !isKvitelMailbox([String(m.to_email ?? '')]) && !isKvitelSubject(String(m.subject ?? '')),
     unreadFiles: unreadAttachments(files, attachments),
   }
 }
@@ -42,7 +36,7 @@ export const toMessage = async (db: SupabaseClient, m: MailRow) => {
 // מנה אחת של סנכרון. מייל שכבר יש לו בקשה מדולג (בלי כפילות), וכשל במייל אחד לא עוצר את השאר.
 export async function syncMails(db: SupabaseClient, before: string | null) {
   let q = db.from('inbound_emails').select(MAIL_COLS)
-    .or(`to_email.ilike.${KVITEL_MAILBOX},to_email.ilike.k@%,to_email.ilike.k+%,subject.ilike.%ויטל%,subject.ilike.%kvit%,department.is.null,department.eq.main`)
+    .or(`to_email.ilike.${KVITEL_MAILBOX},to_email.ilike.k@%,to_email.ilike.k+%`)
     .not('message_id', 'is', null)
     .order('received_at', { ascending: false }).limit(SYNC_SCAN)
   if (before) q = q.lt('received_at', before)

@@ -305,7 +305,12 @@ export default function KvitelClient({ allRows, filters, canEdit, tabs, onReload
   const rows = useMemo(() => byKvitelTab(scoped, tab, approvedHere), [scoped, tab, approvedHere])
   // תיבת הבחירה בראש השורה (צרה) ועמודת הפעולות בסופה. ':v2' מאפס רוחב שנשמר לפני הסידור החדש
   const tc = useTableColumns<ColKey, KvitelRequestRow>('kvitel', COLUMNS, { sortFilter: { mode: 'client', rows }, leadCol: canEdit, extraCols: 1, extraWeight: 0.5, idSuffix: ':v2' })
-  const pg = useTablePagination(tc.rows)
+  // 🔴 העמוד מתאפס רק כשהסינון/החיפוש/המיון/הלשונית משתנים — לא כשהרשימה עצמה משתנה.
+  // בלי המפתח, כל מחיקת שם או בקשה (וגם הרענון כל 15 שניות כשנכנסה בקשה חדשה) שינתה את אורך
+  // הרשימה והחזירה לעמוד 1. עמוד שנשאר מעבר לסוף נצמד לאחרון (safePage ב-useTablePagination).
+  const pg = useTablePagination(tc.rows, {
+    resetKey: JSON.stringify([tab, channel, type, q, source, withRecording, filters.from, filters.to, tc.viewKey]),
+  })
 
   const stageLines = (st: KvitelStatus) => scoped.filter(r => r.status === st).reduce((n, r) => n + r.kvitel_request_lines.length, 0)
   const lineCount = useMemo(() => rows.reduce((n, r) => n + r.kvitel_request_lines.length, 0), [rows])

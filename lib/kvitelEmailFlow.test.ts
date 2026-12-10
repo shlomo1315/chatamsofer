@@ -49,7 +49,7 @@ function fakeDb() {
   return db as unknown as SupabaseClient & { tables: Record<string, Row[]> }
 }
 
-const mail = (o: Partial<{ messageId: string; subject: string; text: string; attachments: KvitelAttachmentText[]; recordingUrl: string; fromEmail: string; mailbox: boolean; unreadFiles: UnreadAttachment[] }>) => ({
+const mail = (o: Partial<{ messageId: string; subject: string; text: string; attachments: KvitelAttachmentText[]; recordingUrl: string; transcript: string | null; fromEmail: string; mailbox: boolean; unreadFiles: UnreadAttachment[] }>) => ({
   messageId: '<m1@mail>', fromEmail: 'Donor@Gmail.com', fromName: 'משפחת כהן', subject: 'שמות לתפילה', text: '', ...o,
 })
 
@@ -313,10 +313,11 @@ describe('שאלון טלפוני עם הקלטה מצורפת (ידע פון)',
   let db: ReturnType<typeof fakeDb>
   beforeEach(() => { db = fakeDb() })
   const rec = 'https://x.supabase.co/storage/v1/object/public/documents/mail/a/0_rec.wav'
-  const yeda = (text: string) => mail({ subject: 'התקבל נתון חדש בשלוחת שאלון 1.1.5.2-קוויטל', text, recordingUrl: rec })
+  const yeda = (text: string, transcript?: string | null) =>
+    mail({ subject: 'התקבל נתון חדש בשלוחת שאלון 1.1.5.2-קוויטל', text, recordingUrl: rec, ...(transcript !== undefined ? { transcript } : {}) })
 
-  it('תמלול בלי שם: נוצרת בקשה לבדיקה עם ההקלטה ובלי שורות', async () => {
-    const r = await handleKvitelEmail(db, yeda('שם: why the same sky the recession'))
+  it('השם רק מתמלול ElevenLabs: "שם:" של ידע פון בגוף המייל לא נקלט', async () => {
+    const r = await handleKvitelEmail(db, yeda('שם: משה בן יהודית', 'why the same sky the recession'))
     expect(r).toMatchObject({ ok: true, status: 'review' })
     const [req] = db.tables.kvitel_requests
     expect(req).toMatchObject({ status: 'review', recording_url: rec })
@@ -324,12 +325,29 @@ describe('שאלון טלפוני עם הקלטה מצורפת (ידע פון)',
     expect(db.tables.kvitel_request_lines ?? []).toHaveLength(0)
   })
 
-  it('תמלול עם שם: השם נקלט עם סימון לבדיקה מול ההקלטה', async () => {
-    await handleKvitelEmail(db, yeda('משה בן יהודית'))
+  it('תמלול עם שם: השם והבקשה נקלטים, מסומנים לבדיקה מול ההקלטה, והתמלול נשמר', async () => {
+    await handleKvitelEmail(db, yeda('שם: סיפור אהבה סגול', 'משה בן יהודית לרפואה שלמה'))
     const [req] = db.tables.kvitel_requests
     expect(req).toMatchObject({ status: 'review', recording_url: rec })
-    expect(db.tables.kvitel_request_lines[0]).toMatchObject({ name: 'משה', flagged: true })
-    expect(String(db.tables.kvitel_request_lines[0].flag_reason)).toContain('לבדוק מול ההקלטה')
+    expect(db.tables.kvitel_request_lines).toHaveLength(1)
+    expect(db.tables.kvitel_request_lines[0]).toMatchObject({ name: 'משה', parent_name: 'יהודית', request_type: 'refua', flagged: true })
+    expect(String(db.tables.kvitel_request_lines[0].flag_reason)).toContain('ElevenLabs')
+    expect(String(req.raw_text)).toContain('[תמלול ההקלטה]\nמשה בן יהודית לרפואה שלמה')
+    expect(String(req.note)).toContain('שאלון טלפוני')
+  })
+
+  it('התמלול נכשל (או ההקלטה לא נטענה): נקלט לבדיקה עם הסבר, בלי שורות', async () => {
+    await handleKvitelEmail(db, yeda('שם: x', null))
+    // בלי תמלול מוכן: מנסה לתמלל, ההקלטה לא נטענת (אין דלי במסד המדומה)
+    await handleKvitelEmail(db, { ...yeda('שם: x'), messageId: '<m2@mail>' })
+    expect(db.tables.kvitel_requests).toHaveLength(2)
+    for (const req of db.tables.kvitel_requests) expect(String(req.note)).toContain('התמלול ב-ElevenLabs נכשל')
+    expect(db.tables.kvitel_request_lines ?? []).toHaveLength(0)
+  })
+
+  it('הפונה מזוהה לפי טלפון המתקשר, ולא כולם תחת noreply של ידע פון', async () => {
+    await handleKvitelEmail(db, { ...yeda('טלפון: 0556730186\nשם: x', 'דוד בן שרה'), fromEmail: 'noreply@yeda-phone.co.il' })
+    expect(db.tables.kvitel_requests[0]).toMatchObject({ contact_phone: '0556730186', contact_email: null })
   })
 
   it('אותו שאלון פעמיים: בקשה אחת', async () => {
@@ -417,12 +435,6 @@ describe('מייל ל-k@ שלא נאבד בשקט (נתוני דמה)', () => {
     expect(rows).toHaveLength(2)
     expect(rows.every(r => r.status === 'cancelled')).toBe(true)
     expect(String(rows[0].note)).toContain('סוג: תשובה אוטומטית')
-  })
-
-  it('זיהוי לפי תוכן (k@ אבדה בהעברה): רשימת שמות נקלטת לבדיקה, בלי שמות לא נקלטת', async () => {
-    const r = await handleKvitelEmail(db, mail({ subject: 'שמות', text: 'משה בן שרה', viaContent: true }))
-    expect(r.status).toBe('review')
-    expect(String(db.tables.kvitel_requests[0].note)).toContain('זוהה לפי התוכן')
   })
 
   it('תמונה גדולה בלבד: נקלט לבדיקה ידנית עם שם הקובץ והכתובת', async () => {
