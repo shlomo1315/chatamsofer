@@ -354,7 +354,13 @@ export default function StockManager() {
               <span className="text-slate-400">−</span>
               <span className="text-slate-500">נמסרו</span>
               <strong className="ltr-num text-base text-slate-900">
-                {purchasedCards ? purchasedCards - recon.balance : '—'}
+                {/* 🔴 מקף כשיש מלאי שלא נרשם כרכישה: "נמסרו" נגזר כאן כהפרש,
+                    וכשהרכישות חסרות ההפרש יוצא שגוי ואף שלילי. 10.12: נוספו
+                    334 כרטיסים, הרכישה האחרונה שנרשמה הייתה 300 מיולי, והמסך
+                    הציג "נקנו 300 − נמסרו -5 = במלאי 305", והמנהל קרא "נשארו 5". */}
+                {purchasedCards && !unrecorded && purchasedCards >= recon.balance
+                  ? purchasedCards - recon.balance
+                  : '—'}
               </strong>
               <span className="text-slate-400">=</span>
               <span className="text-slate-500">במלאי</span>
