@@ -11,6 +11,8 @@ const SITE = (process.env.NEXT_PUBLIC_SITE_URL || 'https://chasamsofer.co.il').r
 export const gilyonotUrls = {
   download: (token: string) => `${SITE}/api/gilyonot/d/${token}`,
   pixel: (token: string) => `${SITE}/api/gilyonot/o/${token}`,
+  /** הלוגו שבראש המייל: נרשם כפתיחה ומפנה לתמונת הלוגו */
+  logo: (token: string) => `${SITE}/api/gilyonot/o/${token}.png`,
   unsubscribe: (token: string) => `${SITE}/api/gilyonot/unsubscribe/${token}`,
   /** הסרה לנמען מרשימה חיצונית (לפי טוקן המשלוח): מכל הרשימות */
   optout: (token: string) => `${SITE}/api/gilyonot/optout/${token}`,
@@ -48,6 +50,8 @@ export function buildGilyonHtml(opts: {
   downloadUrl?: string | null
   unsubscribeUrl: string | null
   pixelUrl?: string | null
+  /** כתובת הלוגו (עם מעקב פתיחה). כשהלוגו מוצג הוא מחליף את הפיקסל הנסתר. */
+  logoUrl?: string | null
   /** כתובת השולח: מוצגת בשורת "להוסיף לאנשי הקשר", כדי שהגיליון לא ייפול לספאם. */
   senderEmail?: string | null
   senderName?: string | null
@@ -65,13 +69,19 @@ export function buildGilyonHtml(opts: {
   const contacts = opts.senderEmail
     ? `כדי שהגיליון יגיע תמיד לתיבה הראשית, <a href="${escHtml(`https://contacts.google.com/new?givenname=${encodeURIComponent(opts.senderName || '')}&email=${encodeURIComponent(opts.senderEmail)}`)}" style="color:#64748b;">להוסיף כתובת זו לאנשי הקשר שלכם</a> (<span dir="ltr" style="unicode-bidi:embed;">${escHtml(opts.senderEmail)}</span>).<br/>`
     : ''
-  const pixel = opts.pixelUrl ? `<img src="${escHtml(opts.pixelUrl)}" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px;"/>` : ''
+  const showLogo = d.showLogo && !!opts.logoUrl
+  const logo = showLogo
+    ? `<img src="${escHtml(opts.logoUrl!)}" width="96" height="96" alt="היכל החתם סופר" style="display:block;margin:0 auto 12px;width:96px;height:96px;border:0;border-radius:14px;background:#ffffff;"/>`
+    : ''
+  const pixel = opts.pixelUrl && !showLogo ?`<img src="${escHtml(opts.pixelUrl)}" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px;"/>` : ''
   const header = d.showHeader ? `<tr><td style="background:${d.headerColor};padding:26px 28px;text-align:center;">
+${logo}
 ${d.kicker.trim() ? `<p style="margin:0;color:#dbeafe;font-size:13px;letter-spacing:.5px;">${plain(d.kicker)}</p>` : ''}
 <h1 style="margin:8px 0 0;color:#ffffff;font-size:22px;line-height:1.4;">${plain(title)}</h1>
 ${sub.trim() ? `<p style="margin:6px 0 0;color:#eff6ff;font-size:16px;">${plain(sub)}</p>` : ''}
 </td></tr>` : ''
-  const button = opts.downloadUrl ? `<tr><td align="center" style="padding:8px 28px 30px;">
+  const logoRow = logo && !d.showHeader ? `<tr><td style="padding:24px 28px 0;text-align:center;">${logo}</td></tr>` : ''
+  const button = opts.downloadUrl ?`<tr><td align="center" style="padding:8px 28px 30px;">
 <a href="${escHtml(opts.downloadUrl)}" style="display:inline-block;background:${d.buttonColor};color:#ffffff;text-decoration:none;font-size:17px;font-weight:bold;padding:14px 34px;border-radius:10px;">${plain(d.buttonLabel.trim() || DEFAULT_DESIGN.buttonLabel)}</a>
 </td></tr>` : ''
 
@@ -87,7 +97,7 @@ ${sub.trim() ? `<p style="margin:6px 0 0;color:#eff6ff;font-size:16px;">${plain(
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${d.bgColor};padding:28px 12px;">
 <tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;">
-${header}
+${header}${logoRow}
 <tr><td style="padding:28px 28px 8px;text-align:right;">
 ${body}
 </td></tr>
