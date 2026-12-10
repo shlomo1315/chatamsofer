@@ -170,3 +170,32 @@ export function withTranscript(raw: string | null | undefined, channel: string, 
   if (!text) return base || null
   return base ? `${base}\n\n${TRANSCRIPT_MARK}\n${text}` : `${TRANSCRIPT_MARK}\n${text}`
 }
+
+// ── מסך השבוע: שורת סינון אחת (ערוץ · מצב אישור · חיפוש), עם מספרים של הקוויטל הנוכחי בלבד ──
+// מצב אישור: מאושר (ממתין לקובץ, או שכבר נשלח), לא מאושר (מחכה לבדיקה), נמחק (בוטל).
+// בלי מצב שנבחר: כל מה שלא נמחק.
+export type KvitelWeekStatus = 'approved' | 'unapproved' | 'deleted'
+export const KVITEL_WEEK_STATUSES: { key: KvitelWeekStatus; label: string }[] = [
+  { key: 'approved', label: 'מאושר' }, { key: 'unapproved', label: 'לא מאושר' }, { key: 'deleted', label: 'נמחק' },
+]
+type WeekRow = Pick<KvitelRequestRow, 'id' | 'status' | 'needsReview'>
+export const weekStatusOf = (r: Pick<KvitelRequestRow, 'status' | 'needsReview'>): KvitelWeekStatus =>
+  r.status === 'cancelled' ? 'deleted' : needsApproval(r) ? 'unapproved' : 'approved'
+
+// keep: בקשות שאושרו עכשיו מהשורה נשארות במקומן ב"לא מאושר" (צבועות כמאושרות) עד הטעינה הבאה
+export function byWeekStatus<R extends WeekRow>(rows: R[], st: KvitelWeekStatus | '', keep?: ReadonlySet<string>): R[] {
+  if (!st) return rows.filter(r => r.status !== 'cancelled')
+  return rows.filter(r => weekStatusOf(r) === st || (st === 'unapproved' && r.status !== 'cancelled' && !!keep?.has(r.id)))
+}
+
+export function weekStatusCounts(rows: Pick<KvitelRequestRow, 'status' | 'needsReview'>[]): Record<KvitelWeekStatus | 'all', number> {
+  const c = { all: 0, approved: 0, unapproved: 0, deleted: 0 }
+  for (const r of rows) { const s = weekStatusOf(r); c[s] += 1; if (s !== 'deleted') c.all += 1 }
+  return c
+}
+
+export function channelCounts(rows: Pick<KvitelRequestRow, 'channel'>[]): Record<string, number> {
+  const c: Record<string, number> = { '': rows.length }
+  for (const r of rows) c[r.channel] = (c[r.channel] ?? 0) + 1
+  return c
+}

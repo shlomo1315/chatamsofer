@@ -10,7 +10,8 @@ import { kvitelRequestLines, type KvitelFilters, type KvitelLineRow, type Kvitel
 import { ListTable } from '@/components/admin/system/ListTable'
 import { useTableColumns, type ColDef } from '@/components/ui/TableColumns'
 import { useTablePagination } from '@/lib/useTablePagination'
-import { asApproved, bulkApproval, bulkApprovalMessage, byKvitelTab, countByStatus, hebrewDay, KVITEL_DEFAULT_TAB, kvitelRowActions, kvitelRowTone, needsApproval, nextToApprove, patchKvitelStatus, scopeKvitelRows, type KvitelTab } from '@/lib/kvitelView'
+import { asApproved, bulkApproval, bulkApprovalMessage, byKvitelTab, countByStatus, hebrewDay, KVITEL_DEFAULT_TAB, kvitelRowActions, kvitelRowTone, needsApproval, nextToApprove, patchKvitelStatus, scopeKvitelRows, type KvitelTab,
+  byWeekStatus, channelCounts, weekStatusCounts, KVITEL_WEEK_STATUSES, type KvitelWeekStatus } from '@/lib/kvitelView'
 import { InlineText, InlineRequest } from './KvitelInlineCell'
 import { saveInlineEdit, personText, PERSON_HINT, type InlineEdit } from '@/lib/kvitelInlineEdit'
 import KvitelRowDetails from './KvitelRowDetails'
@@ -248,9 +249,12 @@ const btnPri = 'flex h-9 items-center gap-2 self-start rounded-[10px] bg-navy px
 const CHANNEL_SEG: { key: string; label: string }[] = [
   { key: '', label: 'הכול' }, { key: 'web', label: 'לינק' }, { key: 'phone', label: 'טלפון' }, { key: 'email', label: 'מייל' }, { key: 'nedarim', label: 'נדרים' },
 ]
-const STATUS_SEG: { key: Tab; label: string }[] = [
-  { key: 'review', label: 'לבדיקה' }, { key: 'pending', label: 'לא נשלח' }, { key: 'done', label: 'נשלח לציון' }, { key: 'cancelled', label: 'בוטלו' }, { key: 'all', label: 'הכול' },
+// מסך השבוע: הערוצים בסדר שביקש שלמה (10.12), "תוכנה" = הטופס באתר
+const WEEK_CHANNELS: { key: string; label: string }[] = [
+  { key: '', label: 'הכול' }, { key: 'nedarim', label: 'נדרים' }, { key: 'phone', label: 'טלפון' }, { key: 'email', label: 'אימייל' }, { key: 'web', label: 'תוכנה' },
 ]
+const WEEK_STATUS_DOT: Record<KvitelWeekStatus, string> = { approved: 'bg-[#2F6B4F]', unapproved: 'bg-[#B7791F]', deleted: 'bg-[#9AA3B2]' }
+const countPill = (on: boolean) => `ms-1.5 inline-flex min-w-[24px] justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums ${on ? 'bg-navy text-white' : 'bg-black/[0.06] text-ink-soft'}`
 const segBtn = (on: boolean) => `min-h-[38px] whitespace-nowrap rounded-lg px-3 text-sm ${on ? 'bg-white font-semibold text-navy shadow-sm' : 'text-ink-soft'}`
 
 // embedded: הטבלה בתוך מסך "השבוע" — בלי הכותרת וכרטיסי השלבים, עם קוביית סטטוס בשורת הסינון.
@@ -301,20 +305,26 @@ export default function KvitelClient({ allRows, filters, canEdit, tabs, onReload
   const sources = useMemo(() => [...new Set(liveRows.map(r => r.source).filter((s): s is string => !!s))].sort((a, b) => a.localeCompare(b, 'he')), [liveRows])
   const scoped = useMemo(() => scopeKvitelRows(liveRows, { channel, type, q, source, recording: withRecording }), [liveRows, q, channel, type, source, withRecording])
   const counts = useMemo(() => countByStatus(scoped), [scoped])
-  // מה שאושר כאן נשאר ב"לבדיקה" במקומו, צבוע כמאושר — לא נעלם ולא מקפיץ את הרשימה
-  const rows = useMemo(() => byKvitelTab(scoped, tab, approvedHere), [scoped, tab, approvedHere])
+  // מסך השבוע: שורת סינון אחת — ערוץ, מצב אישור (מאושר / לא מאושר / נמחק) וחיפוש.
+  // כל מספר סופר את הקוויטל הנוכחי בלבד (KvitelWeek מעביר רק אותו), לפי הבחירה בקבוצה השנייה ובחיפוש.
+  const [wst, setWst] = useState<KvitelWeekStatus | ''>('')
+  const searched = useMemo(() => (embedded ? scopeKvitelRows(liveRows, { q }) : []), [embedded, liveRows, q])
+  const chanCount = useMemo(() => channelCounts(byWeekStatus(searched, wst)), [searched, wst])
+  const wCount = useMemo(() => weekStatusCounts(channel ? searched.filter(r => r.channel === channel) : searched), [searched, channel])
+  // מה שאושר כאן נשאר ב"לבדיקה" / "לא מאושר" במקומו, צבוע כמאושר — לא נעלם ולא מקפיץ את הרשימה
+  const rows = useMemo(() => (embedded ? byWeekStatus(scoped, wst, approvedHere) : byKvitelTab(scoped, tab, approvedHere)), [embedded, scoped, wst, tab, approvedHere])
   // תיבת הבחירה בראש השורה (צרה) ועמודת הפעולות בסופה. ':v2' מאפס רוחב שנשמר לפני הסידור החדש
   const tc = useTableColumns<ColKey, KvitelRequestRow>('kvitel', COLUMNS, { sortFilter: { mode: 'client', rows }, leadCol: canEdit, extraCols: 1, extraWeight: 0.5, idSuffix: ':v2' })
   // 🔴 העמוד מתאפס רק כשהסינון/החיפוש/המיון/הלשונית משתנים — לא כשהרשימה עצמה משתנה.
   // בלי המפתח, כל מחיקת שם או בקשה (וגם הרענון כל 15 שניות כשנכנסה בקשה חדשה) שינתה את אורך
   // הרשימה והחזירה לעמוד 1. עמוד שנשאר מעבר לסוף נצמד לאחרון (safePage ב-useTablePagination).
   const pg = useTablePagination(tc.rows, {
-    resetKey: JSON.stringify([tab, channel, type, q, source, withRecording, filters.from, filters.to, tc.viewKey]),
+    resetKey: JSON.stringify([tab, wst, channel, type, q, source, withRecording, filters.from, filters.to, tc.viewKey]),
   })
 
   const stageLines = (st: KvitelStatus) => scoped.filter(r => r.status === st).reduce((n, r) => n + r.kvitel_request_lines.length, 0)
   const lineCount = useMemo(() => rows.reduce((n, r) => n + r.kvitel_request_lines.length, 0), [rows])
-  const tabTitle = tab === 'all' ? 'כל הבקשות' : tab === 'review' ? 'לבדיקה' : tab === 'pending' ? 'לא נשלח' : tab === 'done' ? 'נשלח לציון' : 'בוטלו'
+  const tabTitle = embedded ? (KVITEL_WEEK_STATUSES.find(x => x.key === wst)?.label ?? 'כל הבקשות') : tab === 'all' ? 'כל הבקשות' : tab === 'review' ? 'לבדיקה' : tab === 'pending' ? 'לא נשלח' : tab === 'done' ? 'נשלח לציון' : 'בוטלו'
 
   const toggle = (id: string) => setSelected(s => {
     const n = new Set(s)
@@ -341,6 +351,7 @@ export default function KvitelClient({ allRows, filters, canEdit, tabs, onReload
       onPreview={setPreviewRow} onSaved={m => { setMessage(m); router.refresh() }} />
   )
   const pickTab = (t: Tab) => { setTab(t); setSelected(new Set()) }
+  const pickWst = (t: KvitelWeekStatus | '') => { setWst(t); setSelected(new Set()) }
 
   async function setStatus(ids: string[], status: KvitelStatus, doneMessage?: string): Promise<boolean> {
     if (!ids.length) return false
@@ -460,58 +471,78 @@ export default function KvitelClient({ allRows, filters, canEdit, tabs, onReload
       </div>
       </>}
 
-      <div className="rounded-[14px] border border-line bg-white p-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex h-11 min-w-0 flex-[1_1_260px] items-center gap-2.5 rounded-[10px] bg-[#F7F5F1] px-3.5 text-ink-soft">
-            <Search className="h-[18px] w-[18px] shrink-0" aria-hidden />
-            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="שם, שם האם, מגיש או טלפון" aria-label="חיפוש"
-              className="min-w-0 flex-1 border-0 bg-transparent text-[15px] text-ink outline-none" />
-          </label>
-          {embedded && (
-            <div role="group" aria-label="סטטוס" className="flex flex-wrap rounded-[10px] bg-[#F7F5F1] p-[3px]">
-              {STATUS_SEG.map(t => (
-                <button key={t.key} type="button" onClick={() => pickTab(t.key)} aria-pressed={tab === t.key} className={segBtn(tab === t.key)}>
-                  {t.label} <span className="tabular-nums text-ink-faint">{counts[t.key]}</span>
+      {embedded ? (
+        <div className="rounded-[14px] border border-line bg-white p-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div role="group" aria-label="ערוץ" className="flex flex-wrap rounded-[10px] bg-[#F7F5F1] p-[3px]">
+              {WEEK_CHANNELS.map(c => (
+                <button key={c.key} type="button" onClick={() => setChannel(c.key)} aria-pressed={channel === c.key} className={segBtn(channel === c.key)}>
+                  {c.label}<span className={countPill(channel === c.key)}>{chanCount[c.key] ?? 0}</span>
                 </button>
               ))}
             </div>
-          )}
-          <div role="group" aria-label="ערוץ" className="flex flex-wrap rounded-[10px] bg-[#F7F5F1] p-[3px]">
-            {CHANNEL_SEG.map(c => (
-              <button key={c.key} type="button" onClick={() => setChannel(c.key)} aria-pressed={channel === c.key} className={segBtn(channel === c.key)}>{c.label}</button>
-            ))}
+            <div role="group" aria-label="מצב אישור" className="flex flex-wrap rounded-[10px] bg-[#F7F5F1] p-[3px]">
+              {KVITEL_WEEK_STATUSES.map(st => (
+                <button key={st.key} type="button" onClick={() => pickWst(wst === st.key ? '' : st.key)} aria-pressed={wst === st.key}
+                  title={wst === st.key ? 'לחיצה נוספת מציגה את כל הבקשות' : undefined} className={`${segBtn(wst === st.key)} inline-flex items-center gap-1.5`}>
+                  <span className={`h-2 w-2 rounded-full ${WEEK_STATUS_DOT[st.key]}`} aria-hidden />{st.label}<span className={countPill(wst === st.key)}>{wCount[st.key]}</span>
+                </button>
+              ))}
+            </div>
+            <label className="flex h-11 min-w-0 flex-[1_1_240px] items-center gap-2.5 rounded-[10px] bg-[#F7F5F1] px-3.5 text-ink-soft">
+              <Search className="h-[18px] w-[18px] shrink-0" aria-hidden />
+              <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="חיפוש: שם, שם האם, מגיש או טלפון" aria-label="חיפוש"
+                className="min-w-0 flex-1 border-0 bg-transparent text-[15px] text-ink outline-none" />
+            </label>
+            {(channel || wst || q) && (
+              <button type="button" onClick={() => { setChannel(''); pickWst(''); setQ('') }} className="text-sm text-ink-soft underline underline-offset-[3px]">ניקוי</button>
+            )}
           </div>
-          <select value={type} onChange={e => setType(e.target.value)} aria-label="סוג בקשה" className="h-11 rounded-[10px] border border-line bg-white px-3 text-sm text-ink">
-            <option value="">כל סוגי הבקשות</option>
-            {KVITEL_REQUEST_OPTIONS.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
-          </select>
-          <select value={source} onChange={e => setSource(e.target.value)} aria-label="מקור" className="h-11 rounded-[10px] border border-line bg-white px-3 text-sm text-ink">
-            <option value="">כל המקורות</option>
-            {sources.map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <button type="button" onClick={() => setWithRecording(v => !v)} aria-pressed={withRecording}
-            className={`flex h-11 items-center gap-2 rounded-[10px] border px-4 text-sm font-semibold ${withRecording ? 'border-navy bg-navy text-white' : 'border-line bg-white text-ink'}`}>
-            <Mic className="h-[18px] w-[18px]" aria-hidden /> עם הקלטה
-          </button>
-          <button type="button" onClick={() => setDatesOpen(o => !o)} aria-expanded={datesOpen}
-            className="flex h-11 items-center gap-2 rounded-[10px] border border-line bg-white px-[18px] text-sm font-semibold text-ink">
-            <CalendarDays className="h-[18px] w-[18px]" aria-hidden /> תאריכים{(filters.from || filters.to) ? ' •' : ''}
-          </button>
         </div>
-        {datesOpen && (
-          <form method="get" className="mt-3 flex flex-wrap items-end gap-3 border-t border-line pt-3">
-            <input type="hidden" name="tab" value="requests" />
-            {channel && <input type="hidden" name="channel" value={channel} />}
-            {type && <input type="hidden" name="type" value={type} />}
-            {q && <input type="hidden" name="q" value={q} />}
-            <label className={label}>מתאריך<input type="date" name="from" defaultValue={filters.from ?? ''} className={field} /></label>
-            <label className={label}>עד תאריך<input type="date" name="to" defaultValue={filters.to ?? ''} className={field} /></label>
-            <button type="submit" className="flex h-10 items-center gap-1.5 rounded-lg bg-navy px-4 text-sm font-semibold text-white"><Filter className="h-4 w-4" aria-hidden /> סינון</button>
-            {(filters.from || filters.to) && <a href="/admin/kvitel?tab=requests" className="text-sm text-ink-soft underline-offset-4 hover:underline">ניקוי התאריכים</a>}
-          </form>
-        )}
-      </div>
-
+      ) : (
+        <div className="rounded-[14px] border border-line bg-white p-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex h-11 min-w-0 flex-[1_1_260px] items-center gap-2.5 rounded-[10px] bg-[#F7F5F1] px-3.5 text-ink-soft">
+              <Search className="h-[18px] w-[18px] shrink-0" aria-hidden />
+              <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="שם, שם האם, מגיש או טלפון" aria-label="חיפוש"
+                className="min-w-0 flex-1 border-0 bg-transparent text-[15px] text-ink outline-none" />
+            </label>
+            <div role="group" aria-label="ערוץ" className="flex flex-wrap rounded-[10px] bg-[#F7F5F1] p-[3px]">
+              {CHANNEL_SEG.map(c => (
+                <button key={c.key} type="button" onClick={() => setChannel(c.key)} aria-pressed={channel === c.key} className={segBtn(channel === c.key)}>{c.label}</button>
+              ))}
+            </div>
+            <select value={type} onChange={e => setType(e.target.value)} aria-label="סוג בקשה" className="h-11 rounded-[10px] border border-line bg-white px-3 text-sm text-ink">
+              <option value="">כל סוגי הבקשות</option>
+              {KVITEL_REQUEST_OPTIONS.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
+            </select>
+            <select value={source} onChange={e => setSource(e.target.value)} aria-label="מקור" className="h-11 rounded-[10px] border border-line bg-white px-3 text-sm text-ink">
+              <option value="">כל המקורות</option>
+              {sources.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <button type="button" onClick={() => setWithRecording(v => !v)} aria-pressed={withRecording}
+              className={`flex h-11 items-center gap-2 rounded-[10px] border px-4 text-sm font-semibold ${withRecording ? 'border-navy bg-navy text-white' : 'border-line bg-white text-ink'}`}>
+              <Mic className="h-[18px] w-[18px]" aria-hidden /> עם הקלטה
+            </button>
+            <button type="button" onClick={() => setDatesOpen(o => !o)} aria-expanded={datesOpen}
+              className="flex h-11 items-center gap-2 rounded-[10px] border border-line bg-white px-[18px] text-sm font-semibold text-ink">
+              <CalendarDays className="h-[18px] w-[18px]" aria-hidden /> תאריכים{(filters.from || filters.to) ? ' •' : ''}
+            </button>
+          </div>
+          {datesOpen && (
+            <form method="get" className="mt-3 flex flex-wrap items-end gap-3 border-t border-line pt-3">
+              <input type="hidden" name="tab" value="requests" />
+              {channel && <input type="hidden" name="channel" value={channel} />}
+              {type && <input type="hidden" name="type" value={type} />}
+              {q && <input type="hidden" name="q" value={q} />}
+              <label className={label}>מתאריך<input type="date" name="from" defaultValue={filters.from ?? ''} className={field} /></label>
+              <label className={label}>עד תאריך<input type="date" name="to" defaultValue={filters.to ?? ''} className={field} /></label>
+              <button type="submit" className="flex h-10 items-center gap-1.5 rounded-lg bg-navy px-4 text-sm font-semibold text-white"><Filter className="h-4 w-4" aria-hidden /> סינון</button>
+              {(filters.from || filters.to) && <a href="/admin/kvitel?tab=requests" className="text-sm text-ink-soft underline-offset-4 hover:underline">ניקוי התאריכים</a>}
+            </form>
+          )}
+        </div>
+      )}
       <KvitelDuplicates groups={dupGroups} canEdit={canEdit} openKey={dupOpen} onOpenKey={setDupOpen}
         onDone={m => { setDupOpen(null); setMessage(m); router.refresh() }} />
 

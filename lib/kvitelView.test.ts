@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { asApproved, bulkApproval, exportLockReason, bulkApprovalMessage, byKvitelTab, countByStatus, needsApproval, nextToApprove, hebrewDay, KVITEL_DEFAULT_TAB, kvitelRowActions, kvitelRowTone, parseRawFields, patchKvitelStatus, pendingForPrint, reviewReason, scopeKvitelRows, cleanTranscript, MAX_TRANSCRIPT } from './kvitelView'
+import { asApproved, bulkApproval, exportLockReason, bulkApprovalMessage, byKvitelTab, countByStatus, needsApproval, nextToApprove, hebrewDay, KVITEL_DEFAULT_TAB, kvitelRowActions, kvitelRowTone, parseRawFields, patchKvitelStatus, pendingForPrint, reviewReason, scopeKvitelRows, cleanTranscript, MAX_TRANSCRIPT, byWeekStatus, weekStatusOf, weekStatusCounts, channelCounts } from './kvitelView'
 import { kvitelExportLines, type KvitelRequestRow } from './kvitelQuery'
 
 describe('kvitelRowActions — כפתורי השורה', () => {
@@ -192,5 +192,24 @@ describe('exportLockReason — למה "ייצוא לקוויטל" נעול', () 
   it('בלי הרשאה, או שבוע שכבר נשלח (מוסבר בשורה נפרדת)', () => {
     expect(exportLockReason({ ...base, fileCount: 3, canEdit: false })).toBe('אין לך הרשאה לייצא.')
     expect(exportLockReason({ ...base, fileCount: 3, isCurrent: false })).toBeNull()
+  })
+})
+
+describe('שורת הסינון של מסך השבוע: מאושר / לא מאושר / נמחק, ומספרים לפי ערוץ', () => {
+  const r = (id: string, status: 'review' | 'pending' | 'done' | 'cancelled', channel = 'web', needsReview = false) => ({ id, status, channel, needsReview } as const)
+  const rows = [r('a', 'pending'), r('b', 'pending', 'nedarim', true), r('c', 'review', 'email'), r('d', 'done'), r('e', 'cancelled', 'nedarim')]
+  it('מצב לכל בקשה', () => {
+    expect(rows.map(weekStatusOf)).toEqual(['approved', 'unapproved', 'unapproved', 'approved', 'deleted'])
+  })
+  it('בלי בחירה: הכול חוץ ממה שנמחק', () => {
+    expect(byWeekStatus(rows, '').map(x => x.id)).toEqual(['a', 'b', 'c', 'd'])
+    expect(byWeekStatus(rows, 'deleted').map(x => x.id)).toEqual(['e'])
+  })
+  it('מה שאושר עכשיו נשאר במקומו ב"לא מאושר"', () => {
+    expect(byWeekStatus(rows, 'unapproved', new Set(['a'])).map(x => x.id)).toEqual(['a', 'b', 'c'])
+  })
+  it('מספרים', () => {
+    expect(weekStatusCounts(rows)).toEqual({ all: 4, approved: 2, unapproved: 2, deleted: 1 })
+    expect(channelCounts(rows)).toEqual({ '': 5, web: 2, nedarim: 2, email: 1 })
   })
 })
