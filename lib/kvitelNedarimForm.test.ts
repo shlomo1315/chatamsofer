@@ -60,3 +60,10 @@ describe('brokenStoredLines: איזו בקשה ישנה מתוקנת לפי מב
     expect(brokenStoredLines([{ name: 'אליהו', parent_name: 'רחל' }], { Field20: 'אלי זונאבנד', Field21: 'בן', Field22: 'רחל' })).toBe(false)
   })
 })
+
+describe('brokenStoredLines: בלי לולאה', () => {
+  it('"אהרן" לצד "אהרן בן אליעזר" (4475743): שם שלם, לא שבר', () => {
+    const rec = { Field20: 'אהרן', Field21: 'בן', Field22: 'רחל', Field23: 'בנימין', Field24: 'בן', Field25: 'רחל', Field26: 'אהרן בן אליעזר', Field27: 'בן', Field28: 'בתיה' }
+    expect(brokenStoredLines([{ name: 'אהרן', parent_name: 'רחל' }, { name: 'בנימין', parent_name: 'רחל' }, { name: 'אהרן בן אליעזר', parent_name: 'בתיה' }], rec)).toBe(false)
+  })
+})

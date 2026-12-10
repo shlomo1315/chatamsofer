@@ -510,7 +510,8 @@ export function brokenStoredLines(stored: Pick<ReLine, 'name' | 'parent_name'>[]
   return stored.some(l => {
     const name = (l.name ?? '').trim(), parent = (l.parent_name ?? '').trim()
     if (!parent && layout.persons.some(p => p.name === name && p.mother)) return true
-    if (fragments.has(name) || fragments.has(parent)) return true
+    // ⚠️ חלק שהוא עצמו שם שלם בטופס ("אהרן" לצד "אהרן בן אליעזר") אינו שבר — אחרת התיקון חזר כל שעה
+    if ((fragments.has(name) && !names.has(name)) || (fragments.has(parent) && !mothers.has(parent))) return true
     if (mothers.has(name) && !names.has(name)) return true
     if (names.has(parent) && !mothers.has(parent)) return true
     return false
@@ -527,6 +528,9 @@ async function repairRows(db: SupabaseClient, rows: RepairRow[]): Promise<{ ids:
     if (!brokenStoredLines(stored, record)) continue
     const p = mapKvitelRow(record, EMPTY_CONFIG)
     if (!p.lines.length) continue
+    // כבר זהה לפענוח לפי מיקום: אין מה לתקן (ערובה שהתיקון לא חוזר על עצמו)
+    const keysOf = (ls: { name: string; relation: string; parentName: string }[]) => ls.map(l => personKey(l as KvitelLineInput)).join('|')
+    if (keysOf(stored.map(l => ({ name: l.name, relation: l.relation, parentName: l.parent_name ?? '' }))) === keysOf(p.lines)) continue
     // בקשה (פרטים) שלא במקור השמור (הושלמה מאוחר יותר מנדרים): נלקחת מהשורה הישנה עם אותו שם או שם אם,
     // ואם לכל השורות הישנות הייתה אותה בקשה — ממנה.
     const reqOf = (l: ReLine) => ({ request_type: l.request_type ?? '', request_note: l.request_note ?? null })
