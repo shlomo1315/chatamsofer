@@ -287,7 +287,7 @@ export async function POST(request: NextRequest) {
   const admin = getServiceClient()
   if (!admin) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
 
-  let body: { delta?: number; note?: string; aidId?: string | null; runQueue?: boolean; returnAid?: string; cards?: number; setBaseline?: number }
+  let body: { delta?: number; note?: string; aidId?: string | null; runQueue?: boolean; returnAid?: string; cards?: number; setBaseline?: number; purchasedOn?: string }
   try { body = await request.json() } catch { return NextResponse.json({ error: 'בקשה לא תקינה' }, { status: 400 }) }
 
   // ── ספירת מלאי: קביעת המלאי לפי הספירה הפיזית ────────────────────────────
@@ -382,6 +382,18 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // 🔴 הוספת מלאי שהיא רכישה נרשמת גם ברשימת הרכישות, באותה פעולה.
+  // ⚠️ עד 10.12 שתי הפעולות היו נפרדות, ואף הוספה מאז יולי לא נרשמה כרכישה:
+  // המסך הציג "נקנו 300" אחרי 1,301 כרטיסים, ו"נמסרו -5". ההפרדה נשמרת
+  // כשהמנהל מסיר את הסימון (כרטיסים שחזרו, לא קנייה) — אז purchasedOn חסר.
+  // ⚠️ האימות לפני תנועת המלאי: תאריך שגוי נדחה בלי שהמלאי זז.
+  const today = new Date().toISOString().slice(0, 10)
+  const recordPurchase = delta > 0 && body.purchasedOn != null
+  if (recordPurchase) {
+    const invalid = validatePurchase(delta, body.purchasedOn, today)
+    if (invalid) return NextResponse.json({ error: invalid }, { status: 400 })
+  }
+
   let balance: number
   try {
     balance = await addStockMovement(admin, { delta, reason, aidId: body.aidId ?? null, note: body.note?.trim() || undefined, by: staff.userId })
@@ -389,12 +401,28 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'שגיאה' }, { status: 500 })
   }
 
+  // ⚠️ אחרי תנועת המלאי ולא לפניה: כשל ברישום הרכישה לא יכול לבטל כרטיסים
+  // שכבר נכנסו למגירה. הוא מוחזר כאזהרה, וההתראה הצהובה במסך תציע לרשום.
+  let purchaseError: string | undefined
+  if (recordPurchase) {
+    const { error } = await admin.from('card_purchases').insert({
+      quantity: delta,
+      purchased_on: body.purchasedOn as string,
+      note: body.note?.trim() || null,
+      created_by: staff.email ?? null,
+    })
+    if (error) {
+      console.error('[card-stock] purchase insert with restock failed:', error.message)
+      purchaseError = 'הכרטיסים נוספו למלאי, אבל רישום הרכישה נכשל — יש לרשום אותה ידנית'
+    }
+  }
+
   // הוספת מלאי → שיוך אוטומטי (FIFO) לממתינות ברקע + איפוס סמן ההתראה אם חזרנו מעל הסף.
   // כשל ליולדת נשמר בתיק שלה (card_load_status='failed') ומוצג ברשימת הממתינות.
   if (delta > 0) {
     await resetAlertIfAboveThreshold(admin, balance)
     distributeInBackground(admin)
-    return NextResponse.json({ balance, queued: true })
+    return NextResponse.json({ balance, queued: true, purchaseRecorded: recordPurchase && !purchaseError, purchaseError })
   }
   // הורדה ידנית עלולה להוריד אותנו לסף — בדיקת התראה
   await maybeSendLowStockAlert(admin, balance)
