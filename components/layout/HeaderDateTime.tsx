@@ -63,9 +63,23 @@ function remaining(ms: number): string {
 function computeHolidays(d: Date): string[] {
   try {
     const evs = HebrewCalendar.getHolidaysOnDate(new HDate(d), true) ?? []
-    return evs
-      .filter(ev => !(ev.getFlags() & flags.MODERN_HOLIDAY))
-      .map(ev => ev.render('he-x-NoNikud'))
+    const out: string[] = []
+    for (const ev of evs) {
+      if (ev.getFlags() & flags.MODERN_HOLIDAY) continue
+      const desc = ev.getDesc()
+      // "חג הבנות" לא מוצג — ביום הזה מוצגים חנוכה וראש חודש
+      if (desc === 'Chag HaBanot') continue
+      // "Chanukah: N Candles" = הנרות של הלילה הבא. ביום עצמו זה יום N-1 של חנוכה
+      const m = /^Chanukah: (\d) Candles?$/.exec(desc)
+      if (m) {
+        const day = Number(m[1]) - 1
+        out.push(day === 0 ? 'ערב חנוכה' : `חנוכה · יום ${'אבגדהוזח'[day - 1]}׳`)
+        continue
+      }
+      if (desc === 'Chanukah: 8th Day') { out.push('חנוכה · יום ח׳'); continue }
+      out.push(ev.render('he-x-NoNikud'))
+    }
+    return out
   } catch {
     return []
   }
