@@ -891,6 +891,14 @@ function StockMovementModal({ mode, currentBalance, awaiting, onClose, onDone }:
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const isAdd = mode === 'add'
+  // 🔴 הוספת מלאי נרשמת גם כרכישה כברירת מחדל. עד 10.12 זו הייתה פעולה
+  // נפרדת שאיש לא ביצע, ו"נקנו" נתקע על 300 מיולי. מסירים את הסימון רק
+  // כשהכרטיסים אינם קנייה חדשה (למשל כרטיסים שחזרו ממוקד).
+  // ⚠️ ברירת המחדל של התאריך היא היום, וניתנת לשינוי: רוב ההוספות נעשות
+  // ביום שהכרטיסים מגיעים.
+  const today = new Date().toLocaleDateString('en-CA')
+  const [isPurchase, setIsPurchase] = useState(true)
+  const [purchasedOn, setPurchasedOn] = useState(today)
 
   // ── חישוב הסיכום ──
   // ⚠️ המלאי אחרי הוספה אינו balance+qty: הכרטיסים מחולקים תחילה ליולדות
@@ -907,11 +915,15 @@ function StockMovementModal({ mode, currentBalance, awaiting, onClose, onDone }:
     const n = Math.trunc(Number(qty))
     if (!n || n <= 0) { setErr('יש להזין כמות חיובית'); return }
     if (!isAdd && n > currentBalance) { setErr(`במלאי יש רק ${currentBalance} כרטיסים`); return }
+    if (isAdd && isPurchase && (!purchasedOn || purchasedOn > today)) { setErr('יש לבחור תאריך רכישה שאינו עתידי'); return }
     setBusy(true); setErr('')
     try {
       const r = await fetch('/api/admin/card-stock', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ delta: isAdd ? n : -n, note: note.trim() || undefined }),
+        body: JSON.stringify({
+          delta: isAdd ? n : -n, note: note.trim() || undefined,
+          purchasedOn: isAdd && isPurchase ? purchasedOn : undefined,
+        }),
       })
       const d = await r.json()
       if (!r.ok) { setErr(d.error || 'שגיאה'); setBusy(false); return }
@@ -919,7 +931,8 @@ function StockMovementModal({ mode, currentBalance, awaiting, onClose, onDone }:
       // ⚠️ השיוך לממתינות רץ ברקע ולא בתוך הבקשה (נקטע בפסק זמן כשהיו הרבה).
       // כשל ליולדת מוצג ליד שמה ברשימת הממתינות.
       const processedMsg = isAdd && d.queued ? ' · החלוקה ליולדות הממתינות מתבצעת ברקע, והרשימה תתעדכן' : ''
-      onDone(isAdd ? `נוספו ${n} כרטיסים למלאי${processedMsg}` : `הורדו ${n} כרטיסים מהמלאי`)
+      const purchaseMsg = d.purchaseError ? ` · ${d.purchaseError}` : d.purchaseRecorded ? ' · נרשם גם כרכישה' : ''
+      onDone(isAdd ? `נוספו ${n} כרטיסים למלאי${purchaseMsg}${processedMsg}` : `הורדו ${n} כרטיסים מהמלאי`)
     } catch (e) { setErr(networkErrorMessage(e)); setBusy(false) }
   }
 
@@ -945,6 +958,24 @@ function StockMovementModal({ mode, currentBalance, awaiting, onClose, onDone }:
               className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
               placeholder={isAdd ? 'לדוגמה: קבלת 50 כרטיסים חדשים' : 'לדוגמה: נשלח ידנית ליולדת פלונית'} />
           </div>
+          {isAdd && (
+            <div className="rounded-lg border border-slate-200 px-3 py-2.5 flex flex-col gap-2">
+              <label className="flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={isPurchase} onChange={e => setIsPurchase(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-600" />
+                אלה כרטיסים שנקנו — לרשום גם ב&quot;סך הכרטיסים שנקנו&quot;
+              </label>
+              {isPurchase ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm text-slate-500">תאריך הרכישה</span>
+                  <input type="date" value={purchasedOn} max={today} onChange={e => setPurchasedOn(e.target.value)}
+                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">למשל כרטיסים שחזרו למגירה. המלאי יעלה, ו&quot;נקנו&quot; לא ישתנה.</p>
+              )}
+            </div>
+          )}
           {/* סיכום חי — מה קורה למלאי אחרי העדכון.
               בהוספה: הכרטיסים מחולקים קודם לממתינות (FIFO), והיתרה נשארת במלאי. */}
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 flex flex-col gap-1.5 text-sm">
