@@ -148,7 +148,7 @@ export default function KvitelWeek({ rows, filters, canEdit, tabs, onReload }: {
           <div className={s.actBar}>
             <div>
               <h2 id="kvitel-list-t">הבקשות</h2>
-              <p>בקובץ: {fileStats}{reviewCount > 0 && <> · <span className={s.num}>{reviewCount}</span> לבדיקה לא ייכנסו עד שיאושרו</>}</p>
+              <p>בקובץ: {fileStats}{reviewCount > 0 && <> · <span className={s.num}>{reviewCount}</span> לא מאושרות, ייכנסו אחרי אישור</>}</p>
             </div>
             <span className={s.sp} />
             <button type="button" className={cx(s.btn, s.pri)} disabled={!canEdit || busy || !batches || !file.ids.length || !isCurrent} onClick={openClose}>
