@@ -15,6 +15,7 @@ import { transcribeHebrewDetailed } from '@/lib/elevenStt'
 import { getCities } from '@/lib/govData'
 import { matchStreet } from '@/lib/streetMatch'
 import { REG_COLS, cleanTranscript, type ConfKind, type ConfRegistration } from './conference'
+import { isWebRegistration } from './conferenceWeb'
 
 const TABLE = 'matchmaker_conference_registrations'
 const TL_FILES = 'https://api.tlivr.com/ivrFilesApi.php'
@@ -164,6 +165,8 @@ export async function transcribeMany(
   const { data, error } = await q
   if (error) throw new Error(error.message)
   const rows = ((data ?? []) as unknown as ConfRegistration[])
+    // נרשמי האתר הקלידו שם ועיר ואין להם הקלטה לתמלל
+    .filter((r) => !isWebRegistration(r))
     .filter((r) => opts.ids?.length || opts.includeErrors || !r.transcribe_error)
   if (!rows.length) return { done: 0, failed: 0 }
 
