@@ -11,6 +11,7 @@ import {
 import { scrambleBytes, DOC_CIPHER_ID } from '@/lib/docCipher'
 import { useTablePagination } from '@/lib/useTablePagination'
 import Pagination from '@/components/ui/Pagination'
+import { isWebRegistration } from '@/lib/matchmaker/conferenceWeb'
 
 const API = '/api/admin/matchmaker-grants/conference'
 const inputCls = 'h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-gold/40'
@@ -37,6 +38,12 @@ function StatusBadge({ r }: { r: ConfRegistration }) {
       {STATUS_LABEL[s]}
     </span>
   )
+}
+
+/** נרשם דרך האתר (קישור /kenes) ולא בטלפון: אין הקלטה, השם והעיר הוקלדו. */
+function WebBadge({ r }: { r: ConfRegistration }) {
+  if (!isWebRegistration(r)) return null
+  return <span className="inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold bg-sky-50 text-sky-800">אתר</span>
 }
 
 // ── נגן יחיד לכל המסך: השמעה חדשה עוצרת את הקודמת ──
@@ -258,9 +265,11 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
         </div>
         <div className="flex flex-wrap gap-x-3 gap-y-1">
           {s === 'approved' && <button type="button" onClick={() => unapprove(r)} disabled={working} className={`${linkCls} text-navy`}>ביטול אישור</button>}
-          <button type="button" onClick={() => retranscribe(r)} disabled={working} className={`${linkCls} text-navy inline-flex items-center gap-1`}>
-            {working ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden /> : <RotateCw className="w-3 h-3" aria-hidden />}תמלול מחדש
-          </button>
+          {!isWebRegistration(r) && (
+            <button type="button" onClick={() => retranscribe(r)} disabled={working} className={`${linkCls} text-navy inline-flex items-center gap-1`}>
+              {working ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden /> : <RotateCw className="w-3 h-3" aria-hidden />}תמלול מחדש
+            </button>
+          )}
           <button type="button" onClick={() => { setEditing(r); setPhoneDraft(r.phone) }} className={`${linkCls} text-navy`}>עריכת נייד</button>
           <button type="button" onClick={() => remove(r)} className={`${linkCls} text-red-700`}>מחיקה</button>
         </div>
@@ -322,7 +331,7 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
             {canEdit && <a href={`${API}/export`} className={`${btnCls} bg-gold text-navy-dark hover:brightness-105`}><Download className="w-4 h-4" />ייצוא לאקסל</a>}
           </div>
           <p className="text-xs text-ink-soft">
-            השם והעיר מתומללים אוטומטית ב-ElevenLabs מיד אחרי ההרשמה בטלפון. האזינו להקלטה, תקנו אם צריך ולחצו <b>אישור</b>.
+            השם והעיר מתומללים אוטומטית ב-ElevenLabs מיד אחרי ההרשמה בטלפון. נרשמים מהאתר (מסומנים "אתר") הקלידו בעצמם ואין להם הקלטה. האזינו להקלטה, תקנו אם צריך ולחצו <b>אישור</b>.
             {' '}תיקון ידני לא נדרס בתמלול חוזר.
           </p>
         </div>
@@ -332,7 +341,7 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
           {pg.rows.map((r) => (
             <div key={r.id} className="rounded-xl border border-line bg-paper p-3 space-y-3 text-sm">
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2"><b className="tabular-nums text-ink-soft">{seq.get(r.id)}.</b><span className="tabular-nums" dir="ltr">{r.phone}</span></span>
+                <span className="flex items-center gap-2"><b className="tabular-nums text-ink-soft">{seq.get(r.id)}.</b><span className="tabular-nums" dir="ltr">{r.phone}</span><WebBadge r={r} /></span>
                 <StatusBadge r={r} />
               </div>
               <div><div className="text-xs text-ink-soft mb-1">שם</div>{cell(r, 'name')}</div>
@@ -367,6 +376,7 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
                   <td className="px-3 py-3">{cell(r, 'city')}</td>
                   <td className="px-3 py-3">
                     <div className="tabular-nums" dir="ltr" style={{ textAlign: 'right' }}>{r.phone}</div>
+                    <WebBadge r={r} />
                     <div className="text-xs text-ink-soft tabular-nums mt-1">{fmtAt(r.created_at)}</div>
                   </td>
                   <td className="px-3 py-3"><StatusBadge r={r} /></td>
