@@ -29,7 +29,20 @@ const QUOTE_MARKERS: RegExp[] = [
   /^\s*<[^>]+@[^>]+>\s*$/m,
 ]
 
-/** מסיר את הציטוט של המייל המקורי מתוך תשובה. */
+/**
+ * 🔴 14.12.2026 (שלמה): הודעה שהועברה (Forward) נשמרת במלואה.
+ * כותרת ההעברה של Gmail ("---------- Forwarded message ---------" / "---------- הודעה שהועברה ---------")
+ * מכילה "מאת:" / "From:", והחיתוך מחק את כל מה שהועבר — נשמרה רק שורת הכותרת.
+ * Apple Mail: "Begin forwarded message:" / "התחלת הודעה שהועברה:".
+ */
+const FORWARD_MARKER = /^[\s‎‏‪-‮>]*(?:-{3,}\s*(?:Forwarded message|הודעה שהועברה|הודעה מועברת)\s*-{3,}|Begin forwarded message:|התחלת הודעה שהועברה:)/im
+
+/** האם הטקסט הוא הודעה שהועברה (ולא תשובה רגילה עם ציטוט). */
+export function isForwardedText(raw: string): boolean {
+  return FORWARD_MARKER.test(String(raw ?? '').replace(/\r\n/g, '\n'))
+}
+
+/** מסיר את הציטוט של המייל המקורי מתוך תשובה. הודעה שהועברה נשמרת במלואה. */
 export function stripQuotedReply(raw: string): string {
   let text = String(raw ?? '').replace(/\r\n/g, '\n')
 
@@ -39,6 +52,9 @@ export function stripQuotedReply(raw: string): string {
     const m = text.match(re)
     if (m?.index !== undefined && m.index < cut) cut = m.index
   }
+  // העברה שמתחילה לפני הציטוט הראשון ⇒ זו הודעה שהועברה ולא תשובה: שומרים הכול
+  const fwd = text.match(FORWARD_MARKER)
+  if (fwd?.index !== undefined && fwd.index <= cut) return text.replace(/\n{3,}/g, '\n\n').trim()
   text = text.slice(0, cut)
 
   // הסרת שורות ציטוט (">")
