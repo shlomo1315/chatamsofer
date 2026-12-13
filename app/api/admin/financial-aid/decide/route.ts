@@ -5,6 +5,7 @@ import { logActivity } from '@/lib/activityLog'
 import { sendAidApplicantFinal } from '@/lib/aidInquiry'
 import { financialAidApplicantEmail } from '@/lib/emailTemplates'
 import { aidPersonName, type AidRowForMail } from '@/lib/aidDepartmentV2'
+import { aidMoney, normCurrency } from '@/lib/aidCurrency'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,6 +40,8 @@ export async function POST(request: NextRequest) {
   if (!STATUSES.includes(status)) return NextResponse.json({ error: 'סטטוס לא חוקי' }, { status: 400 })
   const amount = status === 'approved' ? Math.round(Number(body.amount)) : null
   if (status === 'approved' && !(amount && amount > 0 && amount < 10_000_000)) return NextResponse.json({ error: 'יש להזין סכום מאושר' }, { status: 400 })
+  // 🔴 13.12.2026: המטבע לפי תשובת הגורם המאשר (דולרים / שקלים)
+  const currency = normCurrency(body.currency)
   const note = String(body.note ?? '').trim().slice(0, 1000)
   // דחייה: המזכירות קובעת את נוסח המייל (customText) או מחליטה לא לשלוח (sendMail=false)
   const customText = status === 'rejected' ? String(body.customText ?? '').trim().slice(0, 3000) : ''
@@ -63,6 +66,7 @@ export async function POST(request: NextRequest) {
       requestNo: r.request_no ?? null,
       approved: status === 'approved',
       amount,
+      currency,
       note,
       medical: r.aid_type === 'medical',
       customText,
@@ -76,7 +80,13 @@ export async function POST(request: NextRequest) {
   const now = new Date().toISOString()
   const update: Record<string, unknown> = { status, amount, reviewed_by: staff.userId, updated_at: now }
   if (final) update.decision_note = note || null
+  if (status === 'approved') update.amount_currency = currency
   let { error } = await admin.from('financial_aid_requests').update(update).eq('id', id)
+  if (error && 'amount_currency' in update) {
+    // לפני המיגרציה אין עמודת amount_currency
+    delete update.amount_currency
+    ;({ error } = await admin.from('financial_aid_requests').update(update).eq('id', id))
+  }
   if (error && 'decision_note' in update) {
     // לפני המיגרציה אין עמודת decision_note
     delete update.decision_note
@@ -89,7 +99,7 @@ export async function POST(request: NextRequest) {
     action: 'financial_aid_decided',
     entityType: 'financial_aid_request',
     entityId: id,
-    details: { from: r.status ?? null, to: status, amount },
+    details: { from: r.status ?? null, to: status, amount, currency: status === 'approved' ? currency : null },
   })
 
   let mailed = false
@@ -99,7 +109,7 @@ export async function POST(request: NextRequest) {
       const mail = buildMail()
       // 🔴 13.12.2026: יוצא מ-help@ בשרשור "מגיש הבקשה" ונרשם בו (lib/aidInquiry)
       const summary = status === 'approved'
-        ? `בקשתך אושרה בסך ${Number(amount).toLocaleString('en-US')} ₪.${note ? `\n${note}` : ''}`
+        ? `בקשתך אושרה בסך ${aidMoney(amount, currency)}.${note ? `\n${note}` : ''}`
         : (customText || 'לצערנו, בשלב זה לא נוכל להיענות לבקשה.') + (note ? `\n${note}` : '')
       try {
         if (await sendAidApplicantFinal(admin, id, to, mail, summary, staff.userId)) {

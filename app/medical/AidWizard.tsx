@@ -20,6 +20,7 @@ import { CONTACT_REQUIRED_MSG, contactErrors, EMPTY_CONTACTS, referrerName, type
 import BankAccountFields from '@/components/ui/BankAccountFields'
 import { BANK_REQUIRED_MSG, bankErrors, EMPTY_BANK, type AidBank, type BankField } from '@/lib/aidBank'
 import { bankByCode } from '@/lib/israelBanks'
+import { formatAidDate, type AidYearBlock } from '@/lib/aidYearLimit'
 import { answerErrors, EMPTY_ANSWERS, isWeddingRequest, questionnaireKind, WEDDING_DOC, type AidAnswers, type AnswerField } from '@/lib/aidAnswers'
 
 // טופס בקשת סיוע: שאלת פתיחה (צאצא רשום עובר לכניסה הראשית וחוזר לכאן, אחר ממשיך לטופס), ואז ארבעה שלבים.
@@ -37,6 +38,8 @@ export interface AidPrefill {
   lineageManual?: string[] | null
   /** שם הנרשם לדור האחרון בבורר — כמו בטפסים: "שלמה ושרה ניימאן". */
   lineageSelf?: string
+  /** בקשה קודמת בשנה האחרונה — אי אפשר להגיש שוב (חלונית בכניסה לטופס) */
+  yearBlock?: AidYearBlock | null
 }
 
 type StepKey = 'personal' | 'request' | 'send'
@@ -153,6 +156,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<{ no: number | null } | null>(null)
   const [thanksOpen, setThanksOpen] = useState(false)
+  // 🔴 13.12.2026: בקשה אחת בשנה — חלונית מסודרת במקום שורת שגיאה
+  const [yearBlock, setYearBlock] = useState<AidYearBlock | null>(prefill?.yearBlock ?? null)
   const [decl, setDecl] = useState(false)
   // לא רשום באיגוד: ת"ז או דרכון, ואימות טלפון ומייל בקוד
   const [idType, setIdType] = useState<DocType>('id')
@@ -385,6 +390,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
       if (pv) qs.set('preview', pv)
       const r = await fetch(`/api/medical/submit${qs.size ? `?${qs}` : ''}`, { method: 'POST', body: fd })
       const j = await r.json().catch(() => ({}))
+      if (j?.yearBlock) { setYearBlock(j.yearBlock as AidYearBlock); return }
       if (!r.ok || !j.ok) { setError(j.error || 'השליחה נכשלה. נסו שוב.'); return }
       setDone({ no: j.requestNo ?? null })
       setThanksOpen(true)
@@ -845,6 +851,20 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
           <div className="modal-a">
             <button type="button" className="btn pri lg" onClick={() => { setDecl(true); setPrivacy(false); setError('') }}>אישור</button>
             <button type="button" className="btn" onClick={() => setPrivacy(false)}>ביטול</button>
+          </div>
+        </Modal>
+      )}
+
+      {yearBlock && (
+        <Modal title="לא ניתן להגיש בקשה חדשה" onClose={() => setYearBlock(null)}>
+          <p>
+            כבר הוגשה בקשת סיוע עבור מספר הזהות הזה בתאריך <b>{formatAidDate(yearBlock.last)}</b>
+            {yearBlock.requestNo ? <> (בקשה מס&apos; {yearBlock.requestNo})</> : null}.
+          </p>
+          <p>לפי נהלי מחלקת הסיוע, ניתן להגיש בקשה אחת בשנה בלבד.</p>
+          <p>ניתן יהיה להגיש בקשה חדשה החל מ-<b>{formatAidDate(yearBlock.next)}</b>.</p>
+          <div className="modal-a">
+            <button type="button" className="btn pri lg" onClick={() => setYearBlock(null)}>הבנתי</button>
           </div>
         </Modal>
       )}

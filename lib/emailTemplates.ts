@@ -5,6 +5,7 @@
 // הפונקציה סינכרונית (המטמון נטען בעליית השרת ומתרענן בכל שמירה), ולכן
 // התבניות נשארות סינכרוניות ואין צורך לשנות את כל מקומות הקריאה.
 // ─────────────────────────────────────────────────────────────────────────────
+import { aidMoney as aidMoneyFmt } from './aidCurrency'
 import { textFor } from './emailTextsStore'
 import { fmtLoanAmount } from './loanCurrency'
 import { fmtAgorot } from './bookFairPricing'
@@ -2817,7 +2818,7 @@ export interface AidManagerMailData {
 
 // 🔴 13.12.2026 (בקשת המשתמש): כל המיילים למבקש יוצאים בשם הזה, מ-help@
 export const AID_FROM = 'מחלקת סיוע - היכל החתם סופר'
-const aidMoney = (n: number | null | undefined) => `${Math.round(Number(n ?? 0)).toLocaleString('en-US')} ₪`
+const aidMoney = (n: number | null | undefined, c?: unknown) => aidMoneyFmt(n, c)
 
 // 🔴 13.12.2026 (בקשת המשתמש): מייל רגיל לחלוטין — בלי shell, לוגו, צבעים או טבלאות.
 // נראה כמו מכתב בקשה של אדם פרטי ממייל פרטי, עם המסמכים מצורפים. אחרי קו מפריד
@@ -2874,7 +2875,7 @@ export function aidApplicantMessageEmail(o: { greeting: string; text: string }):
 }
 
 // למגיש: אישור עם סכום והערה, או דחייה בניסוח מכבד. בלי בקשות קודמות ובלי ציטוט המנהל.
-export function financialAidApplicantEmail(o: { name: string; female?: boolean; requestNo: number | string | null; approved: boolean; amount?: number | null; note?: string | null; medical?: boolean; customText?: string | null }): BuiltEmail {
+export function financialAidApplicantEmail(o: { name: string; female?: boolean; requestNo: number | string | null; approved: boolean; amount?: number | null; currency?: string | null; note?: string | null; medical?: boolean; customText?: string | null }): BuiltEmail {
   const no = o.requestNo ? ` · בקשה ${o.requestNo}` : ''
   const to = o.name.trim() ? (o.female ? `לכבוד מרת ${escapeHtml(o.name)} תחי׳,` : `לכבוד ר׳ ${escapeHtml(o.name)} שליט"א,`) : 'שלום וברכה,'
   const p = (t: string) => `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.8;">${t}</p>`
@@ -2885,7 +2886,7 @@ export function financialAidApplicantEmail(o: { name: string; female?: boolean; 
     <p style="margin:0 0 14px;color:#047857;font-size:22px;font-weight:900;">בקשתך אושרה.</p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;"><tr><td style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:14px;padding:16px 22px;text-align:center;">
       <p style="margin:0;color:#065f46;font-size:13px;">סכום הסיוע</p>
-      <p style="margin:6px 0 0;color:#047857;font-size:30px;font-weight:900;" dir="ltr">${aidMoney(o.amount)}</p>
+      <p style="margin:6px 0 0;color:#047857;font-size:30px;font-weight:900;" dir="ltr">${aidMoney(o.amount, o.currency)}</p>
     </td></tr></table>
     ${o.note?.trim() ? p(escapeHtml(o.note.trim())) : ''}
     ${wish}${sign}` : `

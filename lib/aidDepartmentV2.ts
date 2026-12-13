@@ -1,3 +1,4 @@
+import { aidMoney, detectCurrency, type AidCurrency } from './aidCurrency'
 // מחלקת סיוע לפי העיצוב המאושר: סיבות, מסמכים נדרשים, סטטוסים לתצוגה,
 // פענוח תשובת המנהל, חישובי הכנסה לנפש וניקוי פרטי המשפחה מהטופס.
 
@@ -57,14 +58,16 @@ export function displayStatus(r: { status: string; decision_reply?: string | nul
 }
 
 // זיהוי בלבד: ההחלטה נשמרת רק כשהמזכירות לוחצת.
-export function parseManagerReply(text: string | null | undefined): { decision: 'approved' | 'rejected' | null; amount: number | null } {
+export function parseManagerReply(text: string | null | undefined): { decision: 'approved' | 'rejected' | null; amount: number | null; currency: AidCurrency } {
   const body = String(text ?? '').split(/\n\s*(?:On .+wrote:|ב-.+כתב:|-----|>)/)[0].trim()
-  if (!body) return { decision: null, amount: null }
-  if (/לא\s*מאושר|לא\s*לאשר|נדח|^\s*x\b/i.test(body)) return { decision: 'rejected', amount: null }
+  // 🔴 13.12.2026: "מאושר 1000$" ⇒ דולרים. בלי ציון מטבע ⇒ שקלים
+  const currency: AidCurrency = detectCurrency(body) ?? 'ILS'
+  if (!body) return { decision: null, amount: null, currency }
+  if (/לא\s*מאושר|לא\s*לאשר|נדח|^\s*x\b/i.test(body)) return { decision: 'rejected', amount: null, currency }
   const m = body.replace(/(\d),(\d{3})/g, '$1$2').match(/\d+(?:\.\d+)?/)
   const amount = m ? Math.round(Number(m[0])) : null
-  if (/מאושר|אושר|לאשר/.test(body)) return { decision: 'approved', amount: amount && amount > 0 ? amount : null }
-  return { decision: null, amount: null }
+  if (/מאושר|אושר|לאשר/.test(body)) return { decision: 'approved', amount: amount && amount > 0 ? amount : null, currency }
+  return { decision: null, amount: null, currency }
 }
 
 export type KidStatus = 'בבית' | 'נשוי' | 'בישיבה / סמינר'
@@ -145,7 +148,7 @@ export const needsFamilyApproval = (
 export const sourceLabel = (r: { source?: string | null; beneficiary_id?: string | null; claimed_descendant?: boolean | null }) =>
   r.source === 'admin' ? 'הוזנה במשרד' : grandchildLabel(r)
 
-export interface PrevLike { id: string; request_no?: number | null; created_at: string; status: string; amount?: number | null; aid_type?: string | null; beneficiary_id?: string | null; applicant_id_number?: string | null; beneficiary?: { id_number?: string | null } | null }
+export interface PrevLike { id: string; request_no?: number | null; created_at: string; status: string; amount?: number | null; amount_currency?: string | null; aid_type?: string | null; beneficiary_id?: string | null; applicant_id_number?: string | null; beneficiary?: { id_number?: string | null } | null }
 
 const idOf = (r: PrevLike) => String(r.applicant_id_number || r.beneficiary?.id_number || '').replace(/\D/g, '').replace(/^0+/, '')
 
@@ -160,7 +163,7 @@ export function findPrevious<T extends PrevLike>(r: T, all: T[]): T | null {
 
 export function prevText(p: PrevLike): string {
   const no = p.request_no ? String(p.request_no) : '—'
-  const res = p.status === 'approved' ? `אושר ${fmtMoney(p.amount)}` : p.status === 'rejected' ? 'לא אושר' : ST[displayStatus(p)]
+  const res = p.status === 'approved' ? `אושר ${aidMoney(p.amount, p.amount_currency)}` : p.status === 'rejected' ? 'לא אושר' : ST[displayStatus(p)]
   return `${no} · ${fmtDate(p.created_at)} · ${res}`
 }
 
@@ -212,7 +215,7 @@ export function managerMailData(r: AidRowForMail, prev: PrevLike | null, docName
     reasonLabel: REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע',
     story: String(r.reason ?? '').trim(),
     referrer: r.referrer || null,
-    previous: prev ? `בקשה ${prev.request_no ?? '—'} מ-${fmtDate(prev.created_at)}${prev.aid_type ? ` (${REASON_LABEL[prev.aid_type] ?? ''})` : ''} · ${prev.status === 'approved' ? `אושרה ${fmtMoney(prev.amount)}` : prev.status === 'rejected' ? 'לא אושרה' : ST[displayStatus(prev)]}` : null,
+    previous: prev ? `בקשה ${prev.request_no ?? '—'} מ-${fmtDate(prev.created_at)}${prev.aid_type ? ` (${REASON_LABEL[prev.aid_type] ?? ''})` : ''} · ${prev.status === 'approved' ? `אושרה ${aidMoney(prev.amount, prev.amount_currency)}` : prev.status === 'rejected' ? 'לא אושרה' : ST[displayStatus(prev)]}` : null,
     wife: fam?.wife ? `${fam.wife.name}${wifeAge != null ? ` · בת ${wifeAge}` : ''}` : null,
     kidsLine: kids.length ? `${kids.length} ילדים${under18 ? `, ${under18} מהם מתחת לגיל 18` : ''}` : null,
     address: addr || null,

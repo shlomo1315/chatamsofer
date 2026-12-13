@@ -15,6 +15,7 @@ import { CONTACT_REQUIRED_MSG, contactErrors, parseContacts } from '@/lib/aidCon
 import { BANK_REQUIRED_MSG, parseBank } from '@/lib/aidBank'
 import type { BankBranch } from '@/lib/israelBanks'
 import BANK_BRANCHES from '@/lib/data/israelBankBranches.json'
+import { findAidYearBlock, yearBlockMessage } from '@/lib/aidYearLimit'
 import { WEDDING_DOC, answerErrors, cleanOtherText, isWeddingRequest, parseAnswers, questionnaireKind } from '@/lib/aidAnswers'
 import {
   MEDICAL_FILE_TYPES, MEDICAL_MAX_DOCS, MEDICAL_MAX_FILE,
@@ -167,6 +168,9 @@ export async function POST(request: NextRequest) {
   if (ben && await awaitingFixById(admin, ben.id)) {
     return NextResponse.json({ error: AWAITING_FIX_MESSAGE, awaitingFix: true }, { status: 403 })
   }
+  // 🔴 13.12.2026 (שלמה): בקשה אחת בשנה לכל מספר זהות
+  const yb = await findAidYearBlock(admin, input.idNumber)
+  if (yb) return NextResponse.json({ error: yearBlockMessage(yb), yearBlock: yb }, { status: 409 })
   // לא רשום באיגוד: הטלפון והמייל חייבים להיות מאומתים בקוד, כמו ברישום הרגיל
   if (!descendant && !forOther) {
     if (!verifyVerifyToken(str(form, 'phone_verify_token', 400), 'phone', input.phone)) {

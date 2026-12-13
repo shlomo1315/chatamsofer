@@ -1,4 +1,5 @@
 'use client'
+import { aidMoney } from '@/lib/aidCurrency'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Lock, LogIn, LogOut, Loader2, RefreshCw, Search } from 'lucide-react'
 import DataTable, { type Column } from '@/components/ui/DataTable'
@@ -12,7 +13,7 @@ import { ST, ST_ORDER, type DisplayStatus, fmtMoney, fmtDate } from '@/lib/aidDe
 interface AidView {
   id: string; no: number | null; name: string; idNumber: string; phone: string; city: string
   type: string; source: string; createdAt: string; requested: number | null; status: DisplayStatus
-  approved: number | null; sentToManagerAt: string | null; answeredAt: string | null
+  approved: number | null; currency?: 'ILS' | 'USD'; sentToManagerAt: string | null; answeredAt: string | null
   bank: string; branch: string; account: string
 }
 
@@ -78,7 +79,9 @@ export default function SharedAidPage() {
     for (const r of rows) c[r.status]++
     return c
   }, [rows])
-  const approvedSum = useMemo(() => rows.reduce((s, r) => s + (r.approved ?? 0), 0), [rows])
+  // 🔴 13.12.2026: סכום נפרד לכל מטבע — לא מחברים דולרים לשקלים
+  const approvedSum = useMemo(() => rows.reduce((s, r) => s + (r.currency !== 'USD' ? (r.approved ?? 0) : 0), 0), [rows])
+  const approvedUsd = useMemo(() => rows.reduce((s, r) => s + (r.currency === 'USD' ? (r.approved ?? 0) : 0), 0), [rows])
   const types = useMemo(() => [...new Set(rows.map(r => r.type))].sort(), [rows])
 
   const list = useMemo(() => {
@@ -103,7 +106,7 @@ export default function SharedAidPage() {
     { key: 'createdAt', header: 'הוגשה', kind: 'date', value: r => r.createdAt, render: r => <span className="tabular-nums">{fmtDate(r.createdAt)}</span> },
     { key: 'requested', header: 'סכום מבוקש', kind: 'number', value: r => r.requested ?? 0, render: r => <span className="tabular-nums">{r.requested ? fmtMoney(r.requested) : '—'}</span> },
     { key: 'status', header: 'סטטוס', value: r => ST[r.status], render: r => <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${PILL[r.status]}`}>{ST[r.status]}</span> },
-    { key: 'approved', header: 'סכום מאושר', kind: 'number', value: r => r.approved ?? 0, render: r => <span className="font-bold tabular-nums text-emerald-700">{r.approved ? fmtMoney(r.approved) : ''}</span> },
+    { key: 'approved', header: 'סכום מאושר', kind: 'number', value: r => r.approved ?? 0, render: r => <span className="font-bold tabular-nums text-emerald-700">{r.approved ? aidMoney(r.approved, r.currency) : ''}</span> },
     { key: 'sentToManagerAt', header: 'נשלחה למנהל', kind: 'date', value: r => r.sentToManagerAt ?? '', render: r => <span className="tabular-nums">{fmtDate(r.sentToManagerAt)}</span>, def: false },
     { key: 'answeredAt', header: 'נשלחה תשובה', kind: 'date', value: r => r.answeredAt ?? '', render: r => <span className="tabular-nums">{fmtDate(r.answeredAt)}</span> },
     { key: 'bank', header: 'בנק', value: r => r.bank, render: r => r.bank, def: false },
@@ -146,6 +149,7 @@ export default function SharedAidPage() {
           ))}
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-right">
             <span className="block text-xs text-emerald-700">סה״כ אושר</span><span className="text-lg font-extrabold tabular-nums text-emerald-800">{fmtMoney(approvedSum)}</span>
+            {approvedUsd > 0 && <span className="block text-sm font-extrabold tabular-nums text-emerald-800">{aidMoney(approvedUsd, 'USD')}</span>}
           </div>
         </div>
 

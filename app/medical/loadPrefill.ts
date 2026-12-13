@@ -3,6 +3,7 @@ import { verifyPortalToken } from '@/lib/portalSession'
 import { getAdminClient } from '@/lib/govData'
 import type { Beneficiary } from '@/types'
 import { kidsFromCard } from '@/lib/aidPrefillKids'
+import { findAidYearBlock } from '@/lib/aidYearLimit'
 import type { AidPrefill } from './AidWizard'
 
 // צאצא שמחובר לאזור האישי מקבל את הפרטים מהכרטיס. בלי סשן: טופס מלא כמו בקישור.
@@ -14,6 +15,7 @@ export async function loadPrefill(): Promise<{ who: string; prefill: AidPrefill 
   const b = data as Beneficiary | null
   if (!b) return null
   const s = (v?: string | null) => v ?? ''
+  const yearBlock = await findAidYearBlock(admin, s(b.id_number).replace(/\D/g, '') || s(b.id_number))
   return {
     who: `${s(b.full_name)} ${s(b.family_name)}`.trim(),
     prefill: {
@@ -31,6 +33,7 @@ export async function loadPrefill(): Promise<{ who: string; prefill: AidPrefill 
         s(b.marital_status).startsWith('נשו') && b.spouse_name ? `${s(b.full_name)} ו${b.spouse_name}`.trim() : s(b.full_name),
         s(b.family_name),
       ].filter(Boolean).join(' ').trim(),
+      yearBlock,
     },
   }
 }

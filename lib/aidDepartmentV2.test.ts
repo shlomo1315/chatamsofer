@@ -12,14 +12,14 @@ describe('displayStatus', () => {
 
 describe('parseManagerReply', () => {
   it('מזהה אישור עם סכום', () => {
-    expect(parseManagerReply('מאושר 6000. לחלק לשני תשלומים')).toEqual({ decision: 'approved', amount: 6000 })
-    expect(parseManagerReply('מאושר 6,000')).toEqual({ decision: 'approved', amount: 6000 })
+    expect(parseManagerReply('מאושר 6000. לחלק לשני תשלומים')).toEqual({ decision: 'approved', amount: 6000, currency: 'ILS' })
+    expect(parseManagerReply('מאושר 6,000')).toEqual({ decision: 'approved', amount: 6000, currency: 'ILS' })
   })
   it('"לא מאושר" הוא דחייה ולא אישור', () => {
-    expect(parseManagerReply('לא מאושר כרגע. שיפנו לגמ"ח')).toEqual({ decision: 'rejected', amount: null })
+    expect(parseManagerReply('לא מאושר כרגע. שיפנו לגמ"ח')).toEqual({ decision: 'rejected', amount: null, currency: 'ILS' })
   })
   it('מתעלם מהציטוט של המייל המקורי', () => {
-    expect(parseManagerReply('מאושר 3000\n> לא מאושר')).toEqual({ decision: 'approved', amount: 3000 })
+    expect(parseManagerReply('מאושר 3000\n> לא מאושר')).toEqual({ decision: 'approved', amount: 3000, currency: 'ILS' })
   })
   it('טקסט לא ברור לא מנוחש', () => {
     expect(parseManagerReply('נדבר מחר').decision).toBeNull()
