@@ -11,6 +11,7 @@
 // שם זהה בדיוק (כולל תארים ושם האישה — "רבי יהושע ומרת לאה מרים גליק")
 // באותו דור הוא ראיה חזקה מאוד; שם קצר ונפוץ הוא ראיה חלשה בהרבה.
 // ─────────────────────────────────────────────────────────────────────────────
+import { splitByNotDup } from './lineageNotDup'
 
 export interface ClusterNode {
   id: string
@@ -88,6 +89,8 @@ export function buildClusters(
   nodes: ClusterNode[],
   childCount: Map<string, number>,
   bensByNode: Map<string, { id: string; name: string }[]>,
+  /** זוגות שהוכרעו "לא כפול" — לא יוצעו למיזוג (lib/lineageNotDup). */
+  notDup?: Set<string>,
 ): MergeCluster[] {
   const byKey = new Map<string, ClusterNode[]>()
   for (const n of nodes) {
@@ -102,7 +105,12 @@ export function buildClusters(
   }
 
   const out: MergeCluster[] = []
-  for (const [key, group] of byKey) {
+  const split: [string, ClusterNode[]][] = []
+  for (const [key, g] of byKey) {
+    const parts = notDup ? splitByNotDup([g], notDup) : g.length > 1 ? [g] : []
+    parts.forEach((p, i) => split.push([i ? `${key}#${i}` : key, p]))
+  }
+  for (const [key, group] of split) {
     if (group.length < 2) continue
     const members: ClusterMember[] = group.map(n => {
       const bens = bensByNode.get(n.id) ?? []

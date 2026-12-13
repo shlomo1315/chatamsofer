@@ -9,7 +9,7 @@ import { approvalEmail, docsPendingEmail } from '@/lib/emailTemplates'
 import { useDocTypes } from '@/lib/useDocTypes'
 import { useToast } from '@/components/ui/Toast'
 import { NOTES_CHANGED_EVENT } from './BeneficiaryNotesChat'
-import { SmartMergeList, type SmartMergeView } from '@/components/lineage/SmartMergeList'
+import { ApproveLineageDialog, approveSummary } from '@/components/lineage/ApproveLineageDialog'
 
 const PENDING_SET: EligibilityStatus[] = ['pending']
 
@@ -147,10 +147,14 @@ export default function StatusControl({ id, status, advance, readOnly }: {
       void fetch(next === 'approved' ? '/api/nedarim/save-client' : '/api/nedarim/delete-client', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ beneficiaryId: id }),
       }).catch(() => {})
-      void fetch('/api/admin/approve-lineage', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ beneficiaryId: id, approved: next === 'approved', acceptMerges: [...acceptRef.current] }),
-      }).catch(() => {})
+      // 🔴 (13.12) אישור: הדורות כבר אושרו בחלונית האחידה לפני השינוי הזה. כאן רק
+      // סטטוס אחר — הצומת של הנרשם חוזר לממתין (עם שומר הענף המאושר).
+      if (next !== 'approved') {
+        void fetch('/api/admin/approve-lineage', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ beneficiaryId: id, approved: false }),
+        }).catch(() => {})
+      }
 
       // טיפול בצאצא ממתין מתוך הכרטסת → קפיצה לצאצא הממתין הבא.
       // אחרת מרעננים את שאר הכרטיס ברקע (הבאנר, נתונים נגזרים) — לא חוסם את המשוב.
@@ -176,18 +180,10 @@ export default function StatusControl({ id, status, advance, readOnly }: {
   // ⚠️ הרשימה מגיעה מהשרת ולא מחושבת כאן: אותה planApproveChain שתבצע בפועל.
   // חישוב מקביל בצד הלקוח היה נפרד ממנה בתיקון הראשון, והאזהרה הייתה מבטיחה
   // דבר אחד בזמן שהשרת עושה אחר.
-  const [chainWarn, setChainWarn] = useState<{ id: string; name: string; generation: number; isSelf: boolean }[] | null>(null)
-  const [loadingChain, setLoadingChain] = useState(false)
-  // 🔗 האישור החכם: כפילויות על השרשרת שיתאחדו (auto) או שמחכות לסימון.
-  const [merges, setMerges] = useState<SmartMergeView[]>([])
-  const [accept, setAccept] = useState<Set<string>>(new Set())
-  const acceptRef = useRef<Set<string>>(new Set())
-  const toggleAccept = (key: string) => setAccept(prev => {
-    const nx = new Set(prev)
-    if (nx.has(key)) nx.delete(key); else nx.add(key)
-    acceptRef.current = nx
-    return nx
-  })
+  // 🔴 (13.12) החלונית האחידה: מה יאושר (הנרשם וכל מי שמעליו), כפילויות, דור
+  // שנפסל (חוסם) ודורות 2–5 שלא בקובץ המאושר (מנהל בלבד). רק אחרי שהדורות אושרו
+  // בהצלחה משתנה סטטוס המשפחה. components/lineage/ApproveLineageDialog.
+  const [approveOpen, setApproveOpen] = useState(false)
 
   const handleOptionClick = async (next: EligibilityStatus) => {
     setOpen(false)
@@ -195,23 +191,7 @@ export default function StatusControl({ id, status, advance, readOnly }: {
     if (next === 'docs_pending') { setShowDocsModal(true); return }
     if (next === 'deep_review') { setDeepReason(''); setShowDeepModal(true); return }
 
-    if (next === 'approved') {
-      setLoadingChain(true)
-      try {
-        const res = await fetch(`/api/admin/approve-lineage?beneficiaryId=${encodeURIComponent(id)}`, { cache: 'no-store' })
-        const d = await res.json()
-        setLoadingChain(false)
-        // ⚠️ רק כשיש *אבות* שיושפעו. אישור שנוגע בנרשם בלבד אינו מפתיע איש,
-        // ואזהרה עליו הייתה הופכת לרעש שלומדים ללחוץ עליו בלי לקרוא.
-        // 🔗 ונפתחת גם כשיש כפילות בשרשרת — האיחוד הוא פעולה שהמנהל צריך לראות.
-        const ms = (res.ok && Array.isArray(d.merges) ? d.merges : []) as SmartMergeView[]
-        acceptRef.current = new Set(); setAccept(new Set()); setMerges(ms)
-        if (res.ok && ((d.ancestors ?? 0) > 0 || ms.length > 0)) { setChainWarn(d.chain ?? []); return }
-      } catch {
-        setLoadingChain(false)
-        // ⚠️ כשל בתצוגה המקדימה אינו חוסם אישור — הוא רק מוותר על האזהרה.
-      }
-    }
+    if (next === 'approved') { setApproveOpen(true); return }
     applyStatus(next)
   }
 
@@ -231,7 +211,7 @@ export default function StatusControl({ id, status, advance, readOnly }: {
       <div className="relative" ref={ref}>
         <button
           onClick={() => { if (!readOnly) setOpen((o) => !o) }}
-          disabled={saving || loadingChain || readOnly}
+          disabled={saving || readOnly}
           title={readOnly ? 'סטטוס המשפחה — ניתן לשינוי מכרטסת הצאצא בלבד' : undefined}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
             readOnly ? 'cursor-default disabled:opacity-100' : 'disabled:opacity-60'
@@ -239,7 +219,7 @@ export default function StatusControl({ id, status, advance, readOnly }: {
         >
           {/* ⚠️ הספינר כולל את טעינת התצוגה המקדימה: התפריט נסגר מיד עם
               הלחיצה, ובלי סימן הכפתור נראה תקוע עד שהאזהרה נפתחת. */}
-          {(saving || loadingChain) ? <Loader2 size={13} className="animate-spin" /> : <Icon size={13} />}
+          {saving ? <Loader2 size={13} className="animate-spin" /> : <Icon size={13} />}
           {label}
           {!readOnly && <ChevronDown size={12} className={`transition-transform ${open ? 'rotate-180' : ''}`} />}
         </button>
@@ -425,52 +405,16 @@ export default function StatusControl({ id, status, advance, readOnly }: {
       {/* ── אזהרת מפל האישור ─────────────────────────────────────────────────
           נפתחת רק כשיש אבות שיושפעו, ומציגה את כולם לפי סדר הדורות — מהקדום
           לחדש, כפי שקוראים שרשרת יוחסין. */}
-      {chainWarn && (
-        <div className="dlg-backdrop " dir="rtl"
-          onClick={() => !saving && setChainWarn(null)}>
-          <div className="relative w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
-            onClick={e => e.stopPropagation()}>
-            <div className="mb-3 flex items-start gap-2.5">
-              <AlertTriangle size={20} className="mt-0.5 shrink-0 text-amber-500" />
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">{chainWarn.some(s => !s.isSelf) ? 'שים לב — האישור לא נעצר בו' : 'אישור יחוס'}</h2>
-                <p className="mt-1 text-[12.5px] leading-relaxed text-slate-600">
-                  יחוס אינו מוכח אם חוליה אחת בשרשרת אינה מאומתת. לכן אישור הצאצא הזה יאשר
-                  גם את <strong>{chainWarn.filter(s => !s.isSelf).length} הדורות שמעליו</strong> שעדיין ממתינים לאימות.
-                </p>
-              </div>
-            </div>
-
-            <SmartMergeList merges={merges} accept={accept} onToggle={toggleAccept} disabled={saving} />
-
-            <p className="mb-1.5 text-[11px] font-bold text-slate-500">כל מי שיאושר, לפי הסדר:</p>
-            <ol className="mb-4 overflow-hidden rounded-xl border border-slate-200">
-              {chainWarn.map((s, i) => (
-                <li key={s.id}
-                  className={`flex items-center gap-2 px-3 py-2 text-[12.5px] ${i % 2 ? 'bg-slate-50/60' : 'bg-white'} ${s.isSelf ? 'font-bold text-navy-dark' : 'text-slate-700'}`}>
-                  <span className="w-14 shrink-0 text-[11px] text-slate-400">דור {s.generation}</span>
-                  <span className="min-w-0 flex-1 truncate">{s.name}</span>
-                  {s.isSelf && <span className="shrink-0 rounded-full bg-gold-soft px-2 py-0.5 text-[10px] font-bold text-navy-dark">הצאצא הזה</span>}
-                </li>
-              ))}
-            </ol>
-
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setChainWarn(null)} disabled={saving}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
-                ביטול
-              </button>
-              <button
-                onClick={() => { const n = chainWarn.length; setChainWarn(null); void applyStatus('approved'); void n }}
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-green-700 disabled:opacity-50">
-                {saving && <Loader2 size={13} className="animate-spin" />}
-                {chainWarn.length > 1 ? `אשר את כל ${chainWarn.length} הדורות` : 'אשר'}
-                {merges.some(m => m.allowed && (m.auto || accept.has(m.key))) && ' ואחד כפילויות'}
-              </button>
-            </div>
-          </div>
-        </div>
+      {approveOpen && (
+        <ApproveLineageDialog
+          start={{ beneficiaryId: id }} from="beneficiary" title="אישור יחוס" allowAlready
+          onClose={() => setApproveOpen(false)}
+          onDone={r => {
+            setApproveOpen(false)
+            if (!r.already) toast.success(approveSummary(r))
+            void applyStatus('approved')
+          }}
+        />
       )}
     </>
   )

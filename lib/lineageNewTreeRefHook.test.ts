@@ -39,11 +39,19 @@ vi.mock('@/lib/fetchAllRows', () => ({ fetchAllRows: async () => ({ rows: s.node
 vi.mock('@/lib/lineageSync', () => ({ invalidateLineageCache: vi.fn() }))
 vi.mock('@/lib/activityLog', () => ({ logActivity: s.log }))
 vi.mock('@/lib/lineageStatusGuard', () => ({ guardDowngrade: async () => [], protectedMessage: () => '' }))
-vi.mock('@/lib/lineageSmartApproveRun', () => ({ runSmartApproval: async () => s.run, undoSmartMerges: async () => 0 }))
+vi.mock('@/lib/lineageSmartApproveRun', () => ({
+  runSmartApproval: async () => s.run, undoSmartMerges: async () => 0,
+  loadSmartInputs: async () => ({ nodes: s.nodes, notDup: new Set(), error: null }),
+}))
 vi.mock('@/lib/lineageApprovedRefInsert', () => ({
   addApprovedChainToRef: s.addRef, removeRefKeys: s.removeRef, bumpApprovedTreeCache: vi.fn(),
 }))
-vi.mock('@/lib/deepReviewAutoRelease', () => ({ releaseDeepReviewInBackground: s.release }))
+// 🔴 (13.12) כל פעולה מסתיימת בסנכרון האחיד (lib/lineageAfterChange).
+vi.mock('@/lib/lineageAfterChange', () => ({
+  afterLineageChange: async (...a: unknown[]) => { s.release(...a); return { released: 0, reasonsUpdated: 0, refFollowed: 0, chainsResynced: 0 } },
+  afterLineageChangeInBackground: s.release,
+  snapshotRef: async () => null,
+}))
 vi.mock('@/lib/lineageRejectNotice', () => ({ sendLineageRejectedNoticesInBackground: s.notice }))
 
 import { POST } from '@/app/api/admin/lineage/new-tree/route'
@@ -71,7 +79,7 @@ describe('עץ חדש: אישור → קובץ מאושר', () => {
     expect(s.addRef).toHaveBeenCalledWith(db, 'a')
     const approvedLog = s.log.mock.calls.find(c => c[1].action === 'lineage_chain_approved')![1]
     expect(approvedLog.details).toMatchObject({ batchId: 'B1', refAdded: ['tree:a'] })
-    expect(s.release).toHaveBeenCalledWith(db, expect.objectContaining({ source: 'new_tree_approve' }))
+    expect(s.release).toHaveBeenCalledWith(db, expect.objectContaining({ source: 'approve:new-tree', batchId: 'B1' }))
   })
 
   it('כשל בהכנסה לקובץ לא מפיל את האישור', async () => {

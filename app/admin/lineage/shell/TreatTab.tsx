@@ -33,17 +33,11 @@ export const QUEUE_TITLES: Record<QueueId, { t: string; why: string }> = {
   cases: { t: 'תיקי טיפול', why: 'מרכז התיקים של העץ.' },
 }
 
+import { DUPS_SCREEN_HREF } from '../MovedToDupsScreen'
+
 export default function TreatTab({ data, counts, queue, trunk, onQueue, onClearTrunk, children }: Props) {
   const s = counts.summary
   const groups: { g: string; items: Item[] }[] = [
-    { g: 'מיזוגים', items: [
-      { id: 'generation', label: 'מיזוג מדורג', count: null },
-      { id: 'safe', label: 'מיזוג בטוח', count: counts.parallelGroups.filter(p => p.safe).length, warn: true },
-      { id: 'likely', label: 'כפילויות בסבירות', count: s ? s.dup.groups : null, warn: true },
-      { id: 'parallel', label: 'רישום מקביל', count: s ? s.parallel.groups : null, warn: true },
-      { id: 'self', label: 'דור אחרון כפול', count: s ? s.selfDup : null, warn: true },
-      { id: 'kids', label: 'ילדים כפולים', count: null },
-    ] },
     { g: 'אישורים ומשפחות', items: [
       { id: 'approve', label: 'אישור ייחוס', count: data.pending, warn: true },
       { id: 'requests', label: 'בקשות משפחות', count: counts.requests, warn: true },
@@ -63,6 +57,11 @@ export default function TreatTab({ data, counts, queue, trunk, onQueue, onClearT
   return (
     <div className="tr">
       <nav className="card q" aria-label="תורי טיפול">
+        {/* 🔴 (13.12) שש לשוניות הכפילויות → מסך אחד בעץ החדש */}
+        <div>
+          <div className="qg">מיזוגים</div>
+          <a className="qi" href={DUPS_SCREEN_HREF}>כפילויות ומיזוגים ←</a>
+        </div>
         {groups.map(g => (
           <div key={g.g}>
             <div className="qg">{g.g}</div>

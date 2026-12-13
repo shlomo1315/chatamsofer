@@ -21,7 +21,7 @@ import { registrantGeneration, tooFewGenerations } from './minGenerations'
 import { logActivity } from './activityLog'
 import type { GapNode } from './deepReviewGaps'
 
-export interface AutoReleaseResult { released: number; failed: number }
+export interface AutoReleaseResult { released: number; failed: number; reasonsUpdated?: number }
 
 /**
  * אותו שחרור, בלי לעכב את התשובה למסך (השרת ב-ECS רץ ברציפות, כך שההבטחה
@@ -36,7 +36,7 @@ export function releaseDeepReviewInBackground(db: SupabaseClient, opts: { userId
 /** משחרר את כל התקינים שבבדיקה מעמיקה. userId = מי הפעיל את הפעולה שגרמה לכך. */
 export async function autoReleaseDeepReview(
   db: SupabaseClient,
-  opts: { userId?: string | null; source: string },
+  opts: { userId?: string | null; source: string; refreshReasons?: boolean },
 ): Promise<AutoReleaseResult> {
   const none = { released: 0, failed: 0 }
   try {
@@ -50,8 +50,9 @@ export async function autoReleaseDeepReview(
     const nodes = await fetchAllRows<GapNode>((f, t) => db.from('lineage_nodes').select('id, name, parent_id, generation').range(f, t))
     if (nodes.error) return none
 
-    const candidates = bens.rows.filter(b => !tooFewGenerations(registrantGeneration(b.lineage_chain)))
-    const plan = planDeepReviewRecheck(candidates, new Map(nodes.rows.map(n => [n.id, n])), approved)
+    // ⚠️ משתחרר רק מי שגם השרשרת השמורה שלו באורך 7 לפחות (כמו תמיד).
+    const plan = planDeepReviewRecheck(bens.rows, new Map(nodes.rows.map(n => [n.id, n])), approved)
+    plan.release = plan.release.filter(b => !tooFewGenerations(registrantGeneration(b.lineage_chain)))
 
     const now = new Date().toISOString()
     let released = 0, failed = 0
@@ -66,7 +67,18 @@ export async function autoReleaseDeepReview(
         details: { prevReason: b.deep_review_reason ?? null, source: opts.source },
       })
     }
-    return { released, failed }
+    // 🔴 (13.12) הסיבה בכרטסת מתעדכנת עם כל שינוי בעץ. אחרת נשאר כתוב "תקוע
+    // בדור 4" אחרי שדור 4 אושר. סיבה שהמזכירות הקלידה לא נוגעים (plan.manual).
+    let reasonsUpdated = 0
+    if (opts.refreshReasons) {
+      for (const { ben, reason } of plan.reasonUpdate) {
+        const { error } = await db.from('beneficiaries')
+          .update({ deep_review_reason: reason, updated_at: now })
+          .eq('id', ben.id).eq('eligibility_status', 'deep_review')
+        if (!error) reasonsUpdated++
+      }
+    }
+    return { released, failed, reasonsUpdated }
   } catch (e) {
     console.error('[deep-review-auto-release]', e instanceof Error ? e.message : e)
     return none

@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { NextResponse, type NextRequest } from 'next/server'
+import { afterLineageChange, snapshotRef } from '@/lib/lineageAfterChange'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { mergeWithCascade } from '@/lib/lineageMerge'
 import { invalidateLineageCache } from '@/lib/lineageSync'
@@ -108,6 +109,8 @@ export async function POST(request: NextRequest) {
   if (body.action === 'merge') {
     const keepId = body.keepId && g.nodeIds.includes(body.keepId) ? body.keepId : g.keepId
     const name = String(body.name ?? '').trim().slice(0, 200) || g.suggestedName
+    // 🔴 (13.12) צילום הקובץ המאושר לפני המיזוג — אחריו הקובץ עוקב (lib/lineageAfterChange).
+    const snapshot = await snapshotRef(db)
     const batchId = randomUUID()
     try {
       const r = await mergeWithCascade(db, {
@@ -117,6 +120,7 @@ export async function POST(request: NextRequest) {
         skipRecalc: true,
       })
       invalidateLineageCache()
+      await afterLineageChange(db, { userId: staff.userId, source: 'dup_review', snapshot, batchId })
       await logActivity(db, { userId: staff.userId, action: 'lineage_dup_review_merge', entityType: 'lineage_node', entityId: keepId, details: { batchId, nodeIds: g.nodeIds, level: g.level, name } })
       return NextResponse.json({ ok: true, batchId, merged: r.mergedCount, families: r.reassignedBeneficiaries, children: r.reassignedChildren })
     } catch (e) {

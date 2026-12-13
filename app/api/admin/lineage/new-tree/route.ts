@@ -11,32 +11,17 @@ import {
   ACTION_APPROVED, ACTION_REJECTED, ACTION_UNDONE, UNDO_WINDOW_MS, buildLog, checkUndo, generationStats, 
   planNewTreeRejection, planNewTreePending, ACTION_PENDING, cleanRejectReason, registrantsToReject, type NewTreeNode,
 } from '@/lib/lineageNewTree'
-import { runSmartApproval, undoSmartMerges } from '@/lib/lineageSmartApproveRun'
+import { undoSmartMerges } from '@/lib/lineageSmartApproveRun'
 import { findConnectCandidates, type CandBen } from '@/lib/lineageConnectCandidates'
 import { lineageIdentityKey } from '@/lib/lineageNameFormat'
 import { coupleKey, invalidateApprovedRef } from '@/lib/lineageApprovedRef'
-import { addApprovedChainToRef, removeRefKeys, bumpApprovedTreeCache } from '@/lib/lineageApprovedRefInsert'
-import { releaseDeepReviewInBackground } from '@/lib/deepReviewAutoRelease'
+import { removeRefKeys, bumpApprovedTreeCache } from '@/lib/lineageApprovedRefInsert'
+import { afterLineageChange, afterLineageChangeInBackground } from '@/lib/lineageAfterChange'
 import { sendLineageRejectedNoticesInBackground } from '@/lib/lineageRejectNotice'
+import { runUnifiedApproval } from '@/lib/lineageApproveUnified'
 
 /** אחרי כל שינוי בקובץ המאושר: שלושת המטמונים (כרטסות, עץ, מסך המאושרים). */
 function refChanged() { invalidateApprovedRef(); invalidateLineageCache(); bumpApprovedTreeCache() }
-
-/**
- * 🔴 (06.12) אישור בעץ החדש = דורות 2–5 שבשרשרת נכנסים לקובץ המאושר.
- * כשל כאן לא מפיל את האישור: מה שלא נכנס חוזר ב-skipped ונרשם ביומן.
- */
-async function addChainToRefSafe(admin: Admin, selfId: string) {
-  try {
-    const r = await addApprovedChainToRef(admin, selfId)
-    if (r.approved.length) refChanged()
-    // "כבר מאושר" אינו דילוג של ממש — רק מה שלא נכנס מסיבה אחרת.
-    return { added: r.approved, skipped: r.skipped.filter(s => s.reason !== 'כבר מאושר'), error: null as string | null }
-  } catch (e) {
-    console.error('[new-tree approve → approved_ref]', e)
-    return { added: [], skipped: [], error: e instanceof Error ? e.message : String(e) }
-  }
-}
 
 /** ביטול אצווה: מוריד מהקובץ את מה שהאצווה הכניסה (לפני השומר, כדי שלא יחסום אותם). */
 async function removeBatchRefs(admin: Admin, batchId: string) {
@@ -168,7 +153,7 @@ async function bulk(admin: Admin, userId: string, body: BulkBody) {
     await logActivity(admin, {
       userId, action: ACTION_BULK_REJECT_UNDONE, entityType: 'lineage_node', entityId: batchId, details: { batchId, ...(data as object) },
     })
-    releaseDeepReviewInBackground(admin, { userId, source: 'new_tree_bulk_undo' })
+    afterLineageChangeInBackground(admin, { userId, source: 'new_tree_bulk_undo' })
     return NextResponse.json({ ok: true, ...(data as object) })
   }
 
@@ -200,7 +185,7 @@ async function bulk(admin: Admin, userId: string, body: BulkBody) {
       .filter(r => r.status !== 'rejected').map(r => r.id)
     sendLineageRejectedNoticesInBackground(admin, regs, reason, { userId, source: 'new_tree_bulk_reject' })
   })().catch(e => console.error('[new-tree bulk-reject notice]', e))
-  releaseDeepReviewInBackground(admin, { userId, source: 'new_tree_bulk_reject' })
+  afterLineageChangeInBackground(admin, { userId, source: 'new_tree_bulk_reject' })
   return NextResponse.json({ ok: true, ...res })
 }
 
@@ -265,35 +250,16 @@ export async function POST(req: NextRequest) {
     const self = nodes.find(n => n.id === nodeId)
     if (!self) return NextResponse.json({ error: 'האדם לא נמצא בעץ' }, { status: 404 })
 
-    // 🔴 (02.12) "אישור חכם": כפילות על השרשרת כבר לא חוסמת — היא מתאחדת
-    // (רמה A לבד, השאר כשסומנו), ואז השרשרת מתאשרת. ראו lib/lineageSmartApprove.
+    // 🔴 (13.12) האישור האחיד — אותה פעולה בדיוק כמו בכרטסת. ראו lib/lineageApproveUnified.
     const accept = Array.isArray(body.acceptMerges) ? body.acceptMerges.filter((x): x is string => typeof x === 'string') : []
-    const run = await runSmartApproval(admin, {
-      startNodeId: nodeId, userId: staff.userId, isAdmin: staff.role === 'admin', accept, source: 'staff',
+    const r = await runUnifiedApproval(admin, { nodeId }, {
+      userId: staff.userId, isAdmin: staff.role === 'admin', accept,
+      confirmOutside: (body as { confirmOutside?: unknown }).confirmOutside === true, from: 'new-tree', selfName: self.name,
     })
-    if (!run.ok) return NextResponse.json({ error: run.error ?? 'האישור נכשל', rejected: run.plan.rejected }, { status: 409 })
-    if (!run.approved.length && !run.merged) return NextResponse.json({ error: 'האדם כבר מאושר' }, { status: 409 })
-    const selfId = run.plan.selfId ?? nodeId
-    const ref = await addChainToRefSafe(admin, selfId)
-    await logActivity(admin, {
-      userId: staff.userId, action: ACTION_APPROVED, entityType: 'lineage_node', entityId: selfId,
-      details: {
-        batchId: run.batchId, selfId, selfName: self.name, ids: run.approved, count: run.approved.length,
-        merged: run.merged, movedFamilies: run.movedFamilies,
-        // מפתחות הקובץ שהאצווה הכניסה — הביטול מוחק בדיוק אותם.
-        refAdded: ref.added.map(a => a.key), refSkipped: ref.skipped, ...(ref.error ? { refError: ref.error } : {}),
-      },
-    })
-    if (ref.added.length) {
-      await logActivity(admin, {
-        userId: staff.userId, action: 'lineage_approved_add', entityType: 'lineage_approved_ref',
-        details: { mode: 'new_tree_approve', batchId: run.batchId, nodeIds: ref.added.map(a => a.id) },
-      })
-    }
-    releaseDeepReviewInBackground(admin, { userId: staff.userId, source: 'new_tree_approve' })
+    if (!r.ok) return NextResponse.json({ error: r.error ?? 'האישור נכשל', code: r.code, rejected: r.plan?.rejected, outside: r.plan?.outside }, { status: r.code === 'failed' ? 500 : 409 })
     return NextResponse.json({
-      ok: true, batchId: run.batchId, changed: run.approved.length, ids: run.approved, selfId, merged: run.merged, movedFamilies: run.movedFamilies,
-      refAdded: ref.added.length, refSkipped: ref.skipped,
+      ok: true, batchId: r.batchId, changed: r.approved.length, ids: r.approved, selfId: r.selfId, merged: r.merged, movedFamilies: r.movedFamilies,
+      refAdded: r.refAdded, released: r.after?.released ?? 0,
     })
   }
 
@@ -348,7 +314,7 @@ export async function POST(req: NextRequest) {
     })
     // 🔴 (06.12) מייל "לא קיים כזה דור בצאצאי החתם סופר" + הסיבה, ברקע.
     sendLineageRejectedNoticesInBackground(admin, regIds, reason, { userId: staff.userId, source: 'new_tree_reject' })
-    releaseDeepReviewInBackground(admin, { userId: staff.userId, source: 'new_tree_reject' })
+    await afterLineageChange(admin, { userId: staff.userId, source: 'new_tree_reject' })
     return NextResponse.json({ ok: true, changed, ids, registrants: regIds.length })
   }
 
@@ -382,7 +348,7 @@ export async function POST(req: NextRequest) {
       userId: staff.userId, action: 'lineage_node_added', entityType: 'lineage_node', entityId: data.id,
       details: { name, parentId, parentName: parent.name, generation, relation, from: 'new-tree' },
     })
-    releaseDeepReviewInBackground(admin, { userId: staff.userId, source: 'new_tree_add_child' })
+    await afterLineageChange(admin, { userId: staff.userId, source: 'new_tree_add_child' })
     return NextResponse.json({ ok: true, id: data.id, generation })
   }
 
@@ -442,7 +408,7 @@ export async function POST(req: NextRequest) {
       userId: staff.userId, action: ACTION_PENDING, entityType: 'lineage_node', entityId: nodeId,
       details: { selfId: nodeId, selfName: self.name, ids: todo, count: changed, wasRejected, registrants, keptProtected: [...skip] },
     })
-    releaseDeepReviewInBackground(admin, { userId: staff.userId, source: 'new_tree_pending' })
+    await afterLineageChange(admin, { userId: staff.userId, source: 'new_tree_pending' })
     return NextResponse.json({ ok: true, changed, ids: todo, registrants, keptProtected: skip.size })
   }
 
@@ -459,7 +425,7 @@ export async function POST(req: NextRequest) {
         userId: staff.userId, action: ACTION_UNDONE, entityType: 'lineage_node', entityId: null,
         details: { batchId, ids: [], count: 0, unmerged: restored, refRemoved: refUndo.removed, refKept: refUndo.kept },
       })
-      releaseDeepReviewInBackground(admin, { userId: staff.userId, source: 'new_tree_undo' })
+      await afterLineageChange(admin, { userId: staff.userId, source: 'new_tree_undo' })
       return NextResponse.json({ ok: true, changed: 0, unmerged: restored })
     }
     if (!check.ok) return NextResponse.json({ error: check.error, reason: check.reason }, { status: 409 })
@@ -494,7 +460,7 @@ export async function POST(req: NextRequest) {
       userId: staff.userId, action: ACTION_UNDONE, entityType: 'lineage_node', entityId: check.ids[0],
       details: { batchId, ids: check.ids, count: changed, unmerged, refRemoved: refUndo.removed, refKept: refUndo.kept },
     })
-    releaseDeepReviewInBackground(admin, { userId: staff.userId, source: 'new_tree_undo' })
+    await afterLineageChange(admin, { userId: staff.userId, source: 'new_tree_undo' })
     return NextResponse.json({ ok: true, changed, unmerged, refRemoved: refUndo.removed.length })
   }
 

@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
-import { randomUUID } from 'crypto'
+import { randomUUID } from 'crypto'import { loadNotDupSet } from '@/lib/lineageNotDup'
+
+import { afterLineageChange } from '@/lib/lineageAfterChange'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden } from '@/lib/apiAuth'
 import { mergeWithCascade, pickKeepId, recalcGenerations } from '@/lib/lineageMerge'
@@ -68,7 +70,7 @@ async function loadTree(
   }
 
   const rootId = nodes.rows.find(n => !n.parent_id)?.id ?? null
-  return { error: null, groups: findSafeMergeGroups(nodes.rows), childCount, nameById, benCount, rootId }
+  return { error: null, groups: findSafeMergeGroups(nodes.rows, await loadNotDupSet(admin)), childCount, nameById, benCount, rootId }
 }
 
 export async function GET() {
@@ -207,6 +209,8 @@ export async function POST(request: NextRequest) {
   }
 
   invalidateLineageCache()
+  // 🔴 (13.12) שם זהה בדיוק → הקובץ והשרשראות לא משתנים; רק מטמונים, שחרור וסיבות.
+  await afterLineageChange(admin, { userId: staff.userId, source: 'safe_merge' })
 
   await logActivity(admin, {
     userId: staff.userId,

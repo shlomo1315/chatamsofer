@@ -62,6 +62,8 @@ export interface GenerationPlan {
 export function planGenerationMerge(
   nodes: SafeNode[],
   benCount: Map<string, number>,
+  /** זוגות שהוכרעו "לא כפול" (lib/lineageNotDup). */
+  notDup?: Set<string>,
 ): GenerationPlan {
   const childCount = new Map<string, number>()
   for (const n of nodes) {
@@ -71,7 +73,7 @@ export function planGenerationMerge(
 
   const eligible: SafeNode[][] = []
   const excluded: ExcludedGroup[] = []
-  for (const g of findSafeMergeGroups(nodes)) {
+  for (const g of findSafeMergeGroups(nodes, notDup)) {
     const families = g.reduce((s, n) => s + (benCount.get(n.id) ?? 0), 0)
     if (families > 1) {
       excluded.push({

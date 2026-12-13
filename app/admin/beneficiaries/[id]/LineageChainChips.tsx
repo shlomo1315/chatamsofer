@@ -4,6 +4,8 @@ import { Loader2, AlertTriangle, Undo2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { genColor, asGenStatus } from '@/lib/lineageDeviation'
 import s from './LineageChainChips.module.css'
+import { useToast } from '@/components/ui/Toast'
+import { ApproveLineageDialog, approveSummary } from '@/components/lineage/ApproveLineageDialog'
 import { clusterSimilarKids } from '@/lib/lineageKidClusters'
 // דור בשרשרת: שם, מספר דור, סטטוס הצומת בעץ, ותגית בן/חתן.
 export interface ChainGen {
@@ -35,7 +37,11 @@ type Color = 'green' | 'orange' | 'red'
 // שרשרת הדורות. לחיצה על דור פותחת תפריט קטן:
 //   • "בחר צומת אחר" — בורר צמתים מאומתים מאותו דור; בחירה משייכת את הצאצא
 //     לצומת (lineage_node_id) והשרשרת נגזרת מחדש בשרת (/api/admin/lineage/assign).
-//   • "סמן ידנית" — צביעה ידנית (override), נשמר ב-/api/admin/lineage-marks.
+//   • "אשר דור זה" — 🔴 (13.12) אישור אמיתי בעץ, בחלונית האחידה: הדור וכל מי
+//     שמעליו, קובץ מאושר ושחרור מבדיקה מעמיקה (ApproveLineageDialog).
+//   • "החזר לממתין" — הדור חוזר לממתין בעץ עצמו (כמו בעץ הדורות החדש).
+//   ⚠️ עד 13.12 היה כאן "סמן ידנית": צבע שנשמר רק בכרטסת ולא נגע בעץ, בקובץ
+//   או בבדיקה המעמיקה — ולכן "אישרתי בכרטסת והמשפחה נשארה בבדיקה מעמיקה".
 // צביעה אוטומטית לפי *סטטוס הצומת בעץ* (lib/lineageDeviation):
 //   verified=ירוק · rejected=אדום בכל דור · pending בדורות 2–5=אדום (צומת שנוסף
 //   לתוך הליבה המאושרת) · pending מעל 5 או "לא נמצא"=כתום.
@@ -58,14 +64,16 @@ const statusColor = (g: ChainGen): Color =>
   g.color ?? genColor(g.generation, asGenStatus(g.status))
 
 export default function LineageChainChips({
-  beneficiaryId, gens, initialMarks,
+  beneficiaryId, gens,
 }: {
   beneficiaryId: string
   gens: ChainGen[]
-  initialMarks: Record<string, 'red' | 'green'>
+  /** @deprecated (13.12) הסימון הידני בוטל — הצבע הוא תמיד המצב בעץ ובקובץ. */
+  initialMarks?: Record<string, 'red' | 'green'>
 }) {
   const router = useRouter()
-  const [marks, setMarks] = useState<Record<string, 'red' | 'green'>>(initialMarks)
+  const toast = useToast()
+  const [approveGen, setApproveGen] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
   const [menuIdx, setMenuIdx] = useState<number | null>(null)   // איזה דור (לפי מיקום) פתח תפריט
   const [marking, setMarking] = useState(false)                  // שורת מאושר/נדחה פתוחה בתפריט
@@ -110,32 +118,28 @@ export default function LineageChainChips({
     return () => { cancelled = true }
   }, [pickerGen, reloadKey])
 
-  // צבע אוטומטי לפי סטטוס הצומת בעץ — בכל דור (כולל מעל 5). דור 1 (חתם סופר)
-  // תמיד מאושר. override ידני ('green'→ירוק, 'red'→אדום) גובר.
-  const autoColor = (g: ChainGen): Color => statusColor(g)
-  const colorOf = (g: ChainGen): Color => {
-    const m = marks[String(g.generation)]
-    if (m === 'green') return 'green'
-    if (m === 'red') return 'red'
-    return autoColor(g)
-  }
+  // 🔴 הצבע הוא תמיד המצב האמיתי: הצומת בעץ מול הקובץ המאושר (מחושב בשרת).
+  const colorOf = (g: ChainGen): Color => statusColor(g)
 
-  // סימון ידני (override). לחיצה על הסימון שכבר פעיל מחזירה לצבע האוטומטי.
-  const setMark = async (g: ChainGen, v: 'red' | 'green') => {
+  // החזרת דור לממתין — בעץ עצמו, דרך אותה פעולה של עץ הדורות החדש.
+  const returnPending = async (g: ChainGen) => {
     setMenuIdx(null); setMarking(false)
-    const next: 'red' | 'green' | null = marks[String(g.generation)] === v ? null : v
-    const nextMarks = { ...marks }
-    if (next) nextMarks[String(g.generation)] = next
-    else delete nextMarks[String(g.generation)]
-    setMarks(nextMarks)
+    if (!window.confirm(`להחזיר את ${g.name} (דור ${g.generation}) לממתין בעץ הדורות?
+מאושרים שמתחתיו יחזרו גם הם לממתין. דורות מהקובץ המאושר לא יורדים.`)) return
     setSaving(true)
     try {
-      await fetch('/api/admin/lineage-marks', {
+      const pv = await fetch(`/api/admin/lineage/approve-unified?beneficiaryId=${encodeURIComponent(beneficiaryId)}&generation=${g.generation}`, { cache: 'no-store' })
+      const pj = await pv.json().catch(() => null) as { startId?: string | null } | null
+      if (!pj?.startId) { toast.error('הדור לא נמצא בעץ'); return }
+      const r = await fetch('/api/admin/lineage/new-tree', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ beneficiaryId, marks: { [String(g.generation)]: next } }),
+        body: JSON.stringify({ action: 'pending', nodeId: pj.startId }),
       })
-    } catch { /* best-effort */ }
-    setSaving(false)
+      const j = await r.json().catch(() => null) as { error?: string; keptProtected?: number } | null
+      if (!r.ok) { toast.error(j?.error ?? 'הפעולה נכשלה'); return }
+      toast.success(j?.keptProtected ? `${g.name} חזר לממתין. ${j.keptProtected} דורות מהקובץ המאושר נשארו מאושרים` : `${g.name} חזר לממתין`)
+      router.refresh()
+    } catch { toast.error('שגיאת רשת') } finally { setSaving(false) }
   }
 
   // סגירת התפריט בלחיצה מחוצה לו או ב-Escape; Escape סוגר גם את הבורר.
@@ -356,12 +360,13 @@ export default function LineageChainChips({
                     <hr />
                     <button type="button" className={s.mi} role="menuitem" onClick={() => setMarking(m => !m)}>
                       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                      סמן ידנית (מאושר/נדחה)
+                      אישור או החזרה לממתין
                     </button>
-                    {/* ⚠️ לחיצה על הסימון שכבר פעיל מבטלת אותו וחוזרת לצבע האוטומטי */}
+                    {/* 🔴 (13.12) פעולות אמיתיות בעץ — לא צבע בכרטסת בלבד */}
                     <div className={s.mark}>
-                      <button type="button" className={s.ok} aria-pressed={marks[String(g.generation)] === 'green'} onClick={() => setMark(g, 'green')}>מאושר</button>
-                      <button type="button" className={s.no} aria-pressed={marks[String(g.generation)] === 'red'} onClick={() => setMark(g, 'red')}>נדחה</button>
+                      <button type="button" className={s.ok} disabled={saving || colorOf(g) === 'green'}
+                        onClick={() => { setMenuIdx(null); setMarking(false); setApproveGen(g.generation) }}>אשר דור זה</button>
+                      <button type="button" className={s.no} disabled={saving} onClick={() => void returnPending(g)}>החזר לממתין</button>
                     </div>
                   </div>
                 </div>
@@ -604,6 +609,11 @@ export default function LineageChainChips({
             </div>
           </div>
         </div>
+      )}
+      {approveGen != null && (
+        <ApproveLineageDialog start={{ beneficiaryId, generation: approveGen }} from="chip"
+          onClose={() => setApproveGen(null)}
+          onDone={r => { setApproveGen(null); toast.success(approveSummary(r)); router.refresh() }} />
       )}
     </div>
   )

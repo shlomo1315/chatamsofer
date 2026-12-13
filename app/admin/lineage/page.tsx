@@ -8,14 +8,10 @@ import { genTone } from '@/lib/lineagePalette'
 import ShareBranchModal from './ShareBranchModal'
 import SharePermissionsPanel from './SharePermissionsPanel'
 import { useRouter } from 'next/navigation'
-import DuplicatesPanel from './DuplicatesPanel'
 import TreeHealthPanel from './TreeHealthPanel'
 import CaseCenterPanel from './CaseCenterPanel'
-import SafeMergePanel from './SafeMergePanel'
-import GenerationMergePanel from './GenerationMergePanel'
-import DupReviewPanel from './DupReviewPanel'
-import MergeCenterPanel from './MergeCenterPanel'
 import UnlinkedPanel from './UnlinkedPanel'
+import MovedToDupsScreen from './MovedToDupsScreen'
 import MergePlanModal, { type PlanResp as MergePlanResp } from './MergePlanModal'
 import FamilyRequestsPanel from './FamilyRequestsPanel'
 import ApprovalCenterPanel from './ApprovalCenterPanel'
@@ -23,7 +19,6 @@ import TreeAuditPanel from './TreeAuditPanel'
 import ControlCenterPanel, { type ControlTool } from './ControlCenterPanel'
 import CleanChildrenPanel from './CleanChildrenPanel'
 import GhostChildrenPanel from './GhostChildrenPanel'
-import SelfDuplicatesPanel from './SelfDuplicatesPanel'
 import { useToast } from '@/components/ui/Toast'
 import { useCan } from '@/components/StaffPermissions'
 import { buildForest } from '@/lib/lineageForest'
@@ -2366,12 +2361,9 @@ export default function LineagePage() {
   }
   const renderQueue = (q: QueueId, ctx: { onLocate: (id: string) => void; onQueue: (q: QueueId) => void }): React.ReactNode => {
     switch (q) {
-      case 'generation': return <GenerationMergePanel onDone={afterMerge} />
-      case 'safe': return <SafeMergePanel onDone={afterMerge} />
-      case 'likely': return <DupReviewPanel onDone={afterMerge} />
-      case 'parallel': return <MergeCenterPanel onClose={() => ctx.onQueue('safe')} onDone={afterMerge} />
-      case 'self': return <SelfDuplicatesPanel onLocate={ctx.onLocate} onFixed={afterMerge} />
-      case 'kids': return <DuplicatesPanel onDone={afterMerge} onCandidates={handleCandidates} onLocate={ids => { if (ids[0]) ctx.onLocate(ids[0]) }} />
+      // 🔴 (13.12) כל כלי הכפילויות עברו למסך אחד בעץ החדש (MovedToDupsScreen).
+      case 'generation': case 'safe': case 'likely': case 'parallel': case 'self': case 'kids':
+        return <MovedToDupsScreen />
       case 'approve': return <ApprovalCenterPanel />
       case 'requests': return <FamilyRequestsPanel />
       case 'sugg': return <SuggestionsInbox onApplied={afterMerge} />
@@ -2714,14 +2706,8 @@ export default function LineagePage() {
         </div>
       )}
 
-      {showDupReview && <DupReviewPanel onDone={() => { void softRefresh(); setControlReload(n => n + 1) }} />}
-      {showSafeMerge && <SafeMergePanel onDone={() => { void softRefresh(); setControlReload(n => n + 1) }} />}
-      {showMergeCenter && (
-        <MergeCenterPanel
-          onClose={() => setShowMergeCenter(false)}
-          onDone={() => { void softRefresh(); setControlReload(n => n + 1) }}
-        />
-      )}
+      {/* 🔴 (13.12) כלי הכפילויות עברו למסך אחד בעץ החדש */}
+      {(showDupReview || showSafeMerge || showMergeCenter || showSelfDups || showDups) && <MovedToDupsScreen />}
 
       {showUnlinked && <UnlinkedPanel onDone={() => { void softRefresh() }} />}
 
@@ -2735,18 +2721,6 @@ export default function LineagePage() {
             handleLocate([id])
           }}
           // הסרת עותקים מוחקת צמתים — העץ שעל המסך התיישן.
-          onFixed={() => { void softRefresh() }}
-        />
-      )}
-
-      {showSelfDups && (
-        <SelfDuplicatesPanel
-          onLocate={(id) => {
-            setShowSelfDups(false)
-            setView('tree')
-            handleLocate([id])
-          }}
-          // התיקון מוחק צמתים ומזיז כרטסות — העץ שעל המסך התיישן.
           onFixed={() => { void softRefresh() }}
         />
       )}
@@ -2768,14 +2742,6 @@ export default function LineagePage() {
             handleLocate([id])
           }}
           onOpenDuplicates={() => { setShowHealth(false); setShowDups(true) }}
-        />
-      )}
-
-      {showDups && (
-        <DuplicatesPanel
-          onDone={() => { void softRefresh() }}
-          onCandidates={handleCandidates}
-          onLocate={handleLocate}
         />
       )}
 

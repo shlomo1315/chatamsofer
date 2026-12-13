@@ -65,8 +65,20 @@ describe('autoReleaseDeepReview', () => {
       ben('short', 'n5', 'דילוג דורות', [{ generation: 5, name: 'נרשם' }]),
     ])
     const r = await autoReleaseDeepReview(db, { userId: 'u1', source: 'test' })
-    expect(r).toEqual({ released: 2, failed: 0 })
+    expect(r).toEqual({ released: 2, failed: 0, reasonsUpdated: 0 })
     expect(updates.map(u => u.id).sort()).toEqual(['ok-gate', 'ok-link'])
     expect(updates[0].patch).toMatchObject({ eligibility_status: 'pending', deep_review_reason: null })
+  })
+
+  it('(13.12) refreshReasons: הסיבה של מי שנשאר מתעדכנת, וסיבה ידנית לא נוגעים', async () => {
+    const { autoReleaseDeepReview } = await import('./deepReviewAutoRelease')
+    const { db, updates } = fakeDb([
+      ben('bad', 'y5', 'סיבה ישנה של המערכת: דילוג דורות'),
+      ben('manual', 'n5', 'לבדוק מול הרב'),
+    ])
+    const r = await autoReleaseDeepReview(db, { userId: 'u1', source: 'test', refreshReasons: true })
+    expect(r.released).toBe(0)
+    expect(updates.some(u => u.id === 'manual')).toBe(false)
+    expect(updates.every(u => !('eligibility_status' in u.patch))).toBe(true)
   })
 })

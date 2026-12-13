@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
-import { invalidateLineageCache } from '@/lib/lineageSync'
+import { afterLineageChange } from '@/lib/lineageAfterChange'
 
 export const dynamic = 'force-dynamic'
 
@@ -63,7 +63,8 @@ export async function POST(request: NextRequest) {
     .eq('id', nodeId)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  invalidateLineageCache()
+  // 🔴 (13.12) הסנכרון האחיד: מטמונים, שחרור מבדיקה מעמיקה וסיבות.
+  await afterLineageChange(admin, { userId: staff.userId, source: 'approve_link', resyncIds: [nodeId] })
 
   try {
     await admin.from('activity_log').insert({

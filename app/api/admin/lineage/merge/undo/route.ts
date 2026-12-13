@@ -1,10 +1,10 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
+import { afterLineageChange, snapshotRef } from '@/lib/lineageAfterChange'
 import { requirePermission, forbidden } from '@/lib/apiAuth'
 import { undoMergeBatch, recalcGenerations } from '@/lib/lineageMerge'
 import { invalidateLineageCache } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
-import { releaseDeepReviewInBackground } from '@/lib/deepReviewAutoRelease'
 
 export const dynamic = 'force-dynamic'
 
@@ -68,6 +68,8 @@ export async function POST(request: NextRequest) {
   const { data: first } = await admin.from('lineage_merge_log')
     .select('keep_id').eq('batch_id', batchId).is('undone_at', null).limit(1).maybeSingle()
 
+  // 🔴 (13.12) צילום הקובץ המאושר לפני המיזוג — אחריו הקובץ עוקב (lib/lineageAfterChange).
+  const snapshot = await snapshotRef(admin)
   const restored = await undoMergeBatch(admin, batchId)
   if (!restored) return NextResponse.json({ error: 'לא נמצא מיזוג לביטול (ייתכן שכבר בוטל)' }, { status: 404 })
 
@@ -89,6 +91,9 @@ export async function POST(request: NextRequest) {
   // מופיעים חזרה במסך עד שה-TTL פג.
   invalidateLineageCache()
 
-  releaseDeepReviewInBackground(admin, { userId: staff.userId, source: 'lineage_merge_undo' })
-  return NextResponse.json({ ok: true, restored })
+  // הצמתים ששוחזרו והשורד — השרשראות של המשפחות שחזרו אליהם מתרעננות.
+  const { data: restoredRows } = await admin.from('lineage_merge_log').select('merged_id').eq('batch_id', batchId)
+  const resyncIds = [...(keepId ? [keepId] : []), ...((restoredRows ?? []) as { merged_id: string }[]).map(r => r.merged_id)]
+  const after = await afterLineageChange(admin, { userId: staff.userId, source: 'lineage_merge_undo', snapshot, resyncIds })
+  return NextResponse.json({ ok: true, restored, released: after.released })
 }

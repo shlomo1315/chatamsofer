@@ -42,10 +42,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     computeGenStatus(typedChain, ben.lineage_node_id),
     getApprovedRefLookup(db),
   ])
-  const marks = ben.lineage_manual_marks ?? {}
   const gens = buildMaternityGens({ typedChain, lineagePath, lineageManual, genStatus, approvedRef })
-    // סימון ידני גובר על הצבע המחושב — כמו ב-LineageChainChips
-    .map(g => ({ ...g, color: marks[String(g.generation)] ?? g.color }))
+    // 🔴 (13.12) בלי סימון ידני: הצבע הוא המצב בעץ מול הקובץ המאושר בלבד.
 
   return NextResponse.json({ gens })
 }

@@ -1,11 +1,11 @@
 import { createClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
+import { afterLineageChange, snapshotRef } from '@/lib/lineageAfterChange'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden } from '@/lib/apiAuth'
 import { mergeWithCascade } from '@/lib/lineageMerge'
 import { invalidateLineageCache } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
-import { releaseDeepReviewInBackground } from '@/lib/deepReviewAutoRelease'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 
 export const dynamic = 'force-dynamic'
@@ -73,6 +73,8 @@ export async function POST(request: NextRequest) {
 
   // ⚠️ batchId מקבץ את המיזוג *וכל מה שנגרר ממנו במפל*, כדי שביטול יחזיר את
   // כל השרשרת ולא חוליה בודדת שתשאיר את העץ במצב ביניים.
+  // 🔴 (13.12) צילום הקובץ המאושר לפני המיזוג — אחריו הקובץ עוקב (lib/lineageAfterChange).
+  const snapshot = await snapshotRef(admin)
   const batchId = randomUUID()
   let result
   try {
@@ -119,7 +121,7 @@ export async function POST(request: NextRequest) {
     },
   }).catch(() => {})
 
-  // משפחות שהיו בבדיקה מעמיקה רק בגלל הכפילות — משתחררות (ברקע, לא מעכב).
-  releaseDeepReviewInBackground(admin, { userId: staff.userId, source: 'lineage_merge' })
-  return NextResponse.json({ ok: true, ...result })
+  // 🔴 (13.12) הסנכרון האחיד: הקובץ עוקב, שרשראות הכרטסות, שחרור וסיבות — לפני התשובה.
+  const after = await afterLineageChange(admin, { userId: staff.userId, source: 'lineage_merge', snapshot, batchId })
+  return NextResponse.json({ ok: true, ...result, released: after.released })
 }

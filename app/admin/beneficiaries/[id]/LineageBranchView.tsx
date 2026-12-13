@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ancestorChain } from '@/lib/lineageChain'
 import Modal from '@/components/ui/Modal'
 import { useToast } from '@/components/ui/Toast'
+import { ApproveLineageDialog, approveSummary } from '@/components/lineage/ApproveLineageDialog'
 import { genTone } from '@/lib/lineagePalette'
 import { useCan } from '@/components/StaffPermissions'
 import { asGenStatus, genColor } from '@/lib/lineageDeviation'
@@ -359,6 +360,8 @@ export default function LineageBranchView({ nodeId, self }: {
 
   // ── פעולות על צומת ──
   function closeModal() { setModal(null); setSaveErr(''); setFormName(''); setFormRelation(null) }
+
+  const [approveNode, setApproveNode] = useState<LineageNode | null>(null)
 
   async function patchStatus(node: LineageNode, status: 'verified' | 'pending' | 'rejected') {
     setAllNodes(prev => prev.map(n => n.id === node.id ? { ...n, status } : n))
@@ -801,6 +804,8 @@ export default function LineageBranchView({ nodeId, self }: {
                                   onClick={() => {
                                     if (on) return
                                     if (v === 'rejected') { setRejectNode(node); return }
+                                    // 🔴 (13.12) אישור = החלונית האחידה: הוא וכל מי שמעליו, קובץ, שחרור.
+                                    if (v === 'verified') { setApproveNode(node); return }
                                     void patchStatus(node, v)
                                   }}
                                   style={{ flex: 1, padding: '5px 0', borderRadius: 9, background: on ? fg : bg, color: on ? '#fff' : fg, border: `1.5px solid ${on ? fg : fg + '33'}`, cursor: on ? 'default' : 'pointer', fontSize: 10.5, fontWeight: 800, fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
@@ -932,6 +937,12 @@ export default function LineageBranchView({ nodeId, self }: {
         </p>
         {saveErr && <p style={{ color: '#DC2626', fontSize: 12, fontWeight: 700, marginTop: 8 }}>{saveErr}</p>}
       </Modal>
+
+      {approveNode && (
+        <ApproveLineageDialog start={{ nodeId: approveNode.id }} from="branch"
+          onClose={() => setApproveNode(null)}
+          onDone={r => { setApproveNode(null); toast.success(approveSummary(r)); void refresh() }} />
+      )}
 
       {/* אישור דחייה — ההיקף מוצג לפני הלחיצה ולא מתגלה אחריה */}
       <Modal open={!!rejectNode} onClose={() => setRejectNode(null)} title="דחיית דור" size="sm"
