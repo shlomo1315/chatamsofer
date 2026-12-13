@@ -33,7 +33,8 @@ export interface Department {
 // כתובות ניתנות להגדרה: עזר לחגים ב-c@ ומחלקת סיוע ב-h@ (הוחלפו ב-24.11.2026).
 // ⚠️ לפני ההחלפה פניות החגים הגיעו ל-c@ בפועל, נוחתו במחלקת סיוע — ולא קיבלו
 // את המענה האוטומטי של עזר לחגים.
-export const AID_DEPT_EMAIL = process.env.AID_DEPT_EMAIL || 'h@chasamsofer.info'
+// 🔴 13.12.2026 (החלטת המשתמש): מחלקת סיוע עברה ל-help@ בלבד. h@ הועברה למחלקה אחרת.
+export const AID_DEPT_EMAIL = process.env.AID_DEPT_EMAIL || 'help@chasamsofer.info'
 export const HOLIDAYS_DEPT_EMAIL = process.env.HOLIDAYS_DEPT_EMAIL || 'c@chasamsofer.info'
 
 // כתובות ישנות שנוחתות עכשיו במחלקת סיוע.

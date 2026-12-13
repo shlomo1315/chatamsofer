@@ -1,18 +1,22 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { deliverMail } from './sendMail'
-import { mailFor } from './departments'
-import { shell, greetByStatus } from './emailTemplates'
+import { deliverMail, type MailAttachment } from './sendMail'
+import { AID_DEPT_EMAIL } from './departments'
+import { greetByStatus, aidApplicantMessageEmail, AID_FROM } from './emailTemplates'
 import { getOrCreateReplyToken } from './publicToken'
 
 // ─────────────────────────────────────────────────────────────────────────────
-// התכתבות בכל כרטסת של מחלקת סיוע — מקבילה לבירור ההלוואות והיולדות.
+// שרשור "מגיש הבקשה" בכרטסת של מחלקת סיוע.
 //
-//   מזכיר כותב בכרטסת → מייל למבקש → ההודעה נרשמת ב-aid_messages
-//   המבקש משיב → נקלט בשרשור → הכרטסת מסומנת "התקבלה תשובה"
+//   מזכיר כותב בכרטסת → מייל מעוצב מ-help@ למבקש → נרשם ב-aid_messages (channel=applicant)
+//   המבקש משיב → נקלט ב-resend-inbound → נוסף לשרשור, עם הקבצים שצירף
+//
+// 🔴 13.12.2026 (החלטת המשתמש): ההתכתבות עם המבקש יוצאת מ-help@ בלבד, דרך Resend,
+// והמיילים מעוצבים בשם "מחלקת סיוע - היכל החתם סופר". כתובת התשובה הייחודית
+// help+a<token>@ (קידומת a, כמו קודם; גם office+a<token>@ הישנה ממשיכה להיקלט).
 //
 // הכרטסת יכולה להיות בקשת סיוע (financial_aid_requests) או בקשת אלמנה
 // קיימת (widow_requests); aid_messages מפריד ביניהן לפי source_table.
-// זיהוי התשובה: reply-to ייחודי office+a<token>@ ובנוסף זיהוי לפי שולח.
+// השרשור מול המנהל נמצא ב-lib/aidDecisionReply (channel=manager).
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type AidSource = 'financial_aid_requests' | 'widow_requests'
@@ -20,9 +24,11 @@ export const AID_SOURCES: AidSource[] = ['financial_aid_requests', 'widow_reques
 export const isAidSource = (v: string): v is AidSource => (AID_SOURCES as string[]).includes(v)
 
 const INBOUND_DOMAIN = 'chasamsofer.info'
-const INQUIRY_SUBJECT = 'בנוגע לבקשתך — מחלקת סיוע, היכל החתם סופר'
+const INQUIRY_SUBJECT = 'בנוגע לבקשתך - מחלקת סיוע, היכל החתם סופר'
+const REPLY_LOCAL = (AID_DEPT_EMAIL.split('@')[0] || 'help').replace(/\+.*$/, '')
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+/** קובץ שמור (בהודעה נכנסת או יוצאת), כפי שנשמר ב-aid_messages.attachments */
+export interface AidStoredFile { filename: string; mimeType?: string; url: string; size?: number }
 
 interface Requester {
   email: string
@@ -57,18 +63,39 @@ interface PriorMessage { message_id?: string | null; references_chain?: string |
 async function loadPrior(db: SupabaseClient, source: AidSource, id: string): Promise<PriorMessage[]> {
   const { data } = await db.from('aid_messages')
     .select('message_id, references_chain, created_at')
-    .eq('source_table', source).eq('request_id', id)
+    .eq('source_table', source).eq('request_id', id).eq('channel', 'applicant')
     .order('created_at', { ascending: true })
   return (data ?? []) as PriorMessage[]
 }
 
-/** שולח הודעה למבקש ורושם אותה בכרטסת. בקשה חדשה עוברת ל"בבירור". */
+/** כותרות השרשור מול המבקש: כתובת תשובה ייחודית, נושא ו-In-Reply-To/References. */
+export async function applicantThread(db: SupabaseClient, source: AidSource, id: string): Promise<{
+  replyTo: string; subject: string; inReplyTo: string; references: string
+} | null> {
+  const token = await getOrCreateReplyToken(db, 'a', id, source)
+  if (!token) return null
+  const prior = await loadPrior(db, source, id)
+  const anchor = `<aid-${id}@${INBOUND_DOMAIN}>`
+  const last = [...prior].reverse().find(m => m.message_id)
+  return {
+    replyTo: `${REPLY_LOCAL}+a${token}@${INBOUND_DOMAIN}`,
+    subject: prior.length ? `Re: ${INQUIRY_SUBJECT}` : INQUIRY_SUBJECT,
+    // ללא Message-ID של המבקש (Google dual-delivery אוכל כותרות): עוגן קבוע לתיק.
+    inReplyTo: last?.message_id || anchor,
+    references: last?.message_id ? [last.references_chain, last.message_id].filter(Boolean).join(' ').trim() : anchor,
+  }
+}
+
+const fromOpts = { fromEmail: AID_DEPT_EMAIL, fromName: AID_FROM, department: 'aid', gmailPriority: 'never' as const, expectsReply: true }
+
+/** שולח הודעה מעוצבת למבקש מ-help@ ורושם אותה בשרשור. בקשה חדשה עוברת ל"בבירור". */
 export async function sendAidInquiry(
   db: SupabaseClient,
   source: AidSource,
   id: string,
   body: string,
   sender: { id: string; name: string },
+  files?: { mail: MailAttachment[]; stored: AidStoredFile[] },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const text = body.trim()
   if (!text) return { ok: false, error: 'ההודעה ריקה' }
@@ -77,59 +104,19 @@ export async function sendAidInquiry(
   if (!req) return { ok: false, error: 'הכרטסת לא נמצאה' }
   if (!req.email) return { ok: false, error: 'למבקש אין כתובת מייל' }
 
-  const token = await getOrCreateReplyToken(db, 'a', id, source)
-  if (!token) return { ok: false, error: 'הנפקת מזהה המענה נכשלה' }
+  const thread = await applicantThread(db, source, id)
+  if (!thread) return { ok: false, error: 'הנפקת מזהה המענה נכשלה' }
 
-  const prior = await loadPrior(db, source, id)
-  const anchor = `<aid-${id}@${INBOUND_DOMAIN}>`
-  const thread: { inReplyTo?: string; references?: string } = {}
-  let subject: string
-  let html: string
-
-  if (prior.length === 0) {
-    subject = INQUIRY_SUBJECT
-    thread.references = anchor
-    thread.inReplyTo = anchor
-    html = shell({
-      preheader: 'הודעה מהמזכירות בנוגע לבקשתך',
-      accent: '#1B3256',
-      title: 'בנוגע לבקשתך',
-      subtitle: 'מחלקת סיוע · היכל החתם סופר',
-      body: `
-        <p style="margin:0 0 16px;color:#0f172a;font-size:16px;font-weight:700;">${greetByStatus(req.familyName, req.name, req.maritalStatus)}</p>
-        <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">בנוגע לבקשה שהגשת, להלן ההודעה מהמזכירות:</p>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;">
-          <tr><td style="background:#f1f5f9;border-right:4px solid #1B3256;border-radius:0 12px 12px 0;padding:16px 20px;color:#0f172a;font-size:15px;line-height:1.8;">
-            ${esc(text).replace(/\n/g, '<br/>')}
-          </td></tr>
-        </table>
-        <p style="margin:0;color:#78350f;font-size:14px;line-height:1.7;"><strong>חשוב:</strong> להשיב <strong>בתשובה למייל הזה</strong> (כפתור "השב"), כדי שהתשובה תשויך לבקשה שלך.</p>`,
-    })
-  } else {
-    subject = `Re: ${INQUIRY_SUBJECT}`
-    const last = [...prior].reverse().find(m => m.message_id)
-    if (last?.message_id) {
-      thread.inReplyTo = last.message_id
-      thread.references = [last.references_chain, last.message_id].filter(Boolean).join(' ').trim()
-    } else {
-      // ללא Message-ID של המבקש (Google dual-delivery אוכל כותרות): עוגן קבוע לתיק.
-      thread.references = anchor
-      thread.inReplyTo = anchor
-    }
-    html = `<div dir="rtl" style="font-family:'Heebo',Arial,sans-serif;font-size:15px;line-height:1.9;color:#0f172a;white-space:pre-wrap;">${esc(text).replace(/\n/g, '<br/>')}</div>`
-  }
-
-  const sent = await deliverMail(req.email, subject, html, undefined, {
-    ...mailFor('aid'),
-    replyTo: `office+a${token}@${INBOUND_DOMAIN}`,
-    gmailPriority: 'never',
-    ...thread,
+  const html = aidApplicantMessageEmail({ greeting: greetByStatus(req.familyName, req.name, req.maritalStatus), text })
+  const sent = await deliverMail(req.email, thread.subject, html, files?.mail.length ? files.mail : undefined, {
+    ...fromOpts, replyTo: thread.replyTo, inReplyTo: thread.inReplyTo, references: thread.references, sentBy: sender.name,
   })
   if (!sent.ok) return { ok: false, error: 'שליחת המייל נכשלה' }
 
   await db.from('aid_messages').insert({
-    source_table: source, request_id: id, direction: 'staff', body: text,
+    source_table: source, request_id: id, channel: 'applicant', direction: 'staff', body: text,
     sender_id: sender.id, sender_name: sender.name, is_read: true,
+    attachments: files?.stored.length ? files.stored : null,
   })
 
   // בקשה חדשה שנשלחה לה הודעה עוברת ל"בבירור" (רק מסטטוס ממתין)
@@ -139,6 +126,30 @@ export async function sendAidInquiry(
   return { ok: true }
 }
 
+/**
+ * מייל ההחלטה הסופית (אישור/דחייה) למבקש: יוצא מ-help@ עם כתובת התשובה של
+ * השרשור, ונרשם בלשונית "מגיש הבקשה" כדי שכל ההתכתבות תהיה במקום אחד.
+ */
+export async function sendAidApplicantFinal(
+  db: SupabaseClient,
+  id: string,
+  to: string,
+  mail: { subject: string; html: string },
+  summary: string,
+  senderId?: string | null,
+): Promise<boolean> {
+  const thread = await applicantThread(db, 'financial_aid_requests', id)
+  const sent = await deliverMail(to, mail.subject, mail.html, undefined, {
+    ...fromOpts,
+    ...(thread ? { replyTo: thread.replyTo, inReplyTo: thread.inReplyTo, references: thread.references } : { replyTo: AID_DEPT_EMAIL }),
+  })
+  if (!sent.ok) return false
+  await db.from('aid_messages').insert({
+    source_table: 'financial_aid_requests', request_id: id, channel: 'applicant', direction: 'staff',
+    body: summary, sender_id: senderId ?? null, sender_name: AID_FROM, is_read: true,
+  })
+  return true
+}
 
 /** קליטת תשובת המבקש. מחזיר false כשלא נקלטה. התשובה מחזירה את הבקשה ל"ממתין". */
 export async function handleAidInquiryReply(
@@ -146,32 +157,43 @@ export async function handleAidInquiryReply(
   source: AidSource,
   id: string,
   body: string,
-  meta?: { messageId?: string | null; references?: string | null; senderName?: string | null; attachmentUrl?: string | null; attachmentName?: string | null },
+  meta?: { messageId?: string | null; references?: string | null; senderName?: string | null; attachments?: AidStoredFile[] },
 ): Promise<boolean> {
-  const text = (body ?? '').trim()
+  const files = (meta?.attachments ?? []).filter(f => f.url)
+  const text = (body ?? '').trim() || (files.length ? '(צורפו קבצים)' : '')
   if (!text) return false
   const { error } = await db.from('aid_messages').insert({
-    source_table: source, request_id: id, direction: 'applicant', body: text,
+    source_table: source, request_id: id, channel: 'applicant', direction: 'applicant', body: text,
     sender_name: meta?.senderName ?? null,
     message_id: meta?.messageId ?? null,
     references_chain: meta?.references ?? null,
-    attachment_url: meta?.attachmentUrl ?? null,
-    attachment_name: meta?.attachmentName ?? null,
+    attachment_url: files[0]?.url ?? null,
+    attachment_name: files[0]?.filename ?? null,
+    attachments: files.length ? files : null,
     is_read: false,
   })
-  if (error) return false
+  if (error) { console.error('[aid-inquiry] שמירת תשובת המבקש נכשלה:', error.message); return false }
   if (source === 'financial_aid_requests') {
     await db.from(source).update({ status: 'pending', updated_at: new Date().toISOString() }).eq('id', id).eq('status', 'inquiry')
   }
   return true
 }
 
-/** גיבוי כשהטוקן נאכל: בקשה פתוחה לפי מייל השולח. */
-export async function findAidRequestBySender(db: SupabaseClient, senderEmail: string): Promise<{ source: AidSource; id: string } | null> {
+/**
+ * גיבוי כשאין טוקן: בקשה פתוחה לפי מייל השולח.
+ * anyOpen — מייל חדש שנשלח ישירות ל-help@: כל בקשה שעוד לא הוכרעה, לא רק "בבירור".
+ */
+export async function findAidRequestBySender(db: SupabaseClient, senderEmail: string, anyOpen = false): Promise<{ source: AidSource; id: string } | null> {
   const e = senderEmail.trim().toLowerCase()
   if (!e) return null
-  const { data } = await db.from('financial_aid_requests')
-    .select('id').ilike('applicant_email', e).eq('status', 'inquiry')
-    .order('updated_at', { ascending: false }).limit(1).maybeSingle()
+  let q = db.from('financial_aid_requests').select('id').ilike('applicant_email', e)
+  q = anyOpen ? q.not('status', 'in', '(approved,rejected)') : q.eq('status', 'inquiry')
+  const { data } = await q.order('updated_at', { ascending: false }).limit(1).maybeSingle()
   return data ? { source: 'financial_aid_requests', id: String(data.id) } : null
+}
+
+/** האם הכתובת היא תיבת מחלקת סיוע (help@), כולל הוספה מסוג +token */
+export function isAidMailbox(addr: string): boolean {
+  const m = String(addr ?? '').toLowerCase().match(/([a-z0-9._-]+)(?:\+[^@\s]*)?@([a-z0-9.-]+)/)
+  return !!m && `${m[1]}@${m[2]}` === AID_DEPT_EMAIL.toLowerCase()
 }

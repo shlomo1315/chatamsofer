@@ -2808,10 +2808,15 @@ export interface AidManagerMailData {
   perCapitaLine?: string | null
   docNames: string[]
   secretaryNote?: string | null
+  /** פרטי חשבון הבנק לתשלום, בשורה אחת */
+  bankLine?: string | null
+  /** שורה אישית שהמזכירות הוסיפה למנהל לפני השליחה (מתחת לקו) */
+  personalNote?: string | null
   reminder?: boolean
 }
 
-const AID_FROM = 'מחלקת הסיוע · איגוד צאצאי החתם סופר'
+// 🔴 13.12.2026 (בקשת המשתמש): כל המיילים למבקש יוצאים בשם הזה, מ-help@
+export const AID_FROM = 'מחלקת סיוע - היכל החתם סופר'
 const aidMoney = (n: number | null | undefined) => `${Math.round(Number(n ?? 0)).toLocaleString('en-US')} ₪`
 
 // 🔴 13.12.2026 (בקשת המשתמש): מייל רגיל לחלוטין — בלי shell, לוגו, צבעים או טבלאות.
@@ -2833,13 +2838,39 @@ export function financialAidManagerEmail(d: AidManagerMailData): BuiltEmail {
   if (d.perCapitaLine) inc.push(`לנפש: ${e(d.perCapitaLine)}`)
   if (inc.length) lines.push('', 'הכנסות בחודש:', ...inc)
   if (d.referrer) lines.push('', `הרב הממליץ: ${e(d.referrer)}`)
+  if (d.bankLine) lines.push('', `פרטי חשבון לתשלום: ${e(d.bankLine)}`)
   lines.push('', d.docNames.length ? `מצורפים: ${d.docNames.map(e).join(', ')}` : 'אין מסמכים מצורפים.')
   lines.push('', 'בתודה,', e(d.name), `ת.ז. <span dir="ltr">${e(d.idMasked)}</span>`)
   lines.push('', '--')
   lines.push(e(d.sourceLabel) + (d.previous ? ` · הגיש בעבר: ${e(d.previous)}` : ''))
   if (d.secretaryNote) lines.push(`הערת המזכירות: ${e(d.secretaryNote)}`)
+  if (d.personalNote?.trim()) lines.push(...e(d.personalNote.trim()).replace(/\r/g, '').split('\n'))
   lines.push('לתשובה משיבים למייל הזה: "מאושר" והסכום (למשל מאושר 6000), או "לא מאושר".')
   return { subject, html: `<div dir="rtl">${lines.join('<br>\n')}</div>` }
+}
+
+// הודעת המשך של המזכירות למנהל באותו שרשור: טקסט רגיל לגמרי, כמו המכתב עצמו.
+export const AID_MANAGER_SIGNATURE = 'מחלקת סיוע'
+export function aidManagerFollowupEmail(text: string): string {
+  const body = escapeHtml(text.trim()).replace(/\r/g, '').split('\n').join('<br>\n')
+  return `<div dir="rtl">${body}<br>\n<br>\n${AID_MANAGER_SIGNATURE}</div>`
+}
+
+// הודעה מהמזכירות למבקש: מעוצבת כמו בשאר המחלקות, בשם "מחלקת סיוע - היכל החתם סופר".
+export function aidApplicantMessageEmail(o: { greeting: string; text: string }): string {
+  const p = (t: string) => `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.8;">${t}</p>`
+  const paras = escapeHtml(o.text.trim()).replace(/\r/g, '').split(/\n{2,}/).map(t => p(t.replace(/\n/g, '<br>'))).join('')
+  return shell({
+    preheader: 'הודעה ממחלקת סיוע בנוגע לבקשתך',
+    accent: '#1B3256',
+    title: 'בנוגע לבקשתך',
+    subtitle: AID_FROM,
+    body: `
+      <p style="margin:0 0 16px;color:#0f172a;font-size:16px;font-weight:700;">${o.greeting}</p>
+      ${paras}
+      <p style="margin:18px 0 0;color:#78350f;font-size:13px;line-height:1.7;">לתשובה, השיבו <strong>למייל הזה</strong> (כפתור "השב"). אפשר לצרף קבצים.</p>
+      <p style="margin:22px 0 0;padding-top:14px;border-top:1px solid #e5e7eb;color:#64748b;font-size:13px;">${AID_FROM}</p>`,
+  })
 }
 
 // למגיש: אישור עם סכום והערה, או דחייה בניסוח מכבד. בלי בקשות קודמות ובלי ציטוט המנהל.

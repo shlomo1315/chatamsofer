@@ -2,8 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
-import { deliverMail } from '@/lib/sendMail'
-import { mailFor } from '@/lib/departments'
+import { sendAidApplicantFinal } from '@/lib/aidInquiry'
 import { financialAidApplicantEmail } from '@/lib/emailTemplates'
 import { aidPersonName, type AidRowForMail } from '@/lib/aidDepartmentV2'
 
@@ -98,10 +97,15 @@ export async function POST(request: NextRequest) {
     const to = String(r.applicant_email || ben?.email || '').trim()
     if (to) {
       const mail = buildMail()
+      // 🔴 13.12.2026: יוצא מ-help@ בשרשור "מגיש הבקשה" ונרשם בו (lib/aidInquiry)
+      const summary = status === 'approved'
+        ? `בקשתך אושרה בסך ${Number(amount).toLocaleString('en-US')} ₪.${note ? `\n${note}` : ''}`
+        : (customText || 'לצערנו, בשלב זה לא נוכל להיענות לבקשה.') + (note ? `\n${note}` : '')
       try {
-        await deliverMail(to, mail.subject, mail.html, undefined, mailFor('medical'))
-        await admin.from('financial_aid_requests').update({ final_message_sent_at: new Date().toISOString() }).eq('id', id)
-        mailed = true
+        if (await sendAidApplicantFinal(admin, id, to, mail, summary, staff.userId)) {
+          await admin.from('financial_aid_requests').update({ final_message_sent_at: new Date().toISOString() }).eq('id', id)
+          mailed = true
+        }
       } catch { /* ההחלטה נשמרה גם אם המייל נכשל */ }
     }
   }

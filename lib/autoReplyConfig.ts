@@ -241,6 +241,11 @@ export interface AutoReplySettings {
    * בתיבות שבהן ההודעה פשוט אינה נכונה.
    */
   noReplyNotice?: string
+  /**
+   * מענה רק בפנייה הראשונה של כל כתובת לתיבה הזו (מחלקת סיוע, 13.12.2026).
+   * מי שכבר קיבל את המענה הזה לא יקבל אותו שוב.
+   */
+  firstContactOnly?: boolean
   /** מכסת מענים שבועית לאותו שולח — הבולם האחרון מפני לולאה. */
   weeklyCap: number
 }
@@ -703,8 +708,42 @@ export function defaultAutoReplyMap(): AutoReplyMap {
     weeklyCap: DEFAULT_WEEKLY_CAP,
   }
 
+  // ── מחלקת סיוע (help@) — 🔴 13.12.2026 (בקשת המשתמש) ──
+  // מי שכותב ל-help@ בפעם הראשונה מקבל הסבר למי מיועדת המחלקה (הנוסח שבראש
+  // טופס הבקשה, app/medical/AidWizard) וכפתור ברור לטופס: בקשות מוגשות רק דרך המערכת.
+  // ⚠️ בלי "אין להשיב": help@ היא תיבה שעונים בה, ותשובות נקלטות בכרטסת.
+  map.aid = {
+    ...map.aid!,
+    enabled: true,
+    mode: 'full',
+    firstContactOnly: true,
+    subject: 'הגעתם למחלקת סיוע - היכל החתם סופר',
+    title: 'שלום, הגעתם למחלקת סיוע',
+    message:
+      'שלום וברכה,\n\n' +
+      'הגעתם למחלקת הסיוע של היכל החתם סופר.\n\n' +
+      'מחלקת הסיוע מיועדת לנכדי החתם סופר בלבד, ומטפלת לעת עתה אך ורק בבקשות עבור אלמנות ויתומים או עבור הוצאות רפואה חריגות. ' +
+      'נא לא להגיש בקשות בנושאים אחרים.\n\n' +
+      'מחלקת הסיוע מטפלת במקרים קשים וחריגים בלבד. אין התחייבות למענק. כל בקשה עוברת בדיקה מעמיקה, ונחזור אליכם עם תשובה.',
+    buttons: [],
+    sections: [
+      {
+        title: 'שימו לב! ניתן להגיש בקשה אך ורק דרך המערכת',
+        text: 'בקשות שיישלחו במייל לא יטופלו. ממלאים את הטופס פעם אחת ומצרפים בו את המסמכים.\n' +
+              'את הבקשה יכול להגיש רק מבקש הסיוע עצמו, וכל הפרטים צריכים להיות שלו.',
+        buttons: [{ label: 'להגשת בקשת סיוע לחצו כאן', url: AID_FORM_URL }],
+      },
+    ],
+    footnote: '',
+    noReplyNotice: ' ',
+    weeklyCap: DEFAULT_WEEKLY_CAP,
+  }
+
   return map
 }
+
+/** טופס בקשת הסיוע באתר — הקישור במענה האוטומטי של help@ */
+export const AID_FORM_URL = 'https://chasamsofer.co.il/medical'
 
 /**
  * נרמול ההגדרות שנקראו מהמאגר.
@@ -735,6 +774,10 @@ export function normalizeConfig(raw: Record<string, unknown> | null | undefined)
     const v = raw[d.key]
     if (!v || typeof v !== 'object') continue
     const rec = v as Record<string, unknown>
+    // 🔴 13.12.2026: הגדרות סיוע שנשמרו לפני המעבר ל-help@ (בלי firstContactOnly)
+    // מוחלפות בנוסח החדש — "פנייה ראשונה + קישור לטופס". שמירה ראשונה במסך
+    // ההגדרות כותבת את השדה, ומשם ההגדרות של המנהל מכובדות כרגיל.
+    if (d.key === 'aid' && !('firstContactOnly' in rec)) continue
     // ⚠️ תיבה מותאמת אינה קיימת ב-map — ברירת המחדל נגזרת מ-main,
     // שהוא הנוסח הכללי ביותר.
     const base = map[d.key] ?? map.main!
@@ -791,6 +834,7 @@ export function normalizeConfig(raw: Record<string, unknown> | null | undefined)
       noReplyNotice: typeof rec.noReplyNotice === 'string'
         ? rec.noReplyNotice.slice(0, MAX_TEXT_LEN)
         : base.noReplyNotice,
+      firstContactOnly: typeof rec.firstContactOnly === 'boolean' ? rec.firstContactOnly : base.firstContactOnly,
       weeklyCap,
     }
   }

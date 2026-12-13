@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Send, RefreshCw, Check, X, Clock, Loader2, Mail, AlertTriangle, Trash2 } from 'lucide-react'
+import { Send, Check, X, Clock, Loader2, AlertTriangle, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { FinancialAidRequest } from '@/types'
 import { finalMessageDraft } from '@/lib/medicalRequest'
@@ -12,7 +12,6 @@ import Card from '@/components/ui/Card'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { useCan } from '@/components/StaffPermissions'
 
-const fmtDate = (d?: string) => d ? new Date(d).toLocaleString('he-IL') : '—'
 const fmtDateTime = (d?: string) => d ? new Date(d).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
 
 const ELIGIBILITY_LBL: Record<string, string> = {
@@ -40,16 +39,6 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
   const [body, setBody] = useState(draft.body)
   const [sentFinal, setSentFinal] = useState(!!req.final_message_sent_at)
 
-  const send = async () => {
-    setBusy('send'); setErr('')
-    try {
-      const r = await fetch('/api/admin/financial-aid/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: req.id }) })
-      const d = await r.json()
-      if (!r.ok) { setErr(d.error || 'שגיאה'); setBusy(null); return }
-      router.refresh()
-    } catch { setErr('שגיאת רשת') }
-    setBusy(null)
-  }
   const sendFinal = async () => {
     if (!(await confirm({ title: 'שליחת הודעה סופית', message: 'לשלוח את ההודעה למבקש?', confirmLabel: 'שליחה' }))) return
     setBusy('final'); setErr('')
@@ -59,12 +48,6 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
       if (!r.ok) throw new Error(d.error || 'שגיאה')
       setSentFinal(true); router.refresh()
     } catch (e) { setErr(e instanceof Error ? e.message : 'שגיאת רשת') }
-    setBusy(null)
-  }
-  const check = async () => {
-    setBusy('check'); setErr('')
-    try { await fetch('/api/admin/financial-aid/check-replies', { method: 'POST' }); router.refresh() }
-    catch { setErr('שגיאת רשת') }
     setBusy(null)
   }
   // עדכון ידני (override)
@@ -96,7 +79,7 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
     <>
     <Card className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-xs font-semibold text-slate-500 uppercase">אישור דרך הגורם המאשר</h2>
+        <h2 className="text-xs font-semibold text-slate-500 uppercase">החלטה ועדכון ידני</h2>
         <span className={`inline-block text-xs font-semibold px-2.5 py-1 rounded-full ${FINANCIAL_AID_STATUS_COLORS[req.status]}`}>{FINANCIAL_AID_STATUS_LABELS[req.status]}</span>
       </div>
 
@@ -130,38 +113,6 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
             <div className="flex justify-between py-1"><dt className="text-red-500">התקבל מהגורם המאשר</dt><dd className="font-semibold ltr-num">{fmtDateTime(req.decision_replied_at)}</dd></div>
             <div className="flex justify-between py-1"><dt className="text-red-500">הודעה למבקש</dt><dd className="font-semibold">{isPublic ? (sentFinal ? 'נשלחה ✓' : 'טרם נשלחה') : 'נשלחה ✓'}</dd></div>
           </dl>
-        </div>
-      )}
-
-      {(req.status === 'pending' || req.status === 'deep_review' || req.status === 'inquiry') && (
-        <>
-          <p className="text-sm text-slate-600">{isPublic ? 'שלח את הבקשה לגורם המאשר במייל, עם כל הפרטים והמסמכים. את תשובתו תראה כאן, ואת ההחלטה והסכום תזין בעצמך.' : 'שלח את הבקשה לגורם המאשר במייל. הוא ישיב בסכום לאישור או X לדחייה, והמערכת תעדכן אוטומטית.'}</p>
-          <button onClick={send} disabled={busy === 'send'}
-            className="self-start inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl px-5 py-2.5">
-            {busy === 'send' ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} שלח לגורם המאשר
-          </button>
-        </>
-      )}
-
-      {req.status === 'awaiting_decision' && (
-        <>
-          <div className="flex items-center gap-2 text-sm text-slate-600">
-            <Mail size={14} className="text-blue-500" />
-            נשלח אל <span className="font-medium ltr-num">{req.decision_email}</span> · {fmtDate(req.sent_to_decision_at)}
-          </div>
-          <button onClick={check} disabled={busy === 'check'}
-            className="self-start inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold rounded-xl px-5 py-2.5">
-            {busy === 'check' ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} בדוק תשובות עכשיו
-          </button>
-        </>
-      )}
-
-      {/* תשובת הגורם המאשר (בבקשה ציבורית נשמרת כטקסט בלבד) */}
-      {isPublic && req.decision_reply && (
-        <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3">
-          <p className="text-xs font-semibold text-sky-700 mb-1">תשובת הגורם המאשר · <span className="ltr-num">{fmtDateTime(req.decision_replied_at)}</span></p>
-          <p className="text-sm text-slate-800 whitespace-pre-wrap">{req.decision_reply}</p>
-          <p className="text-xs text-slate-500 mt-1">יש להזין את ההחלטה והסכום ידנית למטה.</p>
         </div>
       )}
 
