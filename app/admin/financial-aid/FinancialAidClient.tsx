@@ -12,6 +12,7 @@ import {
   type AidRowForMail, type AidReason, type DisplayStatus,
 } from '@/lib/aidDepartmentV2'
 import { identityFlag, IDENTITY_FLAG_LABEL } from '@/lib/aidWidows'
+import { downloadXlsx, todayStamp } from '@/lib/downloadXlsx'
 
 export type AidRow = AidRowForMail & {
   status: string
@@ -71,6 +72,7 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
   const [mgrEmail, setMgrEmail] = useState('')
   const [editMgr, setEditMgr] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [exporting, setExporting] = useState(false)
 
   useEffect(() => {
     fetch('/api/admin/financial-aid/decision-email').then(r => r.json()).then(d => setMgrEmail(d.email ?? '')).catch(() => {})
@@ -134,13 +136,56 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
     setCopied(true); setTimeout(() => setCopied(false), 1800)
   }
 
+  // 🔴 הייצוא יוצא מאותה רשימה שהטבלה מציגה (לשונית, חיפוש, סיבה, מקור), ובכלל זה
+  // אלמנות ויתומים ומי שאינו נכד. הייצוא הישן מהשרת השמיט את שניהם (שם/ת"ז ריקים).
+  // לטבלה אין סינון בכותרות, ולכן list הוא בדיוק מה שעל המסך.
+  const exportList = async () => {
+    setExporting(true)
+    try {
+      await downloadXlsx({
+        filename: `בקשות-סיוע-${todayStamp()}`,
+        sheetName: 'בקשות סיוע',
+        columns: [
+          { header: 'מס׳ בקשה', kind: 'number' }, { header: 'שם' }, { header: 'מספר זהות', kind: 'id' },
+          { header: 'טלפון', kind: 'id' }, { header: 'מייל' }, { header: 'עיר' },
+          { header: 'סיבה' }, { header: 'מקור' }, { header: 'הוגשה', kind: 'date' },
+          { header: 'סכום מבוקש', kind: 'number' }, { header: 'סטטוס' }, { header: 'סכום מאושר', kind: 'number' },
+          { header: 'הודעה נשלחה למגיש', kind: 'date' },
+          { header: 'בנק' }, { header: 'סניף', kind: 'id' }, { header: 'מספר חשבון', kind: 'id' },
+        ],
+        rows: list.map(r => {
+          const st = displayStatus(r)
+          const bank = (r.applicant_details?.bank ?? null) as { bankCode?: string; bankName?: string; branchCode?: string; branchName?: string; account?: string } | null
+          return [
+            r.request_no ?? null, aidPersonName(r), r.beneficiary?.id_number || r.applicant_id_number || '',
+            r.beneficiary?.phone || r.applicant_phone || '', r.applicant_email || r.beneficiary?.email || '',
+            r.beneficiary?.city || r.applicant_city || '',
+            REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע', sourceLabel(r), r.created_at ?? '',
+            r.requested_amount ?? null, ST[st], st === 'approved' ? (r.amount ?? null) : null,
+            r.final_message_sent_at ?? '',
+            bank?.bankName ? `${bank.bankName} (${bank.bankCode})` : '',
+            bank?.branchCode ? [bank.branchCode, bank.branchName].filter(Boolean).join(' ') : '',
+            bank?.account ?? '',
+          ]
+        }),
+      })
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'הייצוא נכשל')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <>
       <div className="ph">
         <div><h1>מחלקת סיוע</h1><p>בקשות סיוע מצאצאים רשומים ומפונים מהקישור</p></div>
         <div className="acts">
           <button className="btn" onClick={copyLink}><AidIcon name="link" />{copied ? 'הקישור הועתק' : 'העתק קישור להגשה'}</button>
-          <a className="btn" href="/api/admin/export?type=financial_aid"><AidIcon name="dl" />ייצוא לאקסל</a>
+          <a className="btn" href="/shared/aid" target="_blank" rel="noopener" title="דף לקריאה בלבד, מוגן בסיסמה (נקבעת בהגדרות)"><AidIcon name="link" />קישור צפייה</a>
+          <button className="btn" onClick={exportList} disabled={exporting || list.length === 0}>
+            <AidIcon name="dl" />{exporting ? 'מכין קובץ…' : `ייצוא לאקסל (${list.length})`}
+          </button>
         </div>
       </div>
 

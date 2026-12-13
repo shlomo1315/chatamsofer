@@ -16,6 +16,8 @@ function getAdminClient() {
 // יצירת בקשת סיוע רפואי מתוך ממשק הניהול (המזכירות מזינה עבור נתמך קיים).
 export async function POST(request: NextRequest) {
   if (!(await requirePermission('financial_aid', 'add'))) return forbidden()
+  // 🔴 13.12.2026: אין מסך שקורא לנתיב הזה, והוא שמר בקשה בלי פרטי בנק (חובה). בקשה מהמשרד מוזנת דרך /medical/new.
+  if (request.method === 'POST') return NextResponse.json({ error: 'יש להזין בקשה דרך הטופס /medical/new' }, { status: 410 })
 
   let formData: FormData
   try { formData = await request.formData() }
