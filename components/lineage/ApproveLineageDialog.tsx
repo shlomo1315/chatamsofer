@@ -26,6 +26,7 @@ interface Preview {
   merges: (SmartMergeView & { selected?: boolean })[]
   rejected: { id: string; name: string }[]
   outside: { id: string; name: string; generation: number }[]
+  refMissing: { id: string; name: string; generation: number; isSelf: boolean }[]
   alreadyApproved: boolean
   deepUnder: number
   isAdmin: boolean
@@ -206,6 +207,13 @@ export function ApproveLineageDialog({ start, from, title, confirmLabel, onClose
               </>
             )}
 
+            {!nothing && data.refMissing.length > 0 && (
+              <div className="mb-4 rounded-xl bg-emerald-50 px-3 py-2 text-[12.5px] text-emerald-900">
+                <p className="font-bold">ייכנסו לקובץ המאושר:</p>
+                <ul className="mt-1 list-disc pr-5">{data.refMissing.map(m => <li key={m.id}>דור {m.generation} · {m.name}</li>)}</ul>
+              </div>
+            )}
+
             {data.deepUnder > 0 && (
               <p className="mb-4 rounded-xl bg-sky-50 px-3 py-2 text-[12.5px] text-sky-900">
                 {data.deepUnder === 1 ? 'משפחה אחת בבדיקה מעמיקה רשומה' : `${data.deepUnder} משפחות בבדיקה מעמיקה רשומות`} תחתיו.
@@ -223,7 +231,7 @@ export function ApproveLineageDialog({ start, from, title, confirmLabel, onClose
           <button onClick={() => void go()} disabled={busy || !data || blocked || (nothing && !allowAlready)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-green-700 disabled:opacity-50">
             {busy && <Loader2 size={13} className="animate-spin" />}
-            {confirmLabel ?? (nothing ? 'המשך' : data && data.steps.length > 1 ? `אשר את כל ${data.steps.length} הדורות` : 'אשר')}
+            {confirmLabel ?? (nothing ? 'המשך' : data && data.steps.length > 1 ? `אשר את כל ${data.steps.length} הדורות` : data && !data.steps.length && data.refMissing.length ? 'הכנס לקובץ המאושר' : 'אשר')}
             {data?.merges.some(m => m.allowed && (m.auto || accept.has(m.key))) && ' ואחד כפילויות'}
           </button>
         </div>

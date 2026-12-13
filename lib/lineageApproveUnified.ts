@@ -19,6 +19,7 @@
 //
 // התצוגה המקדימה והביצוע משתמשים באותה planUnifiedApproval.
 // ─────────────────────────────────────────────────────────────────────────────
+import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from './fetchAllRows'
 import { buildApprovedRefTree } from './lineageApprovedRef'
@@ -45,7 +46,12 @@ export interface UnifiedPlan {
   mergedTotal: number
   rejected: { id: string; name: string }[]
   outside: { id: string; name: string; generation: number }[]
-  /** אין מה לאשר ואין מה לאחד. */
+  /**
+   * 🔴 (13.12) דורות 2–5 בשרשרת (כולל מאושרים בעץ וכולל הנבחר) שלא נמצאים בקובץ
+   * המאושר. האישור מכניס אותם לקובץ. אב מתוכם = outside (מנהל, בסימון מפורש).
+   */
+  refMissing: { id: string; name: string; generation: number; isSelf: boolean }[]
+  /** אין מה לאשר, אין מה לאחד ואין מה להכניס לקובץ. */
   alreadyApproved: boolean
 }
 
@@ -84,14 +90,35 @@ export function planUnifiedApproval(
     }
     return { ...s, outsideRef }
   })
+  // כל השרשרת (גם מה שכבר מאושר בעץ): מי בדורות 2–5 חסר בקובץ המאושר.
+  const refMissing: UnifiedPlan['refMissing'] = []
+  if (lookup && smart.selfId) {
+    const seen = new Set<string>()
+    for (let cur: string | null = smart.selfId; cur && !seen.has(cur); cur = resolve(byId.get(cur)?.parent_id)) {
+      seen.add(cur)
+      const node = byId.get(cur)
+      if (!node) break
+      if (node.generation < REF_MIN_GENERATION || node.generation > REF_MAX_GENERATION) continue
+      const name = nameOf(cur) ?? node.name
+      if (!lookup(name, node.generation, nameOf(resolve(node.parent_id)))) {
+        refMissing.push({ id: cur, name, generation: node.generation, isSelf: cur === smart.selfId })
+      }
+    }
+    refMissing.reverse()
+  }
+  const outside = [
+    ...steps.filter(s => s.outsideRef).map(s => ({ id: s.id, name: s.name, generation: s.generation })),
+    ...refMissing.filter(m => !m.isSelf && !steps.some(s => s.id === m.id)).map(m => ({ id: m.id, name: m.name, generation: m.generation })),
+  ].sort((a, b) => a.generation - b.generation)
   return {
     selfId: smart.selfId,
     steps,
     merges: smart.merges,
     mergedTotal: smart.mergedTotal,
     rejected: smart.rejected,
-    outside: steps.filter(s => s.outsideRef).map(s => ({ id: s.id, name: s.name, generation: s.generation })),
-    alreadyApproved: !smart.steps.length && !smart.merges.some(m => m.selected),
+    outside,
+    refMissing,
+    alreadyApproved: !smart.steps.length && !smart.merges.some(m => m.selected) && !refMissing.length,
   }
 }
 
@@ -196,9 +223,11 @@ export async function runUnifiedApproval(
   if (plan.alreadyApproved) return { ok: false, code: 'already', error: 'כבר מאושר', plan, ...none }
 
   const snapshot = await snapshotRef(db)
-  const run = await runSmartApproval(db, {
-    startNodeId: startId, userId: opts.userId ?? null, isAdmin: opts.isAdmin, accept, source: 'staff',
-  })
+  // ⚠️ הכול כבר מאושר בעץ ורק חסר בקובץ → אין מה לאשר בעץ, רק להכניס לקובץ.
+  const treeWork = plan.steps.length > 0 || plan.merges.some(m => m.selected)
+  const run = treeWork
+    ? await runSmartApproval(db, { startNodeId: startId, userId: opts.userId ?? null, isAdmin: opts.isAdmin, accept, source: 'staff' })
+    : { ok: true, batchId: randomUUID(), plan: { selfId: plan.selfId }, approved: [] as string[], merged: 0, movedFamilies: 0, error: undefined }
   if (!run.ok) return { ok: false, code: 'failed', error: run.error ?? 'האישור נכשל', plan, ...none }
   const selfId = run.plan.selfId ?? startId
 

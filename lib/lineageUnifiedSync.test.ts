@@ -74,6 +74,21 @@ describe('planUnifiedApproval — אישור כלפי מעלה בלבד', () => 
     expect(blockOf(p, { isAdmin: true, confirmOutside: true })).toBe('rejected')
   })
 
+  it('(13.12) מאושר בעץ אבל חסר בקובץ → לא "כבר מאושר": נכנס לקובץ, ואב מחוץ לקובץ דורש מנהל', () => {
+    const { nodes, refs } = chain()
+    const all = nodes.map(x => ({ ...x, status: 'verified' }))
+    const p = planUnifiedApproval(all, refs, 'g10', new Set())
+    expect(p.steps).toEqual([])
+    expect(p.refMissing.map(m => m.id)).toEqual(['g3', 'g4', 'g5'])
+    expect(p.outside.map(o => o.id)).toEqual(['g3', 'g4', 'g5'])
+    expect(p.alreadyApproved).toBe(false)
+    expect(blockOf(p, { isAdmin: true, confirmOutside: true })).toBeNull()
+    // הנבחר עצמו בדור 4: הוא נכנס לקובץ בלי סימון; אביו (דור 3) — מנהל.
+    const q = planUnifiedApproval(all, refs, 'g4', new Set())
+    expect(q.refMissing.map(m => [m.id, m.isSelf])).toEqual([['g3', false], ['g4', true]])
+    expect(q.outside.map(o => o.id)).toEqual(['g3'])
+  })
+
   it('הכול כבר מאושר → alreadyApproved', () => {
     const { nodes, refs } = chain({ g3InRef: true })
     const all = nodes.map(x => ({ ...x, status: 'verified' }))
