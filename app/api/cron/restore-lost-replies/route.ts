@@ -37,7 +37,8 @@ export const maxDuration = 300
 
 const OFFICE = 'office@chasamsofer.info'
 const BUDGET_MS = 240_000
-const FETCH_CONCURRENCY = 6
+const FETCH_CONCURRENCY = 3
+const FETCH_BUDGET_MS = 160_000
 const SAMPLES = 6
 
 type Db = SupabaseClient
@@ -66,6 +67,7 @@ interface KindReport {
   tokenUnknown: number
   entityMissing: number
   fetchErrors: Record<string, number>
+  deferredPartial: number
   deletedInGmail: number
   gmailMissing: number
   alreadySaved: number
@@ -79,7 +81,7 @@ interface KindReport {
 }
 
 const emptyReport = (): KindReport => ({
-  candidates: 0, duplicateCopies: 0, tokenUnknown: 0, entityMissing: 0, fetchErrors: {}, deletedInGmail: 0, gmailMissing: 0, alreadySaved: 0, empty: 0,
+  candidates: 0, duplicateCopies: 0, tokenUnknown: 0, entityMissing: 0, fetchErrors: {}, deferredPartial: 0, deletedInGmail: 0, gmailMissing: 0, alreadySaved: 0, empty: 0,
   restored: 0, restoredUnread: 0, failed: 0, attachmentsStored: 0, attachmentsFailed: 0, samples: [],
 })
 
@@ -192,18 +194,23 @@ async function run(db: Db, opt: { dry: boolean; want: Set<RestoreKind>; timeLeft
 
   // ── משיכת ההודעות המלאות מ-Gmail ──
   let cursor = 0
+  // זמן למשיכה; השאר לכתיבה ולהעלאת צירופים. מה שלא נמשך נדחה לריצה הבאה.
+  const fetchDeadline = Date.now() + FETCH_BUDGET_MS
   const worker = async () => {
     while (cursor < resolved.length) {
       const c = resolved[cursor++]
+      if (Date.now() > fetchDeadline) { c.fetchError = 'נדחה לריצה הבאה (זמן)'; continue }
       try {
-        // ⚠️ ניסיון חוזר על מכסה/שגיאת שרת — Gmail מחזיר 429 בעומס, וזה לא "הודעה חסרה"
+        // ⚠️ ניסיון חוזר על מכסה/שגיאת שרת. 🔴 Gmail מחזיר 403 "Quota exceeded … per minute"
+        // (לא 429) כשעוברים את מכסת הדקה — זה לא "הודעה חסרה", צריך לחכות לדקה הבאה.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         let res: any
         for (let attempt = 0; ; attempt++) {
           try { res = await gmail.users.messages.get({ userId: 'me', id: c.gmailId, format: 'full' }); break } catch (e) {
             const code = Number((e as { code?: number; status?: number })?.code ?? (e as { status?: number })?.status ?? 0)
-            if (attempt >= 3 || !(code === 429 || code >= 500)) throw e
-            await new Promise(r => setTimeout(r, 1000 * 2 ** attempt))
+            const quota = code === 429 || (code === 403 && /quota|rate/i.test(e instanceof Error ? e.message : String(e)))
+            if (attempt >= 4 || !(quota || code >= 500) || Date.now() > fetchDeadline) throw e
+            await new Promise(r => setTimeout(r, quota ? 20_000 : 1000 * 2 ** attempt))
           }
         }
         const payload = res?.data?.payload
@@ -222,6 +229,8 @@ async function run(db: Db, opt: { dry: boolean; want: Set<RestoreKind>; timeLeft
     }
   }
   await Promise.all(Array.from({ length: FETCH_CONCURRENCY }, worker))
+  // לידה שאחת מתשובותיה לא נמשכה — לא משחזרים חלקית (מכתב/משוב אחד ללידה); בריצה הבאה
+  const partialAids = new Set(resolved.filter(c => c.fetchError && (c.kind === 'g' || c.kind === 's')).map(c => `${c.kind}:${c.entityId}`))
   const ready = resolved.filter(c => {
     if (c.fetchError || !c.sentAt) {
       const rep = reports[c.kind]
@@ -230,13 +239,14 @@ async function run(db: Db, opt: { dry: boolean; want: Set<RestoreKind>; timeLeft
       rep.fetchErrors[why] = (rep.fetchErrors[why] ?? 0) + 1
       return false
     }
+    if (partialAids.has(`${c.kind}:${c.entityId}`)) { reports[c.kind].deferredPartial++; return false }
     return true
   })
   ready.sort((a, b) => a.sentAt.localeCompare(b.sentAt))
 
   const now = new Date()
   const ctx = { db, gmail, dry: opt.dry, now, timeLeft: opt.timeLeft }
-  let incomplete = false
+  let incomplete = resolved.some(c => c.fetchError?.startsWith('נדחה'))
   for (const kind of RESTORE_KINDS) {
     if (!opt.want.has(kind) || !reports[kind]) continue
     const list = ready.filter(c => c.kind === kind)

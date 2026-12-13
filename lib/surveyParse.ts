@@ -106,7 +106,7 @@ export function parseScores(text: string, count: number): ParsedSurvey {
       const t = line.trim()
       if (!t) return false
       // שורות התבנית שלנו (הוראה + שאלה ממוספרת עם/בלי ציון) אינן טקסט של היולדת
-      if (TEMPLATE_LINE.test(t) || /דרגו כל שאלה/.test(t)) return false
+      if (TEMPLATE_LINE.test(t) || /דרגו כל שאלה|כתבו את הציון אחרי/.test(t)) return false
       return !/^[\d\s\-–.:,)]+$/.test(t)
     })
     .join('\n')
