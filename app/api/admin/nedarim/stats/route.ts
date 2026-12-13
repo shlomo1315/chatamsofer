@@ -45,7 +45,8 @@ const num = (v: unknown) => {
 // (כשעתיים וחצי), ולכן המטמון נחשב טרי 6 שעות.
 // ─────────────────────────────────────────────────────────────────────────────
 const CACHE_KEY = 'nedarim_card_stats_cache'
-const MAX_AGE_MS = 6 * 60 * 60_000
+// 13.12: רענון שמושך רק משפחות שהיתרה שלהן השתנתה זול (פנייה אחת + עשרות), ולכן חצי שעה.
+const MAX_AGE_MS = 30 * 60_000
 const GAP_MS = 3_000
 /** החלק של עבודת הרקע מתוך תקרת השעה של השומר. ⚠️ אל תגדיל — ראו למעלה. */
 const BACKGROUND_SHARE = 0.4
@@ -56,9 +57,13 @@ let refreshing: Promise<void> | null = null
 /** האם השגיאה היא עצירה של השומר — אז אין טעם להמשיך. */
 const isGuardStop = (e: unknown) => /נעצרו זמנית|הושהה/.test(e instanceof Error ? e.message : String(e))
 
-// אגרגציית נתוני נדרים (רשימת המשפחות + כרטיס מלא לכל משפחה) — כבדה: פנייה
-// לכל משפחה. ⚠️ רצה רק ברקע (refreshInBackground), לעולם לא בתוך הבקשה.
-async function computeStats() {
+/** צילום לכל משפחה מהרענון הקודם: היתרה בטבלה (y), היתרה בכרטסת, מספר הכרטיס. */
+type Snap = { y: string; free: number; card: string }
+type Tx = { clientId: unknown; familyName: string; store: string; date: string; ts: number; amount: number; comments: string }
+
+// אגרגציית נתוני נדרים: טבלת המשפחות (פנייה אחת) + כרטסת רק למשפחות שהיתרה
+// שלהן השתנתה. ⚠️ רצה רק ברקע (refreshInBackground), לעולם לא בתוך הבקשה.
+async function computeStats(prev: { snapByClientId?: Record<string, Snap>; transactions?: Tx[] } | null) {
   const creds = await getNedarimCreds()
   if (!creds) return null
 
@@ -80,64 +85,97 @@ async function computeStats() {
   // סכום היתרות לפי עמודת Ytra בטבלת המשפחות (קריאה אחת אמינה)
   const sumYtra = families.reduce((s, f) => s + num(f.Ytra), 0)
 
-  // משיכת כרטיס מלא לכל משפחה (טעינות + היסטוריה) — טורי ובקצב מבוקר.
-  const cards: { f: Json; card: Json | null }[] = []
+  // ─────────────────────────────────────────────────────────────────────────
+  // 🔴 13.12: כרטסת מלאה רק למשפחה שהיתרה שלה השתנתה מאז הרענון הקודם.
+  //
+  // ⚠️ עד כה נמשכה כרטסת לכל ~1,030 המשפחות בכל רענון, וזה מה שהפעיל את
+  // השומר 4 פעמים (7.12 ×2, 9.12, 13.12) ועצר שיוכי כרטיסים בטלפון. אבל
+  // היתרה (Ytra) כבר מגיעה בטבלת המשפחות, בפנייה האחת שלמעלה: יתרה שלא
+  // השתנתה = לא הייתה קנייה, טעינה או פריקה, ולכן מספר הכרטיס וההיסטוריה
+  // שנשמרו ברענון הקודם עדיין נכונים. בפועל נמשכות כמה עשרות כרטסות ביום.
+  //
+  // ⚠️ הרענון הראשון (בלי צילום יתרות במטמון) מושך את כולן פעם אחת, בתוך
+  // תקציב הרקע. כרטסת שלא נמשכה (כשל) נשארת עם הנתונים הקודמים ועם היתרה
+  // הקודמת בצילום, ולכן תימשך שוב ברענון הבא.
+  // ─────────────────────────────────────────────────────────────────────────
+  const prevSnap: Record<string, Snap> = prev?.snapByClientId ?? {}
+  const prevTx = new Map<string, Tx[]>()
+  for (const tx of prev?.transactions ?? []) {
+    const k = String(tx.clientId)
+    const list = prevTx.get(k)
+    if (list) list.push(tx); else prevTx.set(k, [tx])
+  }
+
+  const snapByClientId: Record<string, Snap> = {}
+  const transactions: Tx[] = []
+  let fetched = 0
+  const keepOld = (id: string) => {
+    if (!prevSnap[id]) return
+    snapByClientId[id] = prevSnap[id]
+    transactions.push(...(prevTx.get(id) ?? []))
+  }
+
   for (const f of families) {
+    const id = String(f.ClientId)
+    const y = String(num(f.Ytra))
+    if (prevSnap[id] && prevSnap[id].y === y) { keepOld(id); continue }
+
     // 🔴 תקציב: כשהשעה האחרונה כבר עברה את חלק הרקע — מחכים ולא פונים.
     for (;;) {
       const { used, limit } = guardHourlyUsage('cards')
       if (used < limit * BACKGROUND_SHARE) break
       await sleep(BUDGET_WAIT_MS)
     }
+    let card: Json | null = null
     try {
-      cards.push({ f, card: await getClientCardFull(creds as NedarimCreds, String(f.ClientId)) })
+      card = await getClientCardFull(creds as NedarimCreds, id)
     } catch (e) {
       // 🔴 השומר עצר — לא שומרים תוצאה חלקית ולא ממשיכים לפנות.
       if (isGuardStop(e)) throw e
-      cards.push({ f, card: null })
     }
+    fetched++
     await sleep(GAP_MS)
-  }
+    if (!card) { keepOld(id); continue }
 
-  const now = new Date()
-  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const startWeek = new Date(startToday); startWeek.setDate(startToday.getDate() - ((startToday.getDay() + 7) % 7)) // ראשון
-  const startMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-
-  let remainingFromCards = 0
-  let usedTotal = 0, usedToday = 0, usedWeek = 0, usedMonth = 0
-  let cntToday = 0, cntWeek = 0, cntMonth = 0
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const transactions: any[] = []
-  // מספר הכרטיס המגנטי הפעיל לכל משפחה (לפי ClientId) — להצגה בטבלה
-  const cardByClientId: Record<string, string> = {}
-
-  for (const { f, card } of cards) {
-    if (!card) continue
     const activeCard = (Array.isArray(card.Cards) ? card.Cards : []).find((c: Json) => !c.RemovedDate)
     const cardNum = activeCard ? String(activeCard.CardNumber ?? activeCard.MagneticCard ?? '').trim() : ''
-    if (cardNum) cardByClientId[String(f.ClientId)] = cardNum
-    remainingFromCards += num(card.TotalFreeAmount)
+    snapByClientId[id] = { y, free: num(card.TotalFreeAmount), card: cardNum }
     const history: Json[] = Array.isArray(card.History) ? card.History : []
     const famName = [card.FamilyName ?? f.FamilyName, card.FirstName ?? f.FirstName].filter(Boolean).join(' ')
     for (const h of history) {
       // היסטוריית עסקאות = רק קניות בבית עסק (יש שם חנות) — לא טעינות/פריקות
       const store = String(h.StoreName ?? h.Store ?? '').trim()
       if (!store) continue
-      const amt = num(h.Amount)
-      usedTotal += amt
       const d = parseNedarimDate(h.Date)
-      if (d) {
-        if (d >= startToday) { usedToday += amt; cntToday++ }
-        if (d >= startWeek) { usedWeek += amt; cntWeek++ }
-        if (d >= startMonth) { usedMonth += amt; cntMonth++ }
-      }
       transactions.push({
         clientId: f.ClientId, familyName: famName,
         store, date: h.Date ?? '', ts: d ? d.getTime() : 0,
-        amount: amt, comments: h.Comments ?? '',
+        amount: num(h.Amount), comments: h.Comments ?? '',
       })
     }
+  }
+
+  const now = new Date()
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const sw = new Date(startToday); sw.setDate(sw.getDate() - sw.getDay()) // ראשון
+  const startWeek = sw.getTime()
+  const startMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+
+  let remainingFromCards = 0
+  // מספר הכרטיס המגנטי הפעיל לכל משפחה (לפי ClientId) — להצגה בטבלה
+  const cardByClientId: Record<string, string> = {}
+  for (const [id, sn] of Object.entries(snapByClientId)) {
+    remainingFromCards += sn.free
+    if (sn.card) cardByClientId[id] = sn.card
+  }
+  let usedTotal = 0, usedToday = 0, usedWeek = 0, usedMonth = 0
+  let cntToday = 0, cntWeek = 0, cntMonth = 0
+  for (const tx of transactions) {
+    usedTotal += tx.amount
+    if (!tx.ts) continue
+    if (tx.ts >= startToday) { usedToday += tx.amount; cntToday++ }
+    if (tx.ts >= startWeek) { usedWeek += tx.amount; cntWeek++ }
+    if (tx.ts >= startMonth) { usedMonth += tx.amount; cntMonth++ }
   }
   transactions.sort((a, b) => b.ts - a.ts)
 
@@ -163,6 +201,8 @@ async function computeStats() {
     cntToday, cntWeek, cntMonth,
     transactions,
     cardByClientId,
+    snapByClientId,
+    fetched,
   }
 }
 
@@ -179,14 +219,14 @@ async function readCache(): Promise<{ at: number; stats: Stats } | null> {
 function refreshInBackground() {
   if (refreshing) return
   refreshing = (async () => {
-    const stats = await computeStats()
+    const stats = await computeStats((await readCache())?.stats ?? null)
     const db = getServiceClient()
     if (!stats || !db) return
     // ⚠️ app_settings.value היא text — חובה stringify.
     await db.from('app_settings').upsert(
       { key: CACHE_KEY, value: JSON.stringify({ at: Date.now(), stats }) }, { onConflict: 'key' },
     )
-    console.log(`[nedarim/stats] רוענן · ${stats.familiesCount} משפחות`)
+    console.log(`[nedarim/stats] רוענן · ${stats.familiesCount} משפחות · נמשכו ${stats.fetched} כרטסות`)
   })()
     .catch(e => console.error('[nedarim/stats] הרענון נעצר:', e instanceof Error ? e.message : e))
     .finally(() => { refreshing = null })
@@ -251,7 +291,8 @@ export async function GET() {
   const unloadByZeout = await getUnloadByZeout()
 
   return NextResponse.json(
-    { configured: true, ...stats, unloadByZeout, refreshedAt: cached?.at ?? null, refreshing: !!refreshing },
+    // ⚠️ הצילום הפנימי (snapByClientId) נשאר במטמון ולא נשלח למסך.
+    { configured: true, ...stats, snapByClientId: undefined, unloadByZeout, refreshedAt: cached?.at ?? null, refreshing: !!refreshing },
     { headers: { 'Cache-Control': 'no-store' } },
   )
 }
