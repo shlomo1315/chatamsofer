@@ -706,6 +706,31 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
     } catch { /* אבחון בלבד */ }
   }
 
+  // ── תשובת המנהל לבקשת סיוע (office+d<token>@) — ראו lib/aidDecisionReply ──
+  // חייב לרוץ לפני זיהוי הבקשות: הנושא מכיל "בקשת סיוע", והמייל היה נקלט כבקשה חדשה.
+  {
+    const decHay = [
+      ...candidates, String(data.to ?? ''), getHeader(data.headers, 'to'),
+      getHeader(data.headers, 'delivered-to'), getHeader(data.headers, 'x-original-to'),
+    ].join(' ')
+    const decTok = decHay.match(/\+d([A-Za-z0-9_-]{8,})@/i)?.[1]
+    if (decTok) {
+      try {
+        const lib = await import('@/lib/aidDecisionReply')
+        const rid = await lib.requestIdFromDecisionToken(admin, decTok)
+        if (rid) {
+          const { stripQuotedReply } = await import('@/lib/surveyParse')
+          const raw = stripQuotedReply((plain && plain.trim()) ? plain : htmlToPlainText(html ?? ''))
+          const ok = await lib.saveDecisionReply(admin, rid, raw)
+          console.log(`[inbound] תשובת מנהל לבקשת סיוע ${rid} · ${ok ? 'נשמרה' : 'לא נשמרה (הבקשה לא ממתינה למנהל)'}`)
+          return NextResponse.json({ ok: true, handled: 'aid_decision', saved: ok })
+        }
+      } catch (e) {
+        console.error('[inbound] קליטת תשובת המנהל נכשלה:', e)
+      }
+    }
+  }
+
   // ── תשובת המבקש לבירור הלוואה (office+l<token>@) ──
   //
   // ⚠️ חייב לרוץ *לפני* השמירה ולפני זיהוי הבקשות, משתי סיבות:
