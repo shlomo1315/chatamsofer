@@ -3,7 +3,8 @@
 // הטעינה החודשית למוקדים כבר לא בטלפון: היא רצה אוטומטית ב-cron (center-monthly-load).
 // ההודעות נערכות במסך הניהול (app_settings, אותו מפתח של התפריט הקיים).
 import { getMainMenuMessages } from '@/lib/mainMenuPhone'
-import { say, menu, message } from '../modules'
+import { say, menu, message, hangup } from '../modules'
+import { nedarimPausedUntil } from '@/lib/nedarimGuard'
 import type { TlHandler } from '../types'
 import { holidays } from './holidays'
 import { maternity } from './maternity'
@@ -46,6 +47,13 @@ export const mainMenu: TlHandler = async (ctx) => {
   const text = (k: string) => m[k]?.text ?? ''
   const keys = ['1', '2', '9']
   const menuFiles = () => say(text('menu'))
+  // 🔴 13.12 (שלמה): השומר על נדרים עצר את הפניות (עומס) — שיוך כרטיס ייכשל
+  // בכל מקרה, ולכן לא נכנסים לתפריט: הודעה וניתוק. כשל בבדיקה = ממשיכים כרגיל.
+  // ⚠️ בכל צעד ולא רק בפתיחה: מי שנמצא בתפריט ברגע העצירה ומקיש 1 או 2 שומע
+  // את ההודעה מיד, ולא אחרי שהקיש ת"ז.
+  if (text('overload_notice').trim() && await nedarimPausedUntil('cards').catch(() => null)) {
+    return [message(text('overload_notice')), hangup()]
+  }
   const postponed = !choice || choice === 'ERROR' || choice === '9' ? await callerPostponedNotice(ctx.phone).catch(() => null) : null
   if (!choice || choice === 'ERROR') {
     // 🔴 06.12 (שלמה): מי שנשלח אליו בירור ולא טיפל בו — שומע זאת מיד בפתיחה.

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getServiceClient, requirePermission } from '@/lib/apiAuth'
 import { getNedarimCreds, getClientsTable, getClientCardFull, type NedarimCreds } from '@/lib/nedarim'
+import { guardHourlyUsage } from '@/lib/nedarimGuard'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,10 +35,21 @@ const num = (v: unknown) => {
 // עכשיו: הסטטיסטיקות נשמרות במסד (app_settings) ומוצגות מיד; רענון רץ ברקע
 // לכל היותר פעם בשעה, טורי, בקצב של ≤40 פניות בדקה (חצי מתקרת השומר),
 // ונעצר מיד אם השומר עוצר — במקום להמשיך לפנות לערוץ חסום.
+//
+// 🔴 13.12: וזה עדיין הפעיל את השומר — 4 פעמים (7.12 ×2, 9.12, 13.12 בערב).
+// 40 פניות בדקה הן חצי מתקרת *הדקה*, אבל 2,400 בשעה הן פי 2 מתקרת *השעה*
+// (1,200). רענון של ~1,030 משפחות לבדו כמעט ממלא את השעה, ויחד עם שיוכי
+// חנוכה בטלפון הערוץ נעצר והשיוכים בקו נכשלו.
+// עכשיו: הרענון לוקח לכל היותר 40% מהתקרה השעתית (guardHourlyUsage) ומחכה
+// כשהשעה כבר מלאה, כך שלשיחות החיות תמיד נשאר מקום. הרענון ארוך יותר
+// (כשעתיים וחצי), ולכן המטמון נחשב טרי 6 שעות.
 // ─────────────────────────────────────────────────────────────────────────────
 const CACHE_KEY = 'nedarim_card_stats_cache'
-const MAX_AGE_MS = 60 * 60_000
-const GAP_MS = 1_500
+const MAX_AGE_MS = 6 * 60 * 60_000
+const GAP_MS = 3_000
+/** החלק של עבודת הרקע מתוך תקרת השעה של השומר. ⚠️ אל תגדיל — ראו למעלה. */
+const BACKGROUND_SHARE = 0.4
+const BUDGET_WAIT_MS = 60_000
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 let refreshing: Promise<void> | null = null
 
@@ -71,6 +83,12 @@ async function computeStats() {
   // משיכת כרטיס מלא לכל משפחה (טעינות + היסטוריה) — טורי ובקצב מבוקר.
   const cards: { f: Json; card: Json | null }[] = []
   for (const f of families) {
+    // 🔴 תקציב: כשהשעה האחרונה כבר עברה את חלק הרקע — מחכים ולא פונים.
+    for (;;) {
+      const { used, limit } = guardHourlyUsage('cards')
+      if (used < limit * BACKGROUND_SHARE) break
+      await sleep(BUDGET_WAIT_MS)
+    }
     try {
       cards.push({ f, card: await getClientCardFull(creds as NedarimCreds, String(f.ClientId)) })
     } catch (e) {
