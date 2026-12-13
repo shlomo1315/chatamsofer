@@ -300,6 +300,18 @@ function ManagerEmail({ value, onClose, onSaved }: { value: string; onClose: () 
   )
 }
 
+export const DEFAULT_REJECT_TEXT = 'לצערנו, בשלב זה לא נוכל להיענות לבקשה. אם יחול שינוי במצב, אפשר להגיש בקשה חדשה בכל עת.'
+
+const EDIT_FIELDS: { key: 'applicant_name' | 'applicant_id_number' | 'applicant_phone' | 'applicant_email' | 'applicant_address' | 'applicant_city'; label: string; ltr?: boolean }[] = [
+  { key: 'applicant_name', label: 'שם מלא' },
+  { key: 'applicant_id_number', label: 'תעודת זהות / דרכון', ltr: true },
+  { key: 'applicant_phone', label: 'טלפון', ltr: true },
+  { key: 'applicant_email', label: 'מייל', ltr: true },
+  { key: 'applicant_address', label: 'כתובת' },
+  { key: 'applicant_city', label: 'עיר' },
+]
+
+// פעולות ניהול על בקשה: דחייה (עם בחירת נוסח המייל), עריכת פרטי המבקש ומחיקה
 function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onClose: () => void }) {
   const [panel, setPanel] = useState<null | 'reject' | 'edit' | 'delete'>(null)
   const [text, setText] = useState(DEFAULT_REJECT_TEXT)
