@@ -114,23 +114,62 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
 
   const open = requests.find(r => r.id === cur) ?? null
 
+  // 🔴 13.12.2026 (שלמה): טבלה מסודרת וברורה — 6 עמודות במקום 8.
+  // ת"ז ומקור עברו לשורת משנה מתחת לשם, הסיבה תגית, פירוט הסטטוס מתחת לתגית הסטטוס,
+  // והסכום שאושר (במטבע שאושר) בולט בירוק במקום הסכום המבוקש.
   const columns = useMemo<Column<AidRow>[]>(() => [
-    { key: 'request_no', header: 'מס׳', kind: 'number', sortable: true, value: r => r.request_no ?? 0, render: r => <span className="text-ink-soft tabular-nums">{no(r)}</span> },
+    { key: 'request_no', header: 'מס׳', kind: 'number', sortable: true, value: r => r.request_no ?? 0, render: r => <span className="text-[13px] font-semibold text-ink-soft tabular-nums">{no(r)}</span> },
     {
-      key: 'name', header: 'שם', sortable: true, value: r => aidPersonName(r) || '',
+      key: 'name', header: 'מבקש', sortable: true, value: r => aidPersonName(r) || '',
+      render: r => {
+        const idn = r.beneficiary?.id_number || r.applicant_id_number || ''
+        return (
+          <div className="min-w-0 py-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <b className="text-[15px] font-bold text-ink">{aidPersonName(r) || 'ללא שם'}</b>
+              <PrevTag text={prevOf.get(r.id) ?? null} />
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-soft">
+              {idn && <span className="tabular-nums" dir="ltr">{idn}</span>}
+              {idn && <span aria-hidden="true">·</span>}
+              <span>{sourceLabel(r)}</span>
+            </div>
+          </div>
+        )
+      },
+    },
+    {
+      key: 'aid_type', header: 'סיבה', sortable: true, value: r => REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע',
+      render: r => <span className="inline-block whitespace-nowrap rounded-full border border-[#E2DDD2] bg-[#F7F4EE] px-2.5 py-0.5 text-xs font-semibold text-slate-700">{REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע'}</span>,
+    },
+    {
+      key: 'created_at', header: 'הוגשה', kind: 'date', sortable: true, value: r => r.created_at ?? '',
       render: r => (
-        <div>
-          <b className="font-semibold text-ink">{aidPersonName(r) || 'ללא שם'} <PrevTag text={prevOf.get(r.id) ?? null} /></b>
-          {subLine(r, displayStatus(r)) && <small className="block text-xs text-ink-soft">{subLine(r, displayStatus(r))}</small>}
+        <div className="tabular-nums leading-tight">
+          <span className="block text-[13px] font-semibold text-ink">{fmtDate(r.created_at)}</span>
+          <span className="block text-xs text-ink-soft">{(fmtDateTime(r.created_at).split('·')[1] ?? '').trim()}</span>
         </div>
       ),
     },
-    { key: 'id_number', header: 'מספר זהות', sortable: true, value: r => r.beneficiary?.id_number || r.applicant_id_number || '', render: r => <span className="tabular-nums">{r.beneficiary?.id_number || r.applicant_id_number || '—'}</span> },
-    { key: 'aid_type', header: 'סיבה', sortable: true, value: r => REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע', render: r => REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע' },
-    { key: 'source', header: 'מקור', sortable: true, value: r => sourceLabel(r), render: r => sourceLabel(r) },
-    { key: 'created_at', header: 'הוגשה', kind: 'date', sortable: true, value: r => r.created_at ?? '', render: r => <span className="tabular-nums">{fmtShort(r.created_at)}</span> },
-    { key: 'requested_amount', header: 'סכום מבוקש', kind: 'number', sortable: true, value: r => r.requested_amount ?? 0, render: r => <span className="font-semibold tabular-nums">{r.requested_amount ? fmtMoney(r.requested_amount) : '—'}</span> },
-    { key: 'status', header: 'סטטוס', sortable: true, value: r => ST[displayStatus(r)], render: r => <Pill st={displayStatus(r)} /> },
+    {
+      key: 'amount', header: 'סכום שאושר', kind: 'number', sortable: true, value: r => (r.status === 'approved' ? r.amount ?? 0 : 0),
+      render: r => r.status === 'approved' && r.amount
+        ? <span className="whitespace-nowrap text-[15px] font-extrabold text-[#1E6B3A] tabular-nums" dir="ltr">{aidMoney(r.amount, r.amount_currency)}</span>
+        : <span className="text-ink-soft">—</span>,
+    },
+    {
+      key: 'status', header: 'סטטוס', sortable: true, value: r => ST[displayStatus(r)],
+      render: r => {
+        const st = displayStatus(r)
+        const sub = st === 'approved' ? '' : subLine(r, st)
+        return (
+          <div className="leading-tight">
+            <Pill st={st} />
+            {sub && <span className="mt-1 block text-xs text-ink-soft">{sub}</span>}
+          </div>
+        )
+      },
+    },
   ], [prevOf])
 
   const copyLink = async () => {
@@ -229,7 +268,7 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
         <DataTable
           data={list}
           columns={columns}
-          tableId="financial-aid"
+          tableId="financial-aid-v2"
           arrangeable
           onRowClick={row => setCur(row.id)}
           emptyMessage="אין בקשות להצגה"
@@ -241,7 +280,7 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
           return (
             <button key={r.id} className={`qi ${r.id === cur ? 'sel' : ''}`} onClick={() => setCur(r.id)}>
               <b>{aidPersonName(r) || 'ללא שם'}</b>
-              <span className="amt">{r.requested_amount ? fmtMoney(r.requested_amount) : ''}</span>
+              <span className="amt">{st === 'approved' && r.amount ? aidMoney(r.amount, r.amount_currency) : ''}</span>
               <span className="meta"><Pill st={st} /><span>{REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע'}</span><span>·</span><span className="num">{fmtShort(r.created_at)}</span><PrevTag text={prevOf.get(r.id) ?? null} /></span>
               {st === 'back' && <span className="snip">המנהל: &quot;{r.decision_reply}&quot;</span>}
             </button>
