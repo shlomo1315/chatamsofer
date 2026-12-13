@@ -28,7 +28,7 @@ import { stripQuotedReply, parseScores } from '@/lib/surveyParse'
 import {
   RESTORE_KINDS, type RestoreKind, parseReplyAddress, isOwnSender, restoredIsRead, withinWindow,
   plainBodyFromPayload, headerValue, senderNameFromHeader, isScanImage, mergeGratitudeBodies,
-  sampleText, MIN_SCAN_BYTES,
+  sampleText, MIN_SCAN_BYTES, cleanBody, copyKey,
 } from '@/lib/lostReplyRestore'
 
 export const dynamic = 'force-dynamic'
@@ -62,7 +62,10 @@ interface Candidate {
 
 interface KindReport {
   candidates: number
+  duplicateCopies: number
   tokenUnknown: number
+  entityMissing: number
+  fetchErrors: Record<string, number>
   deletedInGmail: number
   gmailMissing: number
   alreadySaved: number
@@ -76,7 +79,7 @@ interface KindReport {
 }
 
 const emptyReport = (): KindReport => ({
-  candidates: 0, tokenUnknown: 0, deletedInGmail: 0, gmailMissing: 0, alreadySaved: 0, empty: 0,
+  candidates: 0, duplicateCopies: 0, tokenUnknown: 0, entityMissing: 0, fetchErrors: {}, deletedInGmail: 0, gmailMissing: 0, alreadySaved: 0, empty: 0,
   restored: 0, restoredUnread: 0, failed: 0, attachmentsStored: 0, attachmentsFailed: 0, samples: [],
 })
 
@@ -145,7 +148,8 @@ async function run(db: Db, opt: { dry: boolean; want: Set<RestoreKind>; timeLeft
 
   const reports: Record<string, KindReport> = {}
   const notHandled: Record<string, number> = {}
-  const cands: Candidate[] = []
+  // עותקים כפולים (dual-delivery) מאוחדים: עותק אחד לכל מייל, ועדיף אחד שלא נמחק ב-Gmail
+  const copies = new Map<string, { row: Row; kind: RestoreKind; token: string; n: number }>()
   for (const r of byId.values()) {
     if (isOwnSender(r.from_email)) continue
     const p = parseReplyAddress(`${r.to_email ?? ''} ${r.original_to ?? ''}`)
@@ -153,10 +157,18 @@ async function run(db: Db, opt: { dry: boolean; want: Set<RestoreKind>; timeLeft
     if (!(RESTORE_KINDS as string[]).includes(p.kind)) { notHandled[p.kind] = (notHandled[p.kind] ?? 0) + 1; continue }
     const kind = p.kind as RestoreKind
     if (!opt.want.has(kind)) continue
+    const key = copyKey(kind, p.token, r.sent_at)
+    const prev = copies.get(key)
+    if (!prev) copies.set(key, { row: r, kind, token: p.token, n: 1 })
+    else { prev.n++; if (prev.row.deleted_at && !r.deleted_at) prev.row = r }
+  }
+  const cands: Candidate[] = []
+  for (const { row: r, kind, token, n } of copies.values()) {
     const rep = (reports[kind] ??= emptyReport())
     rep.candidates++
+    rep.duplicateCopies += n - 1
     if (r.deleted_at) { rep.deletedInGmail++; continue }
-    cands.push({ gmailId: r.gmail_message_id, kind, token: p.token, sentAt: r.sent_at ?? '', fromEmail: String(r.from_email ?? '') })
+    cands.push({ gmailId: r.gmail_message_id, kind, token, sentAt: r.sent_at ?? '', fromEmail: String(r.from_email ?? '') })
   }
 
   // ── טוקן → רשומה (בלי רגישות לאותיות, התאמה יחידה בלבד, בלי בדיקת תוקף: התשובה נשלחה כשהיה בתוקף) ──
@@ -184,24 +196,40 @@ async function run(db: Db, opt: { dry: boolean; want: Set<RestoreKind>; timeLeft
     while (cursor < resolved.length) {
       const c = resolved[cursor++]
       try {
-        const res = await gmail.users.messages.get({ userId: 'me', id: c.gmailId, format: 'full' })
+        // ⚠️ ניסיון חוזר על מכסה/שגיאת שרת — Gmail מחזיר 429 בעומס, וזה לא "הודעה חסרה"
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let res: any
+        for (let attempt = 0; ; attempt++) {
+          try { res = await gmail.users.messages.get({ userId: 'me', id: c.gmailId, format: 'full' }); break } catch (e) {
+            const code = Number((e as { code?: number; status?: number })?.code ?? (e as { status?: number })?.status ?? 0)
+            if (attempt >= 3 || !(code === 429 || code >= 500)) throw e
+            await new Promise(r => setTimeout(r, 1000 * 2 ** attempt))
+          }
+        }
         const payload = res?.data?.payload
         const raw = plainBodyFromPayload(payload, htmlToPlainText)
         c.rawBody = raw
-        c.body = stripQuotedReply(raw)
+        c.body = cleanBody(stripQuotedReply(raw))
         c.messageId = headerValue(payload, 'message-id') || undefined
         c.references = headerValue(payload, 'references') || headerValue(payload, 'in-reply-to') || undefined
         c.senderName = senderNameFromHeader(headerValue(payload, 'from')) || c.fromEmail || null
         c.attachments = getAttachments(payload)
         if (!c.sentAt && res?.data?.internalDate) c.sentAt = new Date(Number(res.data.internalDate)).toISOString()
       } catch (e) {
-        c.fetchError = e instanceof Error ? e.message : String(e)
+        const code = (e as { code?: number })?.code
+        c.fetchError = `${code ?? ''} ${e instanceof Error ? e.message : String(e)}`.trim().slice(0, 80)
       }
     }
   }
   await Promise.all(Array.from({ length: FETCH_CONCURRENCY }, worker))
   const ready = resolved.filter(c => {
-    if (c.fetchError || !c.sentAt) { reports[c.kind].gmailMissing++; return false }
+    if (c.fetchError || !c.sentAt) {
+      const rep = reports[c.kind]
+      rep.gmailMissing++
+      const why = c.fetchError ?? 'אין זמן שליחה'
+      rep.fetchErrors[why] = (rep.fetchErrors[why] ?? 0) + 1
+      return false
+    }
     return true
   })
   ready.sort((a, b) => a.sentAt.localeCompare(b.sentAt))
@@ -250,9 +278,14 @@ async function restoreThreadReplies(ctx: Ctx, kind: 'm' | 'l', list: Candidate[]
     .map(r => ({ entity: String(r[fk]), created_at: String(r.created_at) }) as Existing)
   const knownMsgIds = new Set((await inChunks<{ message_id: string }>(`${table} לפי Message-ID`, msgIds, ch =>
     ctx.db.from(table).select('message_id').in('message_id', ch), 15)).map(r => String(r.message_id)))
+  // רשומה שנמחקה מאז (למשל הלוואות ניסיון) — אין לאן לשחזר
+  const parentTable = kind === 'm' ? 'maternity_aids' : 'loans'
+  const alive = new Set((await inChunks<{ id: string }>(parentTable, entityIds, ch =>
+    ctx.db.from(parentTable).select('id').in('id', ch))).map(r => String(r.id)))
 
   for (const c of list) {
     if (!ctx.timeLeft()) return false
+    if (!alive.has(String(c.entityId))) { rep.entityMissing++; continue }
     const dup = (c.messageId && knownMsgIds.has(c.messageId))
       || existing.some(e => e.entity === c.entityId && withinWindow(e.created_at, c.sentAt))
     if (dup) { rep.alreadySaved++; continue }
@@ -262,7 +295,12 @@ async function restoreThreadReplies(ctx: Ctx, kind: 'm' | 'l', list: Candidate[]
     if (!text && !atts.length) { rep.empty++; continue }
     addSample(rep, c, text, atts.map(a => a.filename))
     const isRead = restoredIsRead(c.sentAt, ctx.now)
-    if (ctx.dry) { rep.restored++; if (!isRead) rep.restoredUnread++; continue }
+    if (ctx.dry) {
+      rep.restored++; if (!isRead) rep.restoredUnread++
+      existing.push({ entity: String(c.entityId), created_at: c.sentAt })
+      if (c.messageId) knownMsgIds.add(c.messageId)
+      continue
+    }
 
     const files = await storeAttachments(ctx, c, atts, rep)
     const base = {
@@ -329,7 +367,7 @@ async function restorePerAid(ctx: Ctx, kind: 'g' | 's', list: Candidate[], rep: 
   for (const [aidId, replies] of groups) {
     if (!ctx.timeLeft()) return false
     const aid = aids.get(aidId)
-    if (!aid) { rep.tokenUnknown += replies.length; continue }
+    if (!aid) { rep.entityMissing += replies.length; continue }
     // כבר יש רשומה ללידה, או שנקלטה בזמן אמת ללידה אחרת של המשפחה (מסלול הנפילה לפי שולחת)
     const savedNearby = benRows.some(b => b.beneficiary_id === aid.beneficiary_id && replies.some(r => withinWindow(b.created_at, r.sentAt)))
     if (have.has(aidId) || savedNearby) { rep.alreadySaved += replies.length; continue }
@@ -369,7 +407,7 @@ async function restorePerAid(ctx: Ctx, kind: 'g' | 's', list: Candidate[], rep: 
       break
     }
     if (!picked) { rep.empty += replies.length; continue }
-    addSample(rep, picked.c, `${Object.keys(picked.answers).length} ציונים · ${picked.freeText}`, [])
+    addSample(rep, picked.c, `${Object.keys(picked.answers).length} ציונים מתוך ${scaleQs.length} · ${picked.freeText}`, [])
     if (ctx.dry) { rep.restored++; continue }
     const { error } = await ctx.db.from('survey_responses').upsert({
       maternity_aid_id: aidId,

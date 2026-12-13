@@ -119,6 +119,20 @@ export function mergeGratitudeBodies(bodies: string[], max = MAX_GRATITUDE_CHARS
   return parts.join('\n\n').slice(0, max).trim()
 }
 
+/** מנקה סימוני כיווניות ורווחים שנשארים בקצוות אחרי חיתוך הציטוט ("תודה ‫"). */
+export function cleanBody(s: string): string {
+  return String(s ?? '').replace(/^[\s‎‏‪-‮⁦-⁩]+|[\s‎‏‪-‮⁦-⁩]+$/g, '')
+}
+
+/**
+ * מפתח לאיחוד עותקים: Google עושה dual-delivery, ואותו מייל יושב באינדקס פעמיים
+ * (שני מזהי Gmail, אותו נמען ואותה שנייה). משחזרים עותק אחד.
+ */
+export function copyKey(kind: string, token: string, sentAt: string | null | undefined): string {
+  const t = new Date(String(sentAt ?? '')).getTime()
+  return `${kind}:${token}:${Number.isFinite(t) ? Math.round(t / 1000) : String(sentAt)}`
+}
+
 /** קיצור בטוח לדוגמאות בדוח (בלי כתובות מייל וטלפונים). */
 export function sampleText(s: string, n = 120): string {
   return String(s ?? '')
