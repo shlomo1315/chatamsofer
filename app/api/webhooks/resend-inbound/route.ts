@@ -770,16 +770,14 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
     {
       try {
         const aidTok = rawHaystack.match(/\+a([A-Za-z0-9_-]{8,})@/i)?.[1]
-        const { verifyReplyToken } = await import('@/lib/publicToken')
+        const { resolveReplyToken } = await import('@/lib/publicToken')
         const aidlib = await import('@/lib/aidInquiry')
         let target: { source: import('@/lib/aidInquiry').AidSource; id: string } | null = null
         if (aidTok) {
-          const rid = await verifyReplyToken(admin, aidTok, 'a')
-          if (rid) {
-            const { data: tk } = await admin.from('reply_tokens').select('entity_table').eq('token', aidTok).maybeSingle()
-            const table = String(tk?.entity_table ?? '')
-            if (aidlib.isAidSource(table)) target = { source: table, id: rid }
-          }
+          const tk = await resolveReplyToken(admin, aidTok, 'a')
+          if (tk && aidlib.isAidSource(tk.entityTable)) target = { source: tk.entityTable, id: tk.entityId }
+          // 🔴 13.12.2026: הטוקן לא אותר (אותיות שהוקטנו, פג תוקף) ⇒ לבקשה הפתוחה של השולח
+          if (!target) target = await aidlib.findAidRequestBySender(admin, from.email, true)
         } else if (candidates.some(a => aidlib.isAidMailbox(String(a ?? '')))) {
           // 🔴 13.12.2026: מייל ישיר ל-help@ בלי "השב" — לבקשה הפתוחה של השולח, בכל סטטוס פתוח.
           // אין בקשה פתוחה ⇒ ממשיך לתיבת המחלקה כרגיל.

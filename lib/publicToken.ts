@@ -96,7 +96,28 @@ export function verifyPublicToken(token: string | undefined | null, kind: Public
 // שנשמר ב-DB. לא ניתן לניחוש, ומייצר כתובת קצרה ותקינה.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const REPLY_TOKEN_BYTES = 9 // → 12 תווים ב-base64url
+// 🔴 13.12.2026: Google Workspace מעביר את הנמען לאותיות קטנות
+// (help+alGZmBNhdbCQr@ הגיע כ-help+algzmbnhdbcqr@) — טוקן base64url עם אותיות
+// גדולות לא נמצא, והתשובה של המבקש נבלעה בתיבה הכללית. לכן:
+//   1. טוקנים חדשים: אותיות קטנות וספרות בלבד (16 תווים ≈ 82 ביט).
+//   2. האימות לא רגיש לגודל אותיות — לטוקנים הישנים שכבר יצאו במיילים.
+const REPLY_TOKEN_LEN = 16
+const REPLY_TOKEN_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
+
+/** מזהה מענה חדש: [a-z0-9] בלבד, כדי לשרוד הקטנת אותיות בדרך. */
+export function newReplyToken(): string {
+  const bytes = randomBytes(REPLY_TOKEN_LEN * 2)
+  let out = ''
+  // דחיית ערכים ≥252 (36*7) — התפלגות אחידה בלי הטיה
+  for (let i = 0; i < bytes.length && out.length < REPLY_TOKEN_LEN; i++) {
+    if (bytes[i] < 252) out += REPLY_TOKEN_ALPHABET[bytes[i] % 36]
+  }
+  while (out.length < REPLY_TOKEN_LEN) {
+    const b = randomBytes(1)[0]
+    if (b < 252) out += REPLY_TOKEN_ALPHABET[b % 36]
+  }
+  return out
+}
 
 /** מנפיק (או מחזיר קיים) מזהה מענה קצר ללידה. */
 export async function getOrCreateReplyToken(
@@ -118,7 +139,7 @@ export async function getOrCreateReplyToken(
 
     if (existing?.token) return String(existing.token)
 
-    const token = randomBytes(REPLY_TOKEN_BYTES).toString('base64url')
+    const token = newReplyToken()
 
     const { error } = await db.from('reply_tokens').insert({
       token,
@@ -141,17 +162,45 @@ export async function verifyReplyToken(
   token: string,
   kind: PublicTokenKind,
 ): Promise<string | null> {
-  if (!token) return null
+  const r = await resolveReplyToken(db, token, kind)
+  return r ? r.entityId : null
+}
 
-  const { data } = await db
+/**
+ * מאתר מזהה מענה — קודם התאמה מדויקת, ואם אין, בלי רגישות לגודל אותיות
+ * (Google מקטין את הנמען). מחזיר null כשאין התאמה יחידה ובתוקף.
+ */
+export async function resolveReplyToken(
+  db: SupabaseClient,
+  token: string,
+  kind: PublicTokenKind,
+): Promise<{ entityId: string; entityTable: string } | null> {
+  if (!token || !/^[A-Za-z0-9_-]{8,64}$/.test(token)) return null
+
+  type Row = { entity_id: unknown; entity_table: unknown; expires_at: unknown }
+  let rows: Row[] = []
+  const { data: exact } = await db
     .from('reply_tokens')
-    .select('entity_id, expires_at')
+    .select('entity_id, entity_table, expires_at')
     .eq('token', token)
     .eq('kind', kind)
-    .maybeSingle()
+    .limit(2)
+  rows = (exact ?? []) as Row[]
 
-  if (!data) return null
-  if (new Date(String(data.expires_at)) < new Date()) return null
+  if (!rows.length) {
+    // ב-LIKE הקו התחתון הוא תו כללי — בורחים ממנו (ומלוכסן) כדי שתהיה התאמה מילולית
+    const pattern = token.replace(/[\\%_]/g, m => '\\' + m)
+    const { data: ci } = await db
+      .from('reply_tokens')
+      .select('entity_id, entity_table, expires_at')
+      .ilike('token', pattern)
+      .eq('kind', kind)
+      .limit(2)
+    rows = (ci ?? []) as Row[]
+  }
 
-  return String(data.entity_id)
+  if (rows.length !== 1) return null
+  const row = rows[0]
+  if (new Date(String(row.expires_at)) < new Date()) return null
+  return { entityId: String(row.entity_id), entityTable: String(row.entity_table ?? '') }
 }
