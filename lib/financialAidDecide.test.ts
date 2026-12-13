@@ -8,7 +8,9 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/lib/apiAuth', () => ({ requirePermission: async () => ({ userId: 'u1' }), forbidden: () => new Response('', { status: 403 }) }))
 vi.mock('@/lib/activityLog', () => ({ logActivity: async () => {} }))
-vi.mock('@/lib/departments', () => ({ mailFor: () => undefined }))
+vi.mock('@/lib/departments', () => ({ mailFor: () => undefined, AID_DEPT_EMAIL: 'help@chasamsofer.info' }))
+// 🔴 13.12.2026: מייל ההחלטה יוצא בשרשור "מגיש הבקשה" (lib/aidInquiry)
+vi.mock('@/lib/aidInquiry', () => ({ sendAidApplicantFinal: async (_db: unknown, _id: string, to: string, mail: { html: string }) => { h.mails.push({ to, html: mail.html }); return true } }))
 vi.mock('@/lib/sendMail', () => ({ deliverMail: async (to: string, _s: string, html: string) => { h.mails.push({ to, html }) } }))
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({

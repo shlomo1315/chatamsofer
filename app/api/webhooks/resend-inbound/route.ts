@@ -721,8 +721,14 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
         if (rid) {
           const { stripQuotedReply } = await import('@/lib/surveyParse')
           const raw = stripQuotedReply((plain && plain.trim()) ? plain : htmlToPlainText(html ?? ''))
-          const ok = await lib.saveDecisionReply(admin, rid, raw)
-          console.log(`[inbound] תשובת מנהל לבקשת סיוע ${rid} · ${ok ? 'נשמרה' : 'לא נשמרה (הבקשה לא ממתינה למנהל)'}`)
+          // 🔴 13.12.2026: כל תשובה של המנהל נוספת לשרשור "הגורם המאשר" בכרטסת, עם הקבצים
+          const ok = await lib.saveDecisionReply(admin, rid, raw, {
+            messageId: getHeader(data.headers, 'message-id').trim() || undefined,
+            references: getHeader(data.headers, 'references').trim() || getHeader(data.headers, 'in-reply-to').trim() || undefined,
+            senderName: from.name || from.email || null,
+            attachments: attachments.filter(a => a.url).map(a => ({ filename: a.filename, mimeType: a.mimeType, url: a.url! })),
+          })
+          console.log(`[inbound] תשובת מנהל לבקשת סיוע ${rid} · ${ok ? 'נשמרה' : 'לא נשמרה'}`)
           return NextResponse.json({ ok: true, handled: 'aid_decision', saved: ok })
         }
       } catch (e) {
@@ -774,6 +780,10 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
             const table = String(tk?.entity_table ?? '')
             if (aidlib.isAidSource(table)) target = { source: table, id: rid }
           }
+        } else if (candidates.some(a => aidlib.isAidMailbox(String(a ?? '')))) {
+          // 🔴 13.12.2026: מייל ישיר ל-help@ בלי "השב" — לבקשה הפתוחה של השולח, בכל סטטוס פתוח.
+          // אין בקשה פתוחה ⇒ ממשיך לתיבת המחלקה כרגיל.
+          target = await aidlib.findAidRequestBySender(admin, from.email, true)
         } else if (/סיוע/.test(subject ?? '')) {
           target = await aidlib.findAidRequestBySender(admin, from.email)
         }
@@ -785,6 +795,7 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
             references: (getHeader(data.headers, 'references').trim()
               || getHeader(data.headers, 'in-reply-to').trim()) || undefined,
             senderName: from.name || from.email || null,
+            attachments: attachments.filter(a => a.url).map(a => ({ filename: a.filename, mimeType: a.mimeType, url: a.url!, size: a.size })),
           })
           if (ok) return NextResponse.json({ ok: true, handled: 'aid_inquiry' })
         }

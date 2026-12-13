@@ -1,7 +1,7 @@
 import { guardPage } from '@/lib/pageGuard'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { ArrowRight, FileText, HandCoins } from 'lucide-react'
+import { ArrowRight, HandCoins } from 'lucide-react'
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
 import type { FinancialAidRequest, Beneficiary } from '@/types'
 import { docViewUrl } from '@/lib/docUrl'
@@ -11,7 +11,7 @@ import Card from '@/components/ui/Card'
 import FinancialAidDetail from './FinancialAidDetail'
 import { FINANCIAL_AID_STATUS_LABELS } from '@/types'
 import { registrationSourceLabel } from '@/lib/distributionSources'
-import AidInquiryPanel from './AidInquiryPanel'
+import AidThreads from './AidThreads'
 import { AID_TYPE_LABELS, AID_TYPE_PILL, AID_AFFILIATION_LABELS, aidAffiliation } from '@/components/admin/AidTypeLabels'
 
 async function getReq(id: string): Promise<FinancialAidRequest | null> {
@@ -26,13 +26,13 @@ async function getReq(id: string): Promise<FinancialAidRequest | null> {
   return data
 }
 
-type DocRow = { kind: string; file_url: string; file_name: string | null }
+type DocRow = { kind: string; file_url: string; file_name: string | null; label?: string | null }
 type HistRow = { id: string; created_at: string; status: keyof typeof FINANCIAL_AID_STATUS_LABELS; requested_amount: number | null; amount: number | null; is_descendant: boolean | null }
 
 // מסמכי הבקשה (טבלה חדשה; ריקה/חסרה בבקשות ישנות) והיסטוריית בקשות קודמות לפי ת.ז.
 async function getExtras(req: FinancialAidRequest): Promise<{ docs: DocRow[]; history: HistRow[] }> {
   const supabase = await createClient()
-  const { data: docs } = await supabase.from('financial_aid_documents').select('kind, file_url, file_name').eq('request_id', req.id).order('created_at')
+  const { data: docs } = await supabase.from('financial_aid_documents').select('kind, file_url, file_name, label').eq('request_id', req.id).order('created_at')
   const b = req.beneficiary as Beneficiary | undefined
   const idNum = b?.id_number || req.applicant_id_number
   let history: HistRow[] = []
@@ -63,7 +63,7 @@ export default async function FinancialAidDetailPage({ params }: { params: Promi
   const money = (n?: number | null) => n != null ? `₪${Number(n).toLocaleString('he-IL')}` : '—'
 
   return (
-    <div className="grid max-w-6xl grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,400px)]">
+    <div className="grid max-w-6xl grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
     <div className="flex min-w-0 flex-col gap-5">
       <div className="flex items-center gap-3">
         <Link href="/admin/financial-aid" className="text-slate-400 hover:text-slate-600"><ArrowRight size={20} /></Link>
@@ -86,6 +86,29 @@ export default async function FinancialAidDetailPage({ params }: { params: Promi
         </div>
       )}
 
+      {/* 🔴 13.12.2026: שני שרשורי מייל — הגורם המאשר ומגיש הבקשה (המוקאפ שאושר, כיוון א) */}
+      <AidThreads
+        requestId={req.id}
+        requestNo={(req as { request_no?: number | null }).request_no ?? null}
+        status={req.status}
+        amount={req.amount ?? null}
+        requested={req.requested_amount ?? null}
+        createdAt={req.created_at}
+        decisionEmail={req.decision_email ?? null}
+        sentAt={req.sent_to_decision_at ?? null}
+        decisionReply={req.decision_reply ?? null}
+        decisionRepliedAt={req.decision_replied_at ?? null}
+        applicantName={name}
+        applicantEmail={req.applicant_email || b?.email || null}
+        docs={docs.length ? docs.map(d => ({ url: d.file_url, label: d.label || d.file_name || (d.kind === 'id_card' ? 'צילום ת.ז.' : 'מסמך') })) : (req.document_url ? [{ url: req.document_url, label: req.document_name || 'מסמך מצורף' }] : [])}
+      />
+
+      {/* החלטה ועדכון ידני */}
+      <FinancialAidDetail key={`${req.status}-${req.amount ?? 0}`} req={req} />
+    </div>
+
+    {/* פרטי הבקשה — בעמודת הצד */}
+    <div className="flex min-w-0 flex-col gap-5">
       {/* פרטי המבקש */}
       <Card>
         <h2 className="text-xs font-semibold text-slate-500 uppercase mb-3">פרטי המבקש</h2>
@@ -202,10 +225,7 @@ export default async function FinancialAidDetailPage({ params }: { params: Promi
         </Card>
       )}
 
-      {/* פאנל זרימת המייל + בקרת סטטוס */}
-      <FinancialAidDetail key={`${req.status}-${req.amount ?? 0}`} req={req} />
     </div>
-    <AidInquiryPanel source="financial_aid_requests" requestId={req.id} hasEmail={!!(req.applicant_email || b?.email)} />
     </div>
   )
 }

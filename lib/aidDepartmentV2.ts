@@ -220,7 +220,18 @@ export function managerMailData(r: AidRowForMail, prev: PrevLike | null, docName
     perCapitaLine: inc && totalIncome(inc) ? `${fmtMoney(perCapita(inc, fam))} (${souls(fam)} נפשות)` : null,
     docNames,
     secretaryNote: r.notes || null,
+    bankLine: aidBankLine(r.applicant_details?.bank),
   }
+}
+
+// פרטי חשבון הבנק בשורה אחת: "בנק הפועלים (12), סניף 655 בני ברק, חשבון 123456"
+export function aidBankLine(raw: unknown): string | null {
+  const k = (raw && typeof raw === 'object' ? raw : null) as { bankCode?: string; bankName?: string; branchCode?: string; branchName?: string; account?: string } | null
+  const account = String(k?.account ?? '').trim()
+  if (!account) return null
+  const bank = [k?.bankName ? `בנק ${String(k.bankName).replace(/^בנק\s+/, '')}` : 'בנק', k?.bankCode ? `(${k.bankCode})` : ''].filter(Boolean).join(' ')
+  const branch = k?.branchCode ? `סניף ${k.branchCode}${k.branchName ? ` ${k.branchName}` : ''}` : ''
+  return [bank, branch, `חשבון ${account}`].filter(Boolean).join(', ')
 }
 
 // לשונית "כללי" היא ברירת המחדל ומכילה את כל הבקשות, בכל סטטוס. שאר הלשוניות מסננות לפי סטטוס תצוגה.

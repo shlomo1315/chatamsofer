@@ -154,6 +154,19 @@ export async function sendAutoReply(
       { onConflict: 'key' },
     )
 
+    // מחלקת סיוע: מענה רק בפנייה הראשונה. מי שכבר קיבל את המענה הזה — לא שוב.
+    // נכשל-סגור, כמו התקרה: אם אין תשובה מהמסד, שתיקה עדיפה על כפילות.
+    if (settings.firstContactOnly) {
+      const subjects = [settings.subject, settings.tempSubject].filter(Boolean)
+      const { count, error } = await db.from('auto_reply_log')
+        .select('id', { count: 'exact', head: true })
+        .eq('to_email', from).in('subject', subjects)
+      if (error || (count ?? 0) > 0) {
+        console.log(`[auto-reply] דילוג (${dept}): לא פנייה ראשונה — ${from}`)
+        return false
+      }
+    }
+
     if (!(await underCap(db, from, settings.weeklyCap))) {
       console.log(`[auto-reply] דילוג (${dept}): תקרת מענים שבועית — ${from}`)
       return false
