@@ -18,8 +18,18 @@ import { mailFor } from '@/lib/departments'
 //     מתעלם ושולח מהכתובת הראשית, בלי להיכשל ובלי להתריע.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const FROM_EMAIL = process.env.VERIFY_FROM_EMAIL || 'noreply@chasamsofer.info'
-const FROM_NAME = process.env.VERIFY_FROM_NAME || 'היכל החתם סופר'
+const DEFAULT_FROM_NAME = 'היכל החתם סופר'
+const FROM_EMAIL = (process.env.VERIFY_FROM_EMAIL || '').trim() || 'noreply@chasamsofer.info'
+
+// 🔴 13.12.2026: VERIFY_FROM_NAME בסודות היה 66 תווים, ו-Resend דחה כל קוד אימות
+// ("The email address length is more than 320 characters") מ-09.12 לפחות — אף
+// אחד לא יכול היה לאמת מייל באף טופס. שם שולח ארוך או עם תווים שוברי-כותרת
+// נופל לשם הקבוע, ושגיאת שולח מקבלת ניסיון נוסף עם השם הקבוע.
+export function safeFromName(raw: string | undefined): string {
+  const v = String(raw ?? '').replace(/["<>@,;:\\\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim()
+  return v && v.length <= 30 ? v : DEFAULT_FROM_NAME
+}
+const FROM_NAME = safeFromName(process.env.VERIFY_FROM_NAME)
 
 export interface TransactionalResult { ok: boolean; via: 'gmail' | 'resend'; id?: string; error?: string }
 
@@ -33,11 +43,17 @@ export async function sendTransactionalMail(
   subject: string,
   html: string,
 ): Promise<TransactionalResult> {
-  const res = await deliverMail(to, subject, html, undefined, {
+  const send = (fromEmail: string, fromName: string) => deliverMail(to, subject, html, undefined, {
     ...mailFor('igud'),
-    fromEmail: FROM_EMAIL, fromName: FROM_NAME,
+    fromEmail, fromName,
     skipLog: true, transactional: true, gmailPriority: 'high',
   })
+  let res = await send(FROM_EMAIL, FROM_NAME)
+  // שגיאת אימות של כתובת השולח ⇒ ניסיון אחד נוסף עם השולח הקבוע
+  if ((!res || !res.ok) && /address|from|320|invalid/i.test(String(res?.error ?? ''))) {
+    console.error('[transactional] שליחה נדחתה, ניסיון חוזר עם השולח הקבוע:', res?.error)
+    res = await send('noreply@chasamsofer.info', DEFAULT_FROM_NAME)
+  }
   if (!res || !res.ok) return { ok: false, via: 'resend', error: res?.error }
   // היעדר מזהה Resend פירושו שההודעה יצאה במסלול Gmail.
   return { ok: true, via: res.id ? 'resend' : 'gmail', id: res.id }
