@@ -73,4 +73,23 @@ describe('parseScores', () => {
     const raw = '1-9 2-8 3-9 4-10\n\nOn Sun, Jul 12, 2026 wrote:\n> 1-1 2-1 3-1 4-1'
     expect(parseScores(raw, 4).scores).toEqual({ 1: 9, 2: 8, 3: 9, 4: 10 })
   })
+
+  it('ציונים שמולאו בתוך התבנית, בלי טקסט התבנית ב-freeText', () => {
+    const raw = 'דרגו כל שאלה מ-1 (כלל לא מרוצה) עד 10 (מרוצה מאוד). כתבו את הציון אחרי הנקודתיים, ושלחו.\n'
+      + '1. הקבלה והליווי בבית ההחלמה: 9\n2. ניקיון החדר: 10\n3. האוכל: \n4. היחס של הצוות:8\nהיה נפלא'
+    const r = parseScores(raw, 4)
+    expect(r.scores).toEqual({ 1: 9, 2: 10, 4: 8 })
+    expect(r.freeText).toBe('היה נפלא')
+  })
+
+  it('תבנית שהוחזרה בלי ציונים ⇒ ריק לגמרי', () => {
+    const raw = 'דרגו כל שאלה מ-1 (כלל לא מרוצה) עד 10 (מרוצה מאוד).\n1. הקבלה והליווי: \n2. ניקיון החדר:'
+    expect(parseScores(raw, 2)).toEqual({ scores: {}, freeText: '' })
+  })
+})
+
+describe('stripQuotedReply — Gmail באנגלית עם שורה שבורה', () => {
+  it('חותך ב-"On Wed, Aug 26, 2026" גם בלי wrote: באותה שורה', () => {
+    expect(stripQuotedReply('הקישור לא עובד תודה\nOn Wed, Aug 26, 2026, 12:25 AM היכל <y@x.info>\nwrote:\n> ...')).toBe('הקישור לא עובד תודה')
+  })
 })

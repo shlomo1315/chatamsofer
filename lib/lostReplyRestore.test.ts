@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   parseReplyAddress, isOwnSender, restoredIsRead, withinWindow, plainBodyFromPayload,
-  headerValue, senderNameFromHeader, isScanImage, mergeGratitudeBodies, sampleText,
+  headerValue, senderNameFromHeader, isScanImage, mergeGratitudeBodies, sampleText, cleanBody, copyKey,
 } from './lostReplyRestore'
 
 const b64 = (s: string) => Buffer.from(s, 'utf-8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_')
@@ -96,6 +96,19 @@ describe('mergeGratitudeBodies', () => {
   })
   it('חותך לאורך המרבי', () => {
     expect(mergeGratitudeBodies(['א'.repeat(2000)]).length).toBe(1500)
+  })
+})
+
+describe('cleanBody', () => {
+  it('מסיר סימוני כיווניות בקצוות בלבד', () => {
+    expect(cleanBody('‏תודה‏ רבה ‫')).toBe('תודה‏ רבה')
+  })
+})
+
+describe('copyKey', () => {
+  it('שני עותקים באותה שנייה ⇒ אותו מפתח', () => {
+    expect(copyKey('g', 'abc', '2026-08-12T14:08:59+00:00')).toBe(copyKey('g', 'abc', '2026-08-12T14:08:59.000Z'))
+    expect(copyKey('g', 'abc', '2026-08-12T14:08:59Z')).not.toBe(copyKey('g', 'abc', '2026-08-12T14:09:30Z'))
   })
 })
 

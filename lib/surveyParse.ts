@@ -23,6 +23,8 @@ const QUOTE_MARKERS: RegExp[] = [
   /^מאת:\s/im,
   /^Sent from my /im,
   /^נשלח מ/im,
+  // Gmail באנגלית כשהשורה נשברה לפני "wrote:" ("On Wed, Aug 26, 2026, 12:25 AM <שם>\n...wrote:")
+  /(^|\s)On (Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d{1,2}, \d{4}/m,
   // שורה שכולה כתובת מייל בסוגריים משולשים — תחילת ציטוט אצל חלק מהלקוחות
   /^\s*<[^>]+@[^>]+>\s*$/m,
 ]
@@ -50,6 +52,8 @@ export function stripQuotedReply(raw: string): string {
 
 const MIN_SCORE = 1
 const MAX_SCORE = 10
+/** שורת שאלה מהתבנית: "<מספר>. <טקסט>: <ציון אופציונלי>". */
+const TEMPLATE_LINE = /^[\s‎‏‪-‮]*([1-9])\s*[.)]\s+[^\n:]{3,}[:：]\s*(10|[1-9])?\s*[‎‏‪-‮]*$/
 
 export interface ParsedSurvey {
   scores: Record<number, number> // מספר השאלה → ציון
@@ -74,6 +78,15 @@ export function parseScores(text: string, count: number): ParsedSurvey {
     if (q >= 1 && q <= count && v >= MIN_SCORE && v <= MAX_SCORE) scores[q] = v
   }
 
+  // 🔴 ציון בתוך התבנית שלנו: "1. הקבלה והליווי בבית ההחלמה: 9" — היולדת ממלאת
+  // אחרי הנקודתיים כמו שהתבקשה. הדפוס המפורש למעלה לא תפס את זה (טקסט בין המספרים).
+  for (const line of clean.split('\n')) {
+    const t = line.match(TEMPLATE_LINE)
+    if (!t || !t[2]) continue
+    const q = Number(t[1]), v = Number(t[2])
+    if (q >= 1 && q <= count && v >= MIN_SCORE && v <= MAX_SCORE && scores[q] === undefined) scores[q] = v
+  }
+
   // נפילה אחורה: רשימת מספרים בלבד, בכמות שתואמת בדיוק את מספר השאלות.
   // הבדיקה המדויקת חיונית — אחרת מספר טלפון ייקרא בטעות כציונים.
   if (Object.keys(scores).length === 0) {
@@ -92,6 +105,8 @@ export function parseScores(text: string, count: number): ParsedSurvey {
     .filter(line => {
       const t = line.trim()
       if (!t) return false
+      // שורות התבנית שלנו (הוראה + שאלה ממוספרת עם/בלי ציון) אינן טקסט של היולדת
+      if (TEMPLATE_LINE.test(t) || /דרגו כל שאלה/.test(t)) return false
       return !/^[\d\s\-–.:,)]+$/.test(t)
     })
     .join('\n')
