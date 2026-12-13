@@ -22,10 +22,12 @@ interface EmailInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 't
   error?: string
   hint?: string
   inputClassName?: string
+  /** true = בלי עיצוב ברירת המחדל, רק inputClassName (לטפסים עם עיצוב משלהם). */
+  unstyled?: boolean
 }
 
 const EmailInput = forwardRef<HTMLInputElement, EmailInputProps>(
-  ({ value, onChange, label, error, hint, inputClassName = '', id, className, ...props }, ref) => {
+  ({ value, onChange, label, error, hint, inputClassName = '', unstyled, id, className, onBlur, ...props }, ref) => {
     const [suggestions, setSuggestions] = useState<string[]>([])
     const [activeIndex, setActiveIndex] = useState(-1)
     const containerRef = useRef<HTMLDivElement>(null)
@@ -93,10 +95,10 @@ const EmailInput = forwardRef<HTMLInputElement, EmailInputProps>(
           value={value}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
-          onBlur={() => setTimeout(() => setSuggestions([]), 150)}
+          onBlur={e => { onBlur?.(e); setTimeout(() => setSuggestions([]), 150) }}
           autoComplete="off"
           dir="ltr"
-          className={`
+          className={unstyled ? inputClassName : `
             w-full rounded-lg border px-3 py-2 text-sm text-slate-900
             placeholder:text-slate-400 bg-white
             focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent

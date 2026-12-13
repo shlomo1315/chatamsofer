@@ -12,6 +12,7 @@ import {
 } from '@/lib/aidWidows'
 import { portalLoginHref } from '@/lib/portalNext'
 import VerifyControl from '@/components/VerifyControl'
+import EmailInput from '@/components/ui/EmailInput'
 import type { StairGen } from '@/components/lineage/LineageStairs'
 import { LineageSection, type FamilyChain } from '@/components/lineage/LineageSection'
 import { docNumberError, type DocType } from '@/lib/idDocValidation'
@@ -648,7 +649,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                               </div>
                             )}
                             <F label="טלפון נוסף (לא חובה)" err={err('phone2')}><input className="inp ltr" type="tel" value={me.phone2} onChange={setM('phone2')} {...inv('phone2')} /></F>
-                            <F label="מייל" req hint="לכאן נשלח את התשובה לבקשה." err={err('email')}><input className="inp ltr" type="email" value={me.email} onChange={setM('email')} {...inv('email')} /></F>
+                            <F label="מייל" req hint="לכאן נשלח את התשובה לבקשה." err={err('email')}><EmailInput unstyled inputClassName="inp ltr" value={me.email} onChange={v => setMe(s => ({ ...s, email: v }))} {...inv('email')} /></F>
                             {!own && (
                               <div className="field" style={{ gridColumn: '1/-1' }}>
                                 <VerifyControl channel="email" value={me.email} valid={!fieldError('email', pin)} onToken={setEmailTok} />
