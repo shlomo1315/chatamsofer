@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Send, RefreshCw, Check, X, Clock, Loader2, Mail, AlertTriangle, ExternalLink, Trash2 } from 'lucide-react'
+import { Send, RefreshCw, Check, X, Clock, Loader2, Mail, AlertTriangle, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { FinancialAidRequest } from '@/types'
 import { finalMessageDraft } from '@/lib/medicalRequest'
@@ -32,17 +32,15 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
   // בקשה ציבורית ממי שאינו רשום: אין משפחה לאשר, וההחלטה והסכום מוזנים ידנית
   const hasBen = !!req.beneficiary_id
   const isPublic = req.source === 'public'
-  // רק נכד החת"ס צריך משפחה מאושרת. מי שענה שאינו נכד לא נחסם
-  const eligible = !needsFamilyApproval(req as { claimed_descendant?: boolean | null; beneficiary_id?: string | null }, req.beneficiary)
+  // 🔴 13.12.2026 (החלטת המשתמש): משפחה שטרם אושרה אינה חוסמת שליחה למנהל או אישור — הודעה לידיעה בלבד
+  const familyPending = needsFamilyApproval(req as { claimed_descendant?: boolean | null; beneficiary_id?: string | null }, req.beneficiary)
   const applicantName = req.beneficiary ? ([req.beneficiary.family_name, req.beneficiary.full_name].filter(Boolean).join(' ') || req.beneficiary.full_name) : (req.applicant_name || '')
   const draft = finalMessageDraft(applicantName, req.status === 'approved', req.amount ?? null)
   const [subject, setSubject] = useState(draft.subject)
   const [body, setBody] = useState(draft.body)
   const [sentFinal, setSentFinal] = useState(!!req.final_message_sent_at)
-  const [showBlock, setShowBlock] = useState(!eligible)
 
   const send = async () => {
-    if (!eligible) { setShowBlock(true); return }
     setBusy('send'); setErr('')
     try {
       const r = await fetch('/api/admin/financial-aid/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: req.id }) })
@@ -81,7 +79,6 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
   }
 
   const setStatus = async (status: string, amount?: number | null) => {
-    if (status === 'approved' && !eligible) { setShowBlock(true); return }
     setBusy(status); setErr('')
     try {
       const r = await fetch('/api/admin/financial-aid/decide', {
@@ -97,43 +94,18 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
 
   return (
     <>
-    {/* חלונית חסימה — המשפחה טרם אושרה במערכת */}
-    {showBlock && !eligible && (
-      <div className="dlg-backdrop " dir="rtl">
-        <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6 text-center">
-          <div className="w-14 h-14 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <AlertTriangle size={28} className="text-amber-600" />
-          </div>
-          <h2 className="text-lg font-bold text-slate-900 mb-2">המשפחה טרם אושרה במערכת</h2>
-          <p className="text-sm text-slate-600 leading-relaxed mb-1">
-            לא ניתן לאשר את בקשת הסיוע הרפואי כל עוד המשפחה אינה מאושרת.
-          </p>
-          <p className="text-sm text-slate-600 leading-relaxed mb-5">
-            סטטוס נוכחי: <span className="font-semibold text-amber-700">{ELIGIBILITY_LBL[req.beneficiary?.eligibility_status ?? ''] ?? req.beneficiary?.eligibility_status}</span>. יש לאשר את המשפחה תחילה.
-          </p>
-          <div className="flex flex-col gap-2">
-            <Link href={`/admin/beneficiaries/${req.beneficiary_id}`}
-              className="flex items-center justify-center gap-2 bg-navy hover:bg-navy-dark text-white font-semibold py-2.5 rounded-xl text-sm">
-              <ExternalLink size={16} /> מעבר לכרטיס המשפחה לאישור
-            </Link>
-            <button onClick={() => setShowBlock(false)} className="text-slate-500 hover:text-slate-700 py-2 text-sm">סגירה</button>
-          </div>
-        </div>
-      </div>
-    )}
-
     <Card className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <h2 className="text-xs font-semibold text-slate-500 uppercase">אישור דרך הגורם המאשר</h2>
         <span className={`inline-block text-xs font-semibold px-2.5 py-1 rounded-full ${FINANCIAL_AID_STATUS_COLORS[req.status]}`}>{FINANCIAL_AID_STATUS_LABELS[req.status]}</span>
       </div>
 
-      {!eligible && hasBen && (
+      {familyPending && hasBen && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex items-start gap-2.5">
           <AlertTriangle size={16} className="text-amber-600 flex-shrink-0 mt-0.5" />
           <div className="text-sm text-amber-800">
             <p className="font-semibold">המשפחה טרם אושרה במערכת ({ELIGIBILITY_LBL[req.beneficiary?.eligibility_status ?? ''] ?? req.beneficiary?.eligibility_status}).</p>
-            <p className="mt-0.5">יש לאשר את המשפחה לפני אישור בקשת הסיוע. <Link href={`/admin/beneficiaries/${req.beneficiary_id}`} className="font-semibold underline hover:text-amber-900">לכרטיס המשפחה</Link></p>
+            <p className="mt-0.5">לידיעה בלבד, אפשר להמשיך בטיפול בבקשה. <Link href={`/admin/beneficiaries/${req.beneficiary_id}`} className="font-semibold underline hover:text-amber-900">לכרטיס המשפחה</Link></p>
           </div>
         </div>
       )}
@@ -164,7 +136,7 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
       {(req.status === 'pending' || req.status === 'deep_review' || req.status === 'inquiry') && (
         <>
           <p className="text-sm text-slate-600">{isPublic ? 'שלח את הבקשה לגורם המאשר במייל, עם כל הפרטים והמסמכים. את תשובתו תראה כאן, ואת ההחלטה והסכום תזין בעצמך.' : 'שלח את הבקשה לגורם המאשר במייל. הוא ישיב בסכום לאישור או X לדחייה, והמערכת תעדכן אוטומטית.'}</p>
-          <button onClick={send} disabled={busy === 'send' || !eligible}
+          <button onClick={send} disabled={busy === 'send'}
             className="self-start inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl px-5 py-2.5">
             {busy === 'send' ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} שלח לגורם המאשר
           </button>
@@ -201,7 +173,7 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
           <p className="text-xs text-slate-400 mb-2">{isPublic ? 'החלטה וסכום (הזנה ידנית):' : 'עדכון ידני (במידת הצורך):'}</p>
           <div className="flex items-center gap-2 flex-wrap">
             <input type="number" min="0" value={amountInput} onChange={e => setAmountInput(e.target.value)} placeholder="סכום" className="w-28 rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
-            <button onClick={() => setStatus('approved', parseInt(amountInput, 10) || 0)} disabled={!amountInput || busy === 'approved' || !eligible}
+            <button onClick={() => setStatus('approved', parseInt(amountInput, 10) || 0)} disabled={!amountInput || busy === 'approved'}
               className="inline-flex items-center gap-1 text-xs font-medium text-green-700 border border-green-200 hover:bg-green-50 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg px-2.5 py-1.5"><Check size={13} /> אשר בסכום</button>
             <button onClick={() => setStatus('rejected')} disabled={busy === 'rejected'}
               className="inline-flex items-center gap-1 text-xs font-medium text-red-600 border border-red-200 hover:bg-red-50 rounded-lg px-2.5 py-1.5"><X size={13} /> דחה</button>
