@@ -18,7 +18,7 @@ import { createHmac, randomBytes, createHash, timingSafeEqual } from 'crypto'
 // בבת אחת — זו הייתה תכונה נכונה, והיא לא אבדה.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type PortalKind = 'loans' | 'distributions'
+export type PortalKind = 'loans' | 'distributions' | 'aid'
 
 function adminClient(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL

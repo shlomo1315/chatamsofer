@@ -1,6 +1,6 @@
 import { guardAdminPage } from '@/lib/pageGuard'
 import { redirect } from 'next/navigation'
-import { Bell, Database, Users, UserPlus, GitBranch, Home, FileText, MapPin, Mail, CreditCard, Banknote, Phone, HardDriveDownload, MailWarning, Inbox, Sparkles, Package, Wrench, Gift, CalendarClock , ShieldCheck } from 'lucide-react'
+import { Bell, Database, Users, UserPlus, GitBranch, Home, FileText, MapPin, Mail, CreditCard, Banknote, Phone, HardDriveDownload, MailWarning, Inbox, Sparkles, Package, Wrench, Gift, CalendarClock , ShieldCheck, HandCoins } from 'lucide-react'
 import Collapsible from '@/components/ui/Collapsible'
 import PageHeader from '@/components/ui/PageHeader'
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
@@ -20,6 +20,7 @@ import EmailTemplatesManager from './EmailTemplatesManager'
 import NedarimSettings from './NedarimSettings'
 import NedarimHolidaySettings from './NedarimHolidaySettings'
 import LoansPortalSettings from './LoansPortalSettings'
+import AidShareSettings from './AidShareSettings'
 import ElevenLabsStudio from './ElevenLabsStudio'
 import BackupSettings from './BackupSettings'
 import DailyDigestSettings from './DailyDigestSettings'
@@ -253,6 +254,11 @@ export default async function SettingsPage() {
         {/* Loans portal */}
         <Collapsible title="פורטל הלוואות" icon={<Banknote size={16} className="text-amber-500" />}>
           <LoansPortalSettings />
+        </Collapsible>
+
+        {/* שיתוף בקשות סיוע — דף תצוגה בלבד מוגן בסיסמה (/shared/aid) */}
+        <Collapsible title="שיתוף בקשות סיוע (תצוגה בלבד)" icon={<HandCoins size={16} className="text-navy-soft" />}>
+          <AidShareSettings />
         </Collapsible>
 
         {/* שיתוף חלוקות חגים — דף תצוגה בלבד מוגן בסיסמה */}

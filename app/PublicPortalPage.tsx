@@ -3257,9 +3257,11 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
     setLoanIntroModal(true)
   }
   // פתיחת מודל בקשת הסיוע — חסום אם המחלקה סגורה (חלונית "בפיתוח")
+  // 🔴 13.12.2026: נכד מחובר עובר לטופס הסיוע המלא (/medical), שמזהה אותו מהסשן וממלא את פרטיו.
+  // החלונית הישנה לא ביקשה פרטי חשבון בנק (חובה) ולא סימנה "נכד החת"ס", ולכן אינה נפתחת עוד.
   const goToAidForm = () => {
-    if (!gateAllows('financial_aid', 'סיוע רפואי')) return
-    setError(''); setAidModalOpen(true)
+    if (!gateAllows('financial_aid', 'סיוע')) return
+    setError(''); window.location.assign('/medical')
   }
 
   // Read the intended action from the URL once on mount (from the email buttons)

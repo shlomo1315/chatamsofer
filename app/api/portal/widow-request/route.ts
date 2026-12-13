@@ -22,6 +22,9 @@ function getAdmin() {
 }
 
 export async function POST(request: NextRequest) {
+  // 🔴 13.12.2026: בקשות סיוע מתקבלות רק מהטופס המלא (/aid/widows או /medical), שמחייב פרטי חשבון בנק.
+  // הנתיב הזה שמר בקשה בלי בנק. דף ישן שנשאר פתוח מקבל הודעה ברורה במקום שמירה חסרה.
+  if (request.method === 'POST') return NextResponse.json({ error: 'טופס הבקשה עודכן. יש להגיש דרך הקישור /aid/widows' }, { status: 410 })
   await ensureEmailTexts()
   // שער המחלקה — אלמנות ויתומים סגור → לא מקבלים בקשות
   // ⚠️ ?preview= עוקף את השער לבקשה זו בלבד (ראו lib/departmentGates).

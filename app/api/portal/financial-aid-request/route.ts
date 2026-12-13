@@ -31,6 +31,9 @@ function getAdminClient() {
 
 // בקשת סיוע רפואי מהטופס הציבורי: נימוק + מסמך מצורף.
 export async function POST(request: NextRequest) {
+  // 🔴 13.12.2026: בקשות סיוע מתקבלות רק מהטופס המלא (/medical), שמחייב פרטי חשבון בנק.
+  // הנתיב הזה שמר בקשה בלי בנק. דף ישן שנשאר פתוח מקבל הודעה ברורה במקום שמירה חסרה.
+  if (request.method === 'POST') return NextResponse.json({ error: 'טופס הבקשה עודכן. יש להגיש דרך הקישור /medical' }, { status: 410 })
   await ensureEmailTexts()
   // שער המחלקה — סיוע רפואי סגור → לא מקבלים בקשות
   // ⚠️ ?preview= עוקף את השער לבקשה זו בלבד (ראו lib/departmentGates).
