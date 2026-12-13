@@ -6,6 +6,7 @@ import { useToast } from '@/components/ui/Toast'
 import { useCan } from '@/components/StaffPermissions'
 import { parseManagerReply } from '@/lib/aidDepartmentV2'
 import { docViewUrl } from '@/lib/docUrl'
+import { aidMoney, currencySymbol, type AidCurrency } from '@/lib/aidCurrency'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 🔴 13.12.2026 (לפי המוקאפ שאושר, כיוון א): שני שרשורי מייל בכרטסת, בלשוניות.
@@ -36,6 +37,8 @@ export interface AidThreadsProps {
   requestNo?: number | null
   status: string
   amount?: number | null
+  /** מטבע הסכום המאושר — ILS / USD */
+  currency?: string | null
   requested?: number | null
   createdAt: string
   decisionEmail?: string | null
@@ -61,7 +64,8 @@ const fmt = (d?: string | null) => {
   const t = new Date(d)
   return `${p2(t.getDate())}.${p2(t.getMonth() + 1)} · ${p2(t.getHours())}:${p2(t.getMinutes())}`
 }
-const money = (n?: number | null) => `${Math.round(Number(n ?? 0)).toLocaleString('en-US')} ₪`
+// 🔴 13.12.2026: המטבע דינמי — לפי תשובת הגורם המאשר (lib/aidCurrency)
+const money = (n?: number | null, c?: unknown) => aidMoney(n, c)
 const fileHref = (url: string) => (/\/documents\//.test(url) ? docViewUrl(url) : url)
 const filesOf = (m: Msg): StoredFile[] => {
   const list = Array.isArray(m.attachments) ? m.attachments.filter(f => f?.url) : []
@@ -104,7 +108,8 @@ export default function AidThreads(p: AidThreadsProps) {
   const [appFiles, setAppFiles] = useState<File[]>([])
   const [manual, setManual] = useState(false)
   const [manualAmount, setManualAmount] = useState('')
-  const [dlg, setDlg] = useState<{ approved: boolean; amount: number | null; subject: string; html: string } | null>(null)
+  const [manualCur, setManualCur] = useState<AidCurrency | null>(null)
+  const [dlg, setDlg] = useState<{ approved: boolean; amount: number | null; currency: AidCurrency; subject: string; html: string } | null>(null)
   const [dlgNote, setDlgNote] = useState('')
   const [openLetters, setOpenLetters] = useState<Record<string, boolean>>({})
   const [addedDocs, setAddedDocs] = useState<string[]>([])
@@ -204,13 +209,13 @@ export default function AidThreads(p: AidThreadsProps) {
     }
   }
   // חלון באמצע המסך: המייל שיישלח למבקש, ואז שמירת ההחלטה ושליחה
-  const openDecision = async (approved: boolean, amount: number | null, withNote = '') => {
-    const d = await post('/api/admin/financial-aid/decide', { id: p.requestId, status: approved ? 'approved' : 'rejected', amount, note: withNote, preview: true }, 'preview')
-    if (d) setDlg({ approved, amount, subject: d.subject, html: d.html })
+  const openDecision = async (approved: boolean, amount: number | null, currency: AidCurrency = 'ILS', withNote = '') => {
+    const d = await post('/api/admin/financial-aid/decide', { id: p.requestId, status: approved ? 'approved' : 'rejected', amount, currency, note: withNote, preview: true }, 'preview')
+    if (d) setDlg({ approved, amount, currency, subject: d.subject, html: d.html })
   }
   const confirmDecision = async () => {
     if (!dlg) return
-    const d = await post('/api/admin/financial-aid/decide', { id: p.requestId, status: dlg.approved ? 'approved' : 'rejected', amount: dlg.amount, note: dlgNote }, 'decide')
+    const d = await post('/api/admin/financial-aid/decide', { id: p.requestId, status: dlg.approved ? 'approved' : 'rejected', amount: dlg.amount, currency: dlg.currency, note: dlgNote }, 'decide')
     if (d) {
       toast.success(d.mailed ? 'ההחלטה נשמרה וההודעה נשלחה למבקש' : 'ההחלטה נשמרה (ההודעה למבקש לא נשלחה)')
       setDlg(null); setDlgNote(''); await load(); router.refresh()
@@ -292,8 +297,8 @@ export default function AidThreads(p: AidThreadsProps) {
 
   const mgrSub = open ? 'טרם נשלח'
     : waiting ? `נשלח ${fmt(p.sentAt)} · ממתין לתשובה`
-    : answered ? (parsed.decision === 'approved' && parsed.amount ? `המנהל ענה: מאושר ${money(parsed.amount)}` : parsed.decision === 'rejected' ? 'המנהל ענה: לא מאושר' : 'המנהל ענה')
-    : p.status === 'approved' ? `אושר ${money(p.amount)}` : p.status === 'rejected' ? 'לא אושר' : ''
+    : answered ? (parsed.decision === 'approved' && parsed.amount ? `המנהל ענה: מאושר ${money(parsed.amount, parsed.currency)}` : parsed.decision === 'rejected' ? 'המנהל ענה: לא מאושר' : 'המנהל ענה')
+    : p.status === 'approved' ? `אושר ${money(p.amount, p.currency)}` : p.status === 'rejected' ? 'לא אושר' : ''
   const appUnread = unreadOf(app)
   const appSub = appUnread ? `${AID_FROM_EMAIL} · תשובה חדשה` : AID_FROM_EMAIL
 
@@ -370,9 +375,9 @@ export default function AidThreads(p: AidThreadsProps) {
               <div className={`grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 rounded-xl border p-4 ${parsed.decision === 'rejected' ? 'border-red-200 bg-red-50' : 'border-[#B9D8C2] bg-[#E4F2E8]'}`}>
                 {parsed.decision === 'approved' && parsed.amount ? (
                   <>
-                    <div className="row-span-2 text-4xl font-black leading-none tracking-tight text-[#1E6B3A] tabular-nums">{parsed.amount.toLocaleString('en-US')}<small className="text-xl font-bold"> ₪</small></div>
-                    <div className="text-[13px] font-bold text-[#1E6B3A]">זוהה בתשובת המנהל: מאושר</div>
-                    <div className="text-[13px] text-slate-800">{p.requested ? `מבוקש ${money(p.requested)} · ` : ''}אושר {money(parsed.amount)}</div>
+                    <div className="row-span-2 text-4xl font-black leading-none tracking-tight text-[#1E6B3A] tabular-nums">{parsed.amount.toLocaleString('en-US')}<small className="text-xl font-bold"> {currencySymbol(parsed.currency)}</small></div>
+                    <div className="text-[13px] font-bold text-[#1E6B3A]">זוהה בתשובת המנהל: מאושר{parsed.currency === 'USD' ? ' · בדולרים' : ''}</div>
+                    <div className="text-[13px] text-slate-800">{p.requested ? `מבוקש ${money(p.requested)} · ` : ''}אושר {money(parsed.amount, parsed.currency)}</div>
                   </>
                 ) : parsed.decision === 'rejected' ? (
                   <div className="col-span-2 text-[15px] font-bold text-red-800">זוהה בתשובת המנהל: לא מאושר</div>
@@ -381,9 +386,9 @@ export default function AidThreads(p: AidThreadsProps) {
                 )}
                 <div className="col-span-2 mt-2 flex flex-wrap items-center gap-2">
                   {parsed.decision === 'approved' && parsed.amount && !manual && (
-                    <button type="button" onClick={() => openDecision(true, parsed.amount)} disabled={!!busy}
+                    <button type="button" onClick={() => openDecision(true, parsed.amount, parsed.currency)} disabled={!!busy}
                       className="min-h-11 rounded-md bg-[#1E6B3A] px-4 text-[13px] font-bold text-white transition active:scale-[.98] disabled:opacity-50">
-                      אישור על {money(parsed.amount)} ושליחת הודעה למבקש
+                      אישור על {money(parsed.amount, parsed.currency)} ושליחת הודעה למבקש
                     </button>
                   )}
                   {parsed.decision === 'rejected' && !manual && (
@@ -394,7 +399,18 @@ export default function AidThreads(p: AidThreadsProps) {
                     <>
                       <input type="number" min="1" value={manualAmount} onChange={e => setManualAmount(e.target.value)} placeholder="סכום מאושר"
                         className="min-h-11 w-36 rounded-md border border-[#E2DDD2] bg-white px-3 text-sm" />
-                      <button type="button" disabled={!(Number(manualAmount) > 0) || !!busy} onClick={() => openDecision(true, Math.round(Number(manualAmount)))}
+                      <div role="radiogroup" aria-label="מטבע" className="inline-flex overflow-hidden rounded-md border border-[#E2DDD2] bg-white">
+                        {(['ILS', 'USD'] as const).map(c => {
+                          const on = (manualCur ?? parsed.currency) === c
+                          return (
+                            <button key={c} type="button" role="radio" aria-checked={on} onClick={() => setManualCur(c)}
+                              className={`min-h-11 min-w-11 px-3 text-[15px] font-bold ${on ? 'bg-[#1B3256] text-white' : 'text-slate-600 hover:bg-[#EFECE5]'}`}>
+                              {currencySymbol(c)}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <button type="button" disabled={!(Number(manualAmount) > 0) || !!busy} onClick={() => openDecision(true, Math.round(Number(manualAmount)), manualCur ?? parsed.currency)}
                         className="min-h-11 rounded-md bg-[#1E6B3A] px-4 text-[13px] font-bold text-white disabled:opacity-40">אישור בסכום הזה</button>
                       <button type="button" disabled={!!busy} onClick={() => openDecision(false, null)}
                         className="min-h-11 rounded-md border border-red-200 bg-white px-4 text-[13px] font-bold text-red-700">לא מאושר</button>
@@ -407,7 +423,7 @@ export default function AidThreads(p: AidThreadsProps) {
             )}
 
             {p.status === 'approved' && (
-              <div className="rounded-md bg-[#E4F2E8] px-4 py-3 text-[13px] text-[#1E6B3A]">✓ <b>הבקשה אושרה על {money(p.amount)}</b></div>
+              <div className="rounded-md bg-[#E4F2E8] px-4 py-3 text-[13px] text-[#1E6B3A]">✓ <b>הבקשה אושרה על {money(p.amount, p.currency)}</b></div>
             )}
             {p.status === 'rejected' && (
               <div className="rounded-md bg-red-50 px-4 py-3 text-[13px] text-red-800"><b>הבקשה לא אושרה</b></div>
@@ -501,7 +517,7 @@ export default function AidThreads(p: AidThreadsProps) {
           className="fixed inset-0 z-50 grid place-items-center bg-slate-900/35 p-4 backdrop-blur-md">
           <div className="max-h-[90vh] w-full max-w-[600px] overflow-auto rounded-xl border border-[#E2DDD2] bg-[#FFFDF9] shadow-2xl">
             <h2 id="aid-dlg-t" className="border-b border-[#E2DDD2] px-6 py-4 text-[17px] font-extrabold">
-              {dlg.approved ? `אישור על ${money(dlg.amount)} ושליחת הודעה למבקש` : 'דחייה ושליחת הודעה למבקש'}
+              {dlg.approved ? `אישור על ${money(dlg.amount, dlg.currency)} ושליחת הודעה למבקש` : 'דחייה ושליחת הודעה למבקש'}
             </h2>
             <div className="px-6 py-4">
               <div className="mb-2 grid grid-cols-[56px_1fr] gap-y-0.5 text-[13px]">
@@ -511,10 +527,10 @@ export default function AidThreads(p: AidThreadsProps) {
               </div>
               <iframe title="המייל למבקש" srcDoc={dlg.html} sandbox="" className="h-[420px] w-full rounded-md border border-[#E2DDD2] bg-white" />
               <label className="mt-3 block text-[13px] font-bold text-slate-700">הערה למגיש (רשות, תופיע במייל)</label>
-              <input value={dlgNote} onChange={e => setDlgNote(e.target.value)} onBlur={() => openDecision(dlg.approved, dlg.amount, dlgNote)}
+              <input value={dlgNote} onChange={e => setDlgNote(e.target.value)} onBlur={() => openDecision(dlg.approved, dlg.amount, dlg.currency, dlgNote)}
                 placeholder={dlg.approved ? 'למשל: הסכום יועבר בשני תשלומים' : 'למשל: אם יחול שינוי במצב, אפשר להגיש בקשה חדשה.'}
                 className="mt-1 min-h-11 w-full rounded-md border border-[#E2DDD2] bg-white px-3 text-sm" />
-              <p className="mt-3 text-[13px] text-slate-500">ההודעה תיכנס לשרשור בלשונית &quot;מגיש הבקשה&quot;, והבקשה תסומן {dlg.approved ? `"אושר · ${money(dlg.amount)}"` : '"לא אושר"'}.</p>
+              <p className="mt-3 text-[13px] text-slate-500">ההודעה תיכנס לשרשור בלשונית &quot;מגיש הבקשה&quot;, והבקשה תסומן {dlg.approved ? `"אושר · ${money(dlg.amount, dlg.currency)}"` : '"לא אושר"'}.</p>
             </div>
             <div className="flex gap-2 px-6 pb-5">
               <button type="button" onClick={confirmDecision} disabled={busy === 'decide'}

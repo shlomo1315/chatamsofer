@@ -53,6 +53,7 @@ export async function GET(req: NextRequest) {
       requested: r.requested_amount ?? null,
       status: st,
       approved: st === 'approved' ? (r.amount ?? null) : null,
+      currency: r.amount_currency === 'USD' ? 'USD' : 'ILS',
       sentToManagerAt: r.sent_to_decision_at ?? null,
       answeredAt: r.final_message_sent_at ?? null,
       bank: bank?.bankName ? `${bank.bankName} (${bank.bankCode})` : '',

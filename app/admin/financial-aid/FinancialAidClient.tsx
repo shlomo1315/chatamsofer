@@ -1,5 +1,6 @@
 'use client'
 
+import { aidMoney } from '@/lib/aidCurrency'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -58,7 +59,7 @@ const no = (r: AidRow) => r.request_no ?? '—'
 // שורת משנה בטבלה: מה צריך לדעת על הבקשה במבט אחד
 function subLine(r: AidRow, st: DisplayStatus) {
   if (st === 'back') return `תשובה התקבלה ${fmtDateTime(r.decision_replied_at)}`
-  if (st === 'approved' && r.amount) return `אושר ${fmtMoney(r.amount)}`
+  if (st === 'approved' && r.amount) return `אושר ${aidMoney(r.amount, r.amount_currency)}`
   if (st === 'inquiry') return 'חסר מסמך או פרט'
   return ''
 }
@@ -150,7 +151,7 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
           { header: 'מס׳ בקשה', kind: 'number' }, { header: 'שם' }, { header: 'מספר זהות', kind: 'id' },
           { header: 'טלפון', kind: 'id' }, { header: 'מייל' }, { header: 'עיר' },
           { header: 'סיבה' }, { header: 'מקור' }, { header: 'הוגשה', kind: 'date' },
-          { header: 'סכום מבוקש', kind: 'number' }, { header: 'סטטוס' }, { header: 'סכום מאושר', kind: 'number' },
+          { header: 'סכום מבוקש', kind: 'number' }, { header: 'סטטוס' }, { header: 'סכום מאושר', kind: 'number' }, { header: 'מטבע' },
           { header: 'הודעה נשלחה למגיש', kind: 'date' },
           { header: 'בנק' }, { header: 'סניף', kind: 'id' }, { header: 'מספר חשבון', kind: 'id' },
         ],
@@ -163,6 +164,7 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
             r.beneficiary?.city || r.applicant_city || '',
             REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע', sourceLabel(r), r.created_at ?? '',
             r.requested_amount ?? null, ST[st], st === 'approved' ? (r.amount ?? null) : null,
+            st === 'approved' && r.amount ? (r.amount_currency === 'USD' ? 'דולר' : 'ש״ח') : '',
             r.final_message_sent_at ?? '',
             bank?.bankName ? `${bank.bankName} (${bank.bankCode})` : '',
             bank?.branchCode ? [bank.branchCode, bank.branchName].filter(Boolean).join(' ') : '',
@@ -458,7 +460,7 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
   // כאן נשאר רק סיכום לבקשה שכבר הוכרעה.
   const action: React.ReactNode = (st === 'approved' || st === 'rejected') ? (
     <div className="act">
-      <h4><Pill st={st} /> {st === 'approved' && r.amount ? `אושר ${fmtMoney(r.amount)}` : ''}</h4>
+      <h4><Pill st={st} /> {st === 'approved' && r.amount ? `אושר ${aidMoney(r.amount, r.amount_currency)}` : ''}</h4>
       <p className="note" style={{ margin: 0 }}>
         <AidIcon name={r.final_message_sent_at ? 'check' : 'x'} />{r.final_message_sent_at ? 'מייל נשלח למגיש.' : 'המייל למגיש לא נשלח.'}
         {r.decision_note ? ` הערה: ${r.decision_note}` : ''}
@@ -499,6 +501,7 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
             requestNo={r.request_no ?? null}
             status={r.status}
             amount={r.amount ?? null}
+            currency={r.amount_currency ?? null}
             requested={r.requested_amount ?? null}
             createdAt={r.created_at}
             decisionEmail={(r as { decision_email?: string | null }).decision_email ?? null}

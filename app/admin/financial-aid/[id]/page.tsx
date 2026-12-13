@@ -1,3 +1,4 @@
+import { aidMoney } from '@/lib/aidCurrency'
 import { guardPage } from '@/lib/pageGuard'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -27,7 +28,7 @@ async function getReq(id: string): Promise<FinancialAidRequest | null> {
 }
 
 type DocRow = { kind: string; file_url: string; file_name: string | null; label?: string | null }
-type HistRow = { id: string; created_at: string; status: keyof typeof FINANCIAL_AID_STATUS_LABELS; requested_amount: number | null; amount: number | null; is_descendant: boolean | null }
+type HistRow = { id: string; created_at: string; status: keyof typeof FINANCIAL_AID_STATUS_LABELS; requested_amount: number | null; amount: number | null; amount_currency?: string | null; is_descendant: boolean | null }
 
 // מסמכי הבקשה (טבלה חדשה; ריקה/חסרה בבקשות ישנות) והיסטוריית בקשות קודמות לפי ת.ז.
 async function getExtras(req: FinancialAidRequest): Promise<{ docs: DocRow[]; history: HistRow[] }> {
@@ -39,7 +40,7 @@ async function getExtras(req: FinancialAidRequest): Promise<{ docs: DocRow[]; hi
   if (idNum || req.beneficiary_id) {
     const ors = [req.beneficiary_id ? `beneficiary_id.eq.${req.beneficiary_id}` : '', idNum ? `applicant_id_number.eq.${idNum}` : ''].filter(Boolean).join(',')
     const { data } = await supabase.from('financial_aid_requests')
-      .select('id, created_at, status, requested_amount, amount, is_descendant')
+      .select('id, created_at, status, requested_amount, amount, amount_currency, is_descendant')
       .or(ors).neq('id', req.id).order('created_at', { ascending: false })
     history = (data ?? []) as HistRow[]
   }
@@ -92,6 +93,7 @@ export default async function FinancialAidDetailPage({ params }: { params: Promi
         requestNo={(req as { request_no?: number | null }).request_no ?? null}
         status={req.status}
         amount={req.amount ?? null}
+        currency={req.amount_currency ?? null}
         requested={req.requested_amount ?? null}
         createdAt={req.created_at}
         decisionEmail={req.decision_email ?? null}
@@ -216,7 +218,7 @@ export default async function FinancialAidDetailPage({ params }: { params: Promi
                     <td className="py-1.5 ltr-num">{fmtDate(h.created_at)}</td>
                     <td className="py-1.5 ltr-num">{money(h.requested_amount)}</td>
                     <td className="py-1.5"><Link href={`/admin/financial-aid/${h.id}`} className="hover:underline">{FINANCIAL_AID_STATUS_LABELS[h.status] ?? h.status}</Link>{h.is_descendant === false && <span className="mr-1 text-xs text-orange-700">(לא צאצא)</span>}</td>
-                    <td className="py-1.5 ltr-num">{h.status === 'approved' ? money(h.amount) : '—'}</td>
+                    <td className="py-1.5 ltr-num">{h.status === 'approved' && h.amount != null ? aidMoney(h.amount, h.amount_currency) : '—'}</td>
                   </tr>
                 ))}
               </tbody>

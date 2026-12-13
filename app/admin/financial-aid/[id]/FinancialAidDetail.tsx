@@ -1,4 +1,5 @@
 'use client'
+import { aidMoney } from '@/lib/aidCurrency'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -97,10 +98,10 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
         <div className="rounded-xl border border-green-200 bg-green-50 overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 bg-green-100/60">
             <span className="text-sm font-bold text-green-800">✅ הבקשה אושרה</span>
-            <span className="text-lg font-extrabold text-green-700 ltr-num">₪{Number(req.amount ?? 0).toLocaleString('he-IL')}</span>
+            <span className="text-lg font-extrabold text-green-700 ltr-num">{aidMoney(req.amount, req.amount_currency)}</span>
           </div>
           <dl className="px-4 py-2.5 text-xs text-green-800 divide-y divide-green-100">
-            <div className="flex justify-between py-1"><dt className="text-green-600">סכום מאושר</dt><dd className="font-semibold ltr-num">₪{Number(req.amount ?? 0).toLocaleString('he-IL')}</dd></div>
+            <div className="flex justify-between py-1"><dt className="text-green-600">סכום מאושר</dt><dd className="font-semibold ltr-num">{aidMoney(req.amount, req.amount_currency)}</dd></div>
             <div className="flex justify-between py-1"><dt className="text-green-600">התקבל מהגורם המאשר</dt><dd className="font-semibold ltr-num">{fmtDateTime(req.decision_replied_at)}</dd></div>
             <div className="flex justify-between py-1"><dt className="text-green-600">הודעה למבקש</dt><dd className="font-semibold">{isPublic ? (sentFinal ? 'נשלחה ✓' : 'טרם נשלחה') : 'נשלחה ✓'}</dd></div>
           </dl>

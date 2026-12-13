@@ -502,6 +502,8 @@ export interface FinancialAidRequest {
   document_name?: string
   status: FinancialAidStatus
   amount?: number
+  /** מטבע הסכום המאושר (13.12.2026) */
+  amount_currency?: 'ILS' | 'USD' | null
   decision_email?: string
   gmail_thread_id?: string
   gmail_message_id?: string

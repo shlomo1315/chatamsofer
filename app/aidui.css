@@ -12,7 +12,9 @@
 .aidui *{box-sizing:border-box}
 .aidui{margin:0}
 .aidui{font-family:Heebo,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:var(--t-md);line-height:1.5;-webkit-font-smoothing:antialiased}
-.aidui button,.aidui input,.aidui select,.aidui textarea{font:inherit;color:inherit}
+/* 🔴 13.12.2026: בשכבת base — מחוץ לשכבה הכלל גבר על כל מחלקת Tailwind (v4 = שכבות),
+   והכפתורים בכרטסת (AidThreads) קיבלו טקסט כהה על רקע כהה ואיבדו גודל ומשקל. */
+@layer base{.aidui button,.aidui input,.aidui select,.aidui textarea{font:inherit;color:inherit}}
 .aidui button{cursor:pointer}
 .aidui :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .aidui .num,.aidui .ltr{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
@@ -277,7 +279,7 @@
 .aidui .drawer{display:flex}
 .aidui .em p{margin:1em 0}
 .aidui .em .how ul{list-style:disc}
-.aidui h1,.aidui h2,.aidui h3,.aidui h4,.aidui h5,.aidui h6{font-weight:700}
+@layer base{.aidui h1,.aidui h2,.aidui h3,.aidui h4,.aidui h5,.aidui h6{font-weight:700}}
 .aidui .ph h1,.aidui .card-h h2{font-weight:900}
 .aidui .tabs button{padding:var(--s2) 0 var(--s3);color:var(--muted);font-size:var(--t-sm);border:0;background:none;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .aidui .tabs button.on{color:var(--navy);font-weight:700;border-bottom-color:var(--gold)}
