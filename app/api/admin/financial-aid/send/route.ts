@@ -5,10 +5,13 @@ import { deliverMail } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
 import { decisionReplyAddress } from '@/lib/aidDecisionReply'
 import { financialAidManagerEmail } from '@/lib/emailTemplates'
-import { managerMailData, findPrevious, type AidRowForMail } from '@/lib/aidDepartmentV2'
+import { managerMailData, findPrevious, aidPersonName, type AidRowForMail } from '@/lib/aidDepartmentV2'
 import { storagePath } from '@/lib/docUrl'
 
 const MANAGER_FROM_NAME = 'מחלקת סיוע · איגוד צאצאי החתם סופר'
+// 🔴 13.12.2026: המייל למנהל נראה כמו מכתב של אדם פרטי — שם השולח הוא שם המבקש.
+// transactional: בלי פיקסל מעקב ובלי כותרות הסרה מרשימת תפוצה.
+const senderName = (row: AidRowForMail) => aidPersonName(row).replace(/["<>@,;:\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || MANAGER_FROM_NAME
 // עוגן שרשור קבוע לבקשה, כדי שהתזכורת תשורשר אצל המנהל תחת המייל המקורי
 const threadAnchor = (id: string) => `<aid-decision-${id}@chasamsofer.info>`
 
@@ -52,7 +55,7 @@ export async function POST(request: NextRequest) {
     const replyTo = await decisionReplyAddress(admin, id)
     if (!replyTo) return NextResponse.json({ error: 'שגיאת שרת ביצירת כתובת התשובה' }, { status: 500 })
     const sent = await deliverMail(r.decision_email, `Re: ${mail.subject.replace(/^תזכורת: /, '')}`, mail.html, undefined, {
-      ...mailFor('aid'), fromName: MANAGER_FROM_NAME, replyTo, gmailPriority: 'never', expectsReply: true,
+      ...mailFor('aid'), fromName: senderName(row), replyTo, gmailPriority: 'never', expectsReply: true, transactional: true,
       inReplyTo: threadAnchor(id), references: threadAnchor(id),
     })
     if (!sent.ok) {
@@ -112,7 +115,7 @@ export async function POST(request: NextRequest) {
   const replyTo = await decisionReplyAddress(admin, id)
   if (!replyTo) return NextResponse.json({ error: 'שגיאת שרת ביצירת כתובת התשובה' }, { status: 500 })
   const opts = {
-    ...mailFor('aid'), fromName: MANAGER_FROM_NAME, replyTo, gmailPriority: 'never' as const, expectsReply: true,
+    ...mailFor('aid'), fromName: senderName(row), replyTo, gmailPriority: 'never' as const, expectsReply: true, transactional: true,
     inReplyTo: threadAnchor(id), references: threadAnchor(id),
   }
   let attachmentSkipped = false
