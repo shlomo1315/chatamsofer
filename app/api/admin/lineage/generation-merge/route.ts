@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
-import { randomUUID } from 'crypto'
+import { randomUUID } from 'crypto'import { loadNotDupSet } from '@/lib/lineageNotDup'
+
+import { afterLineageChange, snapshotRef } from '@/lib/lineageAfterChange'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden } from '@/lib/apiAuth'
 import { recalcGenerations } from '@/lib/lineageMerge'
@@ -42,7 +44,7 @@ async function loadPlan(admin: NonNullable<ReturnType<typeof getAdminClient>>) {
     if (b.lineage_node_id) benCount.set(b.lineage_node_id, (benCount.get(b.lineage_node_id) ?? 0) + 1)
   }
   const rootId = nodes.rows.find(n => !n.parent_id)?.id ?? null
-  return { error: null, plan: planGenerationMerge(nodes.rows, benCount), rootId }
+  return { error: null, plan: planGenerationMerge(nodes.rows, benCount, await loadNotDupSet(admin)), rootId }
 }
 
 export async function GET() {
@@ -80,11 +82,14 @@ export async function POST(request: NextRequest) {
     }, { status: 409 })
   }
 
+  // 🔴 (13.12) צילום הקובץ המאושר לפני המיזוג — אחריו הקובץ עוקב (lib/lineageAfterChange).
+  const snapshot = await snapshotRef(admin)
   const batchId = randomUUID()
   const res = await executeGenerationMerge(admin, plan, { batchId, userId: staff.userId })
 
   if (res.ok && rootId) await recalcGenerations(admin, rootId)
   invalidateLineageCache()
+  await afterLineageChange(admin, { userId: staff.userId, source: 'generation_merge', snapshot, batchId })
 
   await logActivity(admin, {
     userId: staff.userId,

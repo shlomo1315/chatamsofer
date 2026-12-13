@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
+import { afterLineageChange } from '@/lib/lineageAfterChange'
 import { logActivity } from '@/lib/activityLog'
-import { invalidateLineageCache } from '@/lib/lineageSync'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { findSelfDuplicates, type SelfDupNode, type SelfDupBen } from '@/lib/selfDuplicateNodes'
 
@@ -151,7 +151,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  if (removed) invalidateLineageCache()
+  if (removed) await afterLineageChange(admin, { userId: staff.userId, source: 'self_duplicates' })
 
   await logActivity(admin, {
     userId: staff.userId,

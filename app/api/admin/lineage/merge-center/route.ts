@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
-import { randomUUID } from 'crypto'
+import { randomUUID } from 'crypto'import { loadNotDupSet } from '@/lib/lineageNotDup'
+
+import { afterLineageChange, snapshotRef } from '@/lib/lineageAfterChange'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden } from '@/lib/apiAuth'
 import { mergeWithCascade, recalcGenerations } from '@/lib/lineageMerge'
@@ -63,7 +65,7 @@ async function loadClusters(admin: NonNullable<ReturnType<typeof getAdminClient>
   }
 
   const nameById = new Map(nodes.rows.map(n => [n.id, n.name]))
-  return { error: null, clusters: buildClusters(nodes.rows, childCount, bensByNode), nameById }
+  return { error: null, clusters: buildClusters(nodes.rows, childCount, bensByNode, await loadNotDupSet(admin)), nameById }
 }
 
 export async function GET() {
@@ -174,6 +176,8 @@ export async function POST(request: NextRequest) {
   //
   // ⚠️ skipRecalc + ריצה אחת בסוף: recalcGenerations סורק את כל הטבלה, וכאן
   // הדורות ממילא אינם משתנים (כל האשכול באותו דור, הצומת הנשמר אינו זז).
+  // 🔴 (13.12) צילום הקובץ המאושר לפני המיזוג — אחריו הקובץ עוקב (lib/lineageAfterChange).
+  const snapshot = await snapshotRef(admin)
   const batchId = randomUUID()
   let merged = 0, children = 0, families = 0
   try {
@@ -193,6 +197,7 @@ export async function POST(request: NextRequest) {
   const { data: rootRow } = await admin.from('lineage_nodes').select('id').is('parent_id', null).limit(1).maybeSingle()
   if (rootRow?.id) await recalcGenerations(admin, rootRow.id).catch(() => {})
   invalidateLineageCache()
+  await afterLineageChange(admin, { userId: staff.userId, source: 'merge_center', snapshot, batchId })
 
   await logActivity(admin, {
     userId: staff.userId, action: 'lineage_merge_center',

@@ -1,3 +1,4 @@
+import { splitByNotDup } from './lineageNotDup'
 // קבוצות מיזוג "בטוח" — שם זהה *בדיוק*, תחת אותו אב, באותו דור.
 //
 // למה זו קבוצה שאפשר למזג בעיניים עצומות: שני אנשים שונים אכן יכולים לשאת
@@ -28,7 +29,8 @@ export const exactNameKey = (name: string) => String(name ?? '').trim().replace(
 export const safeGroupKey = (n: SafeNode) =>
   `${n.parent_id ?? 'root'}|${n.generation}|${exactNameKey(n.name)}`
 
-export function findSafeMergeGroups(nodes: SafeNode[]): SafeNode[][] {
+/** notDup: זוגות שהוכרעו "לא כפול" (pairKey) — לא יתמזגו (lib/lineageNotDup). */
+export function findSafeMergeGroups(nodes: SafeNode[], notDup?: Set<string>): SafeNode[][] {
   const byKey = new Map<string, SafeNode[]>()
   for (const n of nodes) {
     if ((n.status ?? '') === 'rejected') continue
@@ -39,8 +41,8 @@ export function findSafeMergeGroups(nodes: SafeNode[]): SafeNode[][] {
     byKey.set(key, arr)
   }
   // סדר קבוע (לא לפי סדר ההכנסה) כדי שתצוגה מקדימה והרצה יראו את אותו דבר.
-  return [...byKey.values()]
-    .filter(g => g.length > 1)
+  const groups = [...byKey.values()].filter(g => g.length > 1)
+  return (notDup ? splitByNotDup(groups, notDup) : groups)
     .sort((a, b) =>
       a[0].generation - b[0].generation ||
       exactNameKey(a[0].name).localeCompare(exactNameKey(b[0].name), 'he'))

@@ -1,13 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requireNonMailStaff, requirePermission, forbidden } from '@/lib/apiAuth'
-import { autoReleaseDeepReview } from '@/lib/deepReviewAutoRelease'
-import { resyncSubtree, approveVerifiedBeneficiaries, cascadeRejectSubtree, invalidateLineageCache, lineageCacheVersion, getCachedLineageTree, NODE_SELECT, type TreeNodeRow } from '@/lib/lineageSync'
-import { syncChildrenOfBeneficiary } from '@/lib/lineageFamilyChildren'
+import { afterLineageChange, snapshotRef } from '@/lib/lineageAfterChange'
+import { runUnifiedApproval } from '@/lib/lineageApproveUnified'
+import { resyncSubtree, cascadeRejectSubtree, invalidateLineageCache, lineageCacheVersion, getCachedLineageTree, NODE_SELECT, type TreeNodeRow } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { getApprovedRefLookup } from '@/lib/lineageApprovedRef'
-import { ancestorsToVerify } from '@/lib/lineageRejectCascade'
 import { guardDowngrade, protectedMessage } from '@/lib/lineageStatusGuard'
 
 export const dynamic = 'force-dynamic'
@@ -199,6 +198,12 @@ export async function PATCH(request: NextRequest) {
   const admin = getAdminClient()
   if (!admin) return NextResponse.json({ error: 'חיבור Supabase לא מוגדר' }, { status: 500 })
 
+  // 🔴 (13.12) אישור (status=verified) עובר דרך האישור האחיד: הצומת וכל מי שמעליו,
+  // קובץ מאושר, שחרור מבדיקה מעמיקה. כמו בעץ החדש ובכרטסת. lib/lineageApproveUnified.
+  const wantsApprove = body.status === 'verified'
+  // שינוי שם/הורה של צומת שבקובץ המאושר — הקובץ עוקב (lib/lineageAfterChange).
+  const snapshot = name !== undefined || parent_id !== undefined ? await snapshotRef(admin) : null
+
   const updates: Record<string, unknown> = {}
   if (name !== undefined) {
     if (!name.trim()) return NextResponse.json({ error: 'שם חובה' }, { status: 400 })
@@ -215,7 +220,7 @@ export async function PATCH(request: NextRequest) {
     if (!['verified', 'pending', 'rejected'].includes(body.status)) {
       return NextResponse.json({ error: 'סטטוס לא תקין' }, { status: 400 })
     }
-    updates.status = body.status
+    if (!wantsApprove) updates.status = body.status
     // 🔴 (02.12) אב משותף מהקובץ המאושר, או צומת שיש מתחתיו מאושרים, לא יורד
     // מ"מאושר" בעריכה. ראו lib/lineageStatusGuard.
     if (body.status !== 'verified') {
@@ -275,38 +280,11 @@ export async function PATCH(request: NextRequest) {
     }
   }
 
-  const { data, error } = await admin
-    .from('lineage_nodes')
-    .update(updates)
-    .eq('id', id)
-    .select()
-    .single()
+  const { data, error } = Object.keys(updates).length
+    ? await admin.from('lineage_nodes').update(updates).eq('id', id).select().single()
+    : await admin.from('lineage_nodes').select().eq('id', id).single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-
-  // 🔴 אישור האבות אינו אוטומטי יותר — רק בבקשה מפורשת.
-  //
-  // אישור צומת אחד סימן "מאושר" את *כל* שרשרת האבות הממתינה מעליו, בשקט. מי
-  // שאישר אדם בדור 9 אישר איתו ארבעה או חמישה אבות שאיש לא בדק — וזה מסוכן
-  // במיוחד בזמן ניקוי כפילויות, כי בדיוק האבות הכפולים שנבדקים נצבעו ירוק.
-  //
-  // ⚠️ הצורך אמיתי ולכן האפשרות נשארה: בורר סדר הדורות ברישום מנווט דרך צמתים
-  // מאושרים בלבד, ולכן בן מאושר שאביו "ממתין" פשוט לא יופיע לנרשמים הבאים.
-  // המסך מציג את רשימת האבות ושואל; כאן רק מבצעים את מה שנענה.
-  // 🔴 האישור נעצר בצומת פסול (ancestorsToVerify): עד כה הוא אישר בשקט גם אב
-  // שנפסל, ומחק בכך את הפסילה של הענף כולו בלי שאיש החליט על כך.
-  let ancestorsBlockedBy: string | null = null
-  if (updates.status === 'verified' && body.verifyAncestors === true) {
-    const { rows: ancNodes } = await fetchAllRows<TreeNodeRow>((from, to) =>
-      admin.from('lineage_nodes').select(NODE_SELECT).range(from, to),
-    )
-    const ancById = new Map(ancNodes.map(n => [n.id, n]))
-    const { pending, blockedBy } = ancestorsToVerify((data?.parent_id as string | null) ?? null, k => ancById.get(k), id)
-    if (pending.length) {
-      await admin.from('lineage_nodes').update({ status: 'verified' }).in('id', pending.map(a => a.id)).then(undefined, () => {})
-    }
-    ancestorsBlockedBy = blockedBy?.name ?? null
-  }
 
   // ── דחיית מפל בעץ בלבד ──
   // צומת שנדחה מפיל אוטומטית את כל צאצאיו לדחייה — לא ייתכן שדור נדחה ודור אחריו
@@ -342,38 +320,28 @@ export async function PATCH(request: NextRequest) {
   const { rows: freshNodes } = await fetchAllRows<TreeNodeRow>((from, to) =>
     admin.from('lineage_nodes').select(NODE_SELECT).range(from, to),
   )
-  let approved = 0
   if (freshNodes.length) {
     const synced = await resyncSubtree(admin, freshNodes as TreeNodeRow[], id)
     if (synced) console.log(`[lineage] node ${id} updated → synced ${synced} beneficiary chain(s)`)
-
-    // ⚠️ אישור בעץ → אישור המשפחה בצאצאים. עד כה הסנכרון היה חד-כיווני
-    // (משפחה → עץ בלבד), ולכן צומת ירוק בעץ נשאר "ממתין לאישור" בצאצאים.
-    if (updates.status === 'verified') {
-      const approvedIds = await approveVerifiedBeneficiaries(admin, freshNodes as TreeNodeRow[], id)
-      approved = approvedIds.length
-      if (approved) {
-        console.log(`[lineage] node ${id} verified → approved ${approved} beneficiary/ies`)
-        await logActivity(admin, {
-          userId: staff.userId,
-          action: 'beneficiaries_auto_approved_from_lineage',
-          entityType: 'lineage_node', entityId: id,
-          details: { count: approved },
-        }).catch(() => {})
-      }
-      // ⚠️ משפחה שאושרה — ילדיה (שהוזנו עם ת"ז) נכנסים לעץ כמאושרים, בדיוק
-      // כמו באישור מהכרטסת. אחרת אותה משפחה הייתה מתנהגת אחרת לפי *היכן*
-      // אושרה, והילדים היו ממתינים לאישור חוזר של יחוס שכבר אושר.
-      for (const benId of approvedIds) {
-        await syncChildrenOfBeneficiary(admin, benId).catch(() => null)
-      }
-    }
   }
 
-  invalidateLineageCache()
-  // עריכת צומת (שם, הורה, סטטוס) יכולה להשלים משפחה שהייתה תקועה בבדיקה מעמיקה.
-  await autoReleaseDeepReview(admin, { userId: staff.userId, source: 'lineage_node_edit' })
-  return NextResponse.json({ node: data, approvedBeneficiaries: approved, rejectedBeneficiaries: 0, ancestorsBlockedBy })
+  // ⚠️ (13.12, החלטת שלמה) אישור בעץ אינו מאשר משפחות. משפחה שבעיית הדורות
+  // שלה נפתרה עוברת ל"ממתין לאישור ראשוני" (השחרור מבדיקה מעמיקה), ושאר התיק
+  // עובר את המזכירות. עד כה כאן — ורק כאן — משפחות אושרו אוטומטית.
+  if (wantsApprove) {
+    const accept = Array.isArray(body.acceptMerges) ? body.acceptMerges.filter((x: unknown): x is string => typeof x === 'string') : []
+    const r = await runUnifiedApproval(admin, { nodeId: id }, {
+      userId: staff.userId, isAdmin: staff.role === 'admin', accept, confirmOutside: body.confirmOutside === true, from: 'branch',
+    })
+    if (!r.ok && r.code !== 'already') {
+      return NextResponse.json({ error: r.error, code: r.code, plan: r.plan }, { status: r.code === 'failed' ? 500 : 409 })
+    }
+    return NextResponse.json({ node: { ...data, status: 'verified' }, approved: r.approved, released: r.after?.released ?? 0, approvedBeneficiaries: 0, rejectedBeneficiaries: 0 })
+  }
+
+  // עריכת צומת (שם, הורה, סטטוס): הקובץ עוקב, מטמונים, שחרור וסיבות.
+  const after = await afterLineageChange(admin, { userId: staff.userId, source: 'lineage_node_edit', snapshot, resyncIds: [id] })
+  return NextResponse.json({ node: data, approvedBeneficiaries: 0, rejectedBeneficiaries: 0, released: after.released })
 }
 
 export async function DELETE(request: NextRequest) {

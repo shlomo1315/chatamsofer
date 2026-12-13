@@ -18,12 +18,14 @@ import {
 } from '@/lib/lineageNewTree'
 import { planSmartApproval, selectedMerges } from '@/lib/lineageSmartApprove'
 import { SmartMergeList } from '@/components/lineage/SmartMergeList'
+import { ApproveLineageDialog, approveSummary, type ApproveResult } from '@/components/lineage/ApproveLineageDialog'
 import {
   cleanNameSuggestions, clusterSimilarKids, describeCluster, nameMatcher, nameSimilarity, nameSkeleton,
   sortKey as kidSortKey,
 } from '@/lib/lineageKidClusters'
 import { mergedStatus } from '@/lib/lineageMergeStatus'
 import { NEW_TREE_CSS } from './new-tree.css'
+import SelfDuplicatesPanel from '../SelfDuplicatesPanel'
 
 interface SlimNode { id: string; name: string; parent_id: string | null; generation: number; status: string; relation: string | null; rejection_reason?: string | null }
 interface LogItem { batchId: string; selfId: string; selfName: string; count: number; at: string; by: string; undone: boolean; canUndo: boolean; merged?: number }
@@ -52,7 +54,15 @@ export default function NewTreePage() {
   const [data, setData] = useState<Payload | null>(null)
   const [error, setError] = useState('')
   const [selId, setSelId] = useState<string | null>(null)
-  const [view, setView] = useState<'person' | 'gen'>('person')
+  // 🔴 (13.12) 'dups' — מסך הכפילויות האחד (החלטת שלמה: מסך אחד, מיד), במקום
+  // שש הלשוניות במסך הקודם. אותו כלל כפילות ואותו מיזוג כמו בכל העץ.
+  const [view, setView] = useState<'person' | 'gen' | 'dups'>('person')
+  const [dupLevel, setDupLevel] = useState<'all' | 'high' | 'mid'>('all')
+  const [dupGen, setDupGen] = useState(0)
+  const [dupLimit, setDupLimit] = useState(FAMS_STEP)
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('view') === 'dups') void Promise.resolve().then(() => setView('dups'))
+  }, [])
   const [gen, setGen] = useState(1)
   const [famLimit, setFamLimit] = useState(FAMS_STEP)
   const [merge, setMerge] = useState<{ pid: string; ids: Set<string> } | null>(null)
@@ -63,6 +73,8 @@ export default function NewTreePage() {
   const [dlg, setDlg] = useState<Dlg | null>(null)
   // 🔗 הצעות איחוד בשרשרת (רמות B–D) שהמנהל סימן — מתאפס בכל בחירת אדם אחר.
   const [accept, setAccept] = useState<Set<string>>(new Set())
+  // 🔴 (13.12) חלונית האישור האחידה — אותה חלונית כמו בכרטסת.
+  const [approveDlg, setApproveDlg] = useState<{ id: string; accept: string[] } | null>(null)
   // 🔍 "מי כתב את השם הזה?" — משפחות לחיבור לדור הנבחר.
   const [cands, setCands] = useState<{ forId: string; list: Cand[]; sel: Set<string>; loading: boolean; progress: string } | null>(null)
   const [q, setQ] = useState('')
@@ -139,6 +151,10 @@ export default function NewTreePage() {
     }
     return m
   }, [dupGroups, kidsOf, byId, notDup])
+  // כל ההצעות בעץ, מלמעלה למטה — למסך הכפילויות.
+  const allSugs = useMemo(() => [...sugByParent.values()].flat()
+    .map(c => ({ ...c, gen: (byId.get(c.pid)?.generation ?? 0) + 1 }))
+    .sort((a, b) => a.gen - b.gen || (byId.get(a.pid)?.name ?? '').localeCompare(byId.get(b.pid)?.name ?? '', 'he')), [sugByParent, byId])
   const sugsPerGen = useMemo(() => {
     const m = new Map<number, number>()
     for (const [pid, s] of sugByParent) { const g = (byId.get(pid)?.generation ?? 0) + 1; m.set(g, (m.get(g) ?? 0) + s.length) }
@@ -204,19 +220,19 @@ export default function NewTreePage() {
     setCands(c => (c && c.forId === id ? c : null))
   }
 
-  async function approve(id: string, acceptList: string[] = []) {
-    const n = byId.get(id)
-    if (!n) return
-    const p = planSmartApproval(nodes, id, notDup, { accept: new Set(acceptList), isAdmin: !!data?.isAdmin })
-    if (p.rejected.length) { toast(`אי אפשר לאשר: בשרשרת יש דור שנדחה (${shortName(p.rejected[0].name)})`, { err: true }); return }
-    if (!p.steps.length && !p.merges.some(m => m.selected)) { toast('כבר מאושר'); return }
-    const j = await post({ action: 'approve', nodeId: id, acceptMerges: acceptList }) as { ids?: string[]; selfId?: string; batchId?: string } | null
-    if (!j) return
-    if (j.selfId && id === curId) setSelId(j.selfId)
-    setAccept(new Set()); await load(); flashIds(j.ids ?? [])
-    const up = (j.ids?.length ?? 0) - 1
-    toast(`אושר ${shortName(n.name)}${up > 0 ? ` ועוד ${up} ${up === 1 ? 'אב' : 'אבות'} מעליו` : ''}`,
-      j.batchId ? { undo: undoWith({ action: 'undo', batchId: j.batchId }) } : {})
+  // 🔴 (13.12) אישור = החלונית האחידה ("שים לב: באישור זה יאושרו גם הדורות…").
+  // הביצוע בשרת: lib/lineageApproveUnified — כמו בכרטסת ובעץ הקטן.
+  function approve(id: string, acceptList: string[] = []) {
+    if (!byId.has(id)) return
+    setApproveDlg({ id, accept: acceptList })
+  }
+  async function approved(id: string, r: ApproveResult) {
+    setApproveDlg(null)
+    if (r.already) { toast('כבר מאושר'); return }
+    if (r.selfId && id === curId) setSelId(r.selfId)
+    setAccept(new Set()); await load(); flashIds(r.ids ?? [])
+    toast(approveSummary(r, shortName(byId.get(id)?.name ?? '')),
+      r.batchId ? { undo: undoWith({ action: 'undo', batchId: r.batchId }) } : {})
   }
   async function reject(id: string, reason: string) {
     const n = byId.get(id)
@@ -403,6 +419,60 @@ export default function NewTreePage() {
       ))}
     </nav>
   )
+
+  // 🔴 (13.12) מסך הכפילויות האחד
+  const viewDups = () => {
+    const list = allSugs.filter(c => (dupLevel === 'all' || (dupLevel === 'high') === c.high) && (!dupGen || c.gen === dupGen))
+    const gensWith = [...new Set(allSugs.map(c => c.gen))].sort((a, b) => a - b)
+    const high = allSugs.filter(c => c.high).length
+    return (
+      <section className="card">
+        <div className="focus">
+          <div className="g">כפילויות ומיזוגים</div>
+          <h2>כל הכפילויות בעץ, במקום אחד</h2>
+          <div className="meta">
+            <span><b className="num">{fmt(allSugs.length)}</b> הצעות מיזוג</span>
+            <span><b className="num">{fmt(high)}</b> בדמיון גבוה</span>
+            <span><b className="num">{fmt(allSugs.length - high)}</b> בדמיון בינוני</span>
+          </div>
+        </div>
+        <div className="sec">
+          <p style={{ margin: '0 0 10px', fontSize: 12.5, lineHeight: 1.7, color: '#475569' }}>
+            כפילות = אחים תחת אותו אב שנראים כמו אדם אחד. מיזוג של אב מאחד גם את הילדים הזהים שמתחתיו,
+            ולכן כדאי להתחיל מהדור הגבוה. אחרי כל מיזוג הקובץ המאושר, סדר הדורות בכרטסות והבדיקה המעמיקה מתעדכנים מיד.
+            &quot;לא אותו אדם&quot; נשמר לתמיד ולא יחזור בשום מסך.
+          </p>
+          <div className="tools" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+            {([['all', 'הכול'], ['high', 'דמיון גבוה'], ['mid', 'דמיון בינוני']] as const).map(([k, l]) => (
+              <button key={k} className={`btn sm${dupLevel === k ? ' on' : ''}`} onClick={() => { setDupLevel(k); setDupLimit(FAMS_STEP) }}>{l}</button>
+            ))}
+            <select aria-label="סינון לפי דור" value={dupGen} onChange={e => { setDupGen(Number(e.target.value)); setDupLimit(FAMS_STEP) }}
+              style={{ fontFamily: 'inherit', fontSize: 12.5, padding: '4px 8px', borderRadius: 8, border: '1px solid #CBD5E1' }}>
+              <option value={0}>כל הדורות</option>
+              {gensWith.map(g => <option key={g} value={g}>דור {g}</option>)}
+            </select>
+          </div>
+          {!list.length && <div className="empty">אין הצעות מיזוג בסינון הזה.</div>}
+          {list.slice(0, dupLimit).map(c => (
+            <div key={c.key}>
+              <div style={{ fontSize: 11.5, color: '#64748B', margin: '12px 0 4px' }}>
+                דור {c.gen} · תחת <button className="link" onClick={() => pick(c.pid)}><bdi>{shortName(byId.get(c.pid)?.name ?? '')}</bdi></button>
+              </div>
+              {sugCard(c)}
+            </div>
+          ))}
+          {list.length > dupLimit && (
+            <button className="btn sm" style={{ marginTop: 10 }} onClick={() => setDupLimit(l => l + FAMS_STEP)}>
+              הצג עוד ({fmt(list.length - dupLimit)} נותרו)
+            </button>
+          )}
+        </div>
+        <div className="sec">
+          <SelfDuplicatesPanel onLocate={id => pick(id)} onFixed={() => { void load() }} />
+        </div>
+      </section>
+    )
+  }
 
   // כיוון א: תיק אדם
   const viewPerson = () => {
@@ -827,7 +897,7 @@ export default function NewTreePage() {
         <div>
           <h1>עץ הדורות</h1>
           <p>בוחרים אדם, רואים מי תחתיו, מאשרים וממזגים כפילויות.</p>
-          <div className="quick">עוד:<Link href="/admin/lineage">המסך הקודם של עץ הדורות</Link><Link href="/admin/lineage/new-tree/bulk">דחייה מרוכזת של משפחות</Link></div>
+          <div className="quick">עוד:<button className="link" onClick={() => setView('dups')}>כפילויות ומיזוגים ({fmt(allSugs.length)})</button><Link href="/admin/lineage">המסך הקודם של עץ הדורות</Link><Link href="/admin/lineage/new-tree/bulk">דחייה מרוכזת של משפחות</Link></div>
         </div>
         <div className="search">
           <input ref={qRef} type="search" autoComplete="off" placeholder="חיפוש לפי שם, גם בכתיב אחר" aria-label="חיפוש אדם לפי שם"
@@ -849,7 +919,7 @@ export default function NewTreePage() {
       {gensBar}
 
       <div className="work">
-        <div style={{ minWidth: 0 }}>{view === 'gen' ? viewGen() : viewPerson()}</div>
+        <div style={{ minWidth: 0 }}>{view === 'gen' ? viewGen() : view === 'dups' ? viewDups() : viewPerson()}</div>
         <div className="panel">{panel()}</div>
       </div>
 
@@ -872,6 +942,12 @@ export default function NewTreePage() {
         <div className="scrim" onClick={e => { if (e.target === e.currentTarget && !busy) setDlg(null) }}>
           <div className="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t">{dlgEl}</div>
         </div>
+      )}
+
+      {approveDlg && (
+        <ApproveLineageDialog start={{ nodeId: approveDlg.id }} from="new-tree" initialAccept={approveDlg.accept}
+          onClose={() => setApproveDlg(null)}
+          onDone={r => { void approved(approveDlg.id, r) }} />
       )}
 
       {toastS && (
