@@ -2812,45 +2812,33 @@ export interface AidManagerMailData {
 }
 
 const AID_FROM = 'מחלקת הסיוע · איגוד צאצאי החתם סופר'
-const aidRow = (k: string, v: string) =>
-  `<tr><td style="padding:6px 0;color:#64748b;font-size:13px;width:110px;vertical-align:top;">${escapeHtml(k)}</td><td style="padding:6px 0;color:#0f172a;font-size:14px;">${v}</td></tr>`
-const aidH = (t: string) => `<p style="margin:20px 0 6px;color:#1e2a4a;font-size:13px;font-weight:800;">${escapeHtml(t)}</p>`
 const aidMoney = (n: number | null | undefined) => `${Math.round(Number(n ?? 0)).toLocaleString('en-US')} ₪`
 
+// 🔴 13.12.2026 (בקשת המשתמש): מייל רגיל לחלוטין — בלי shell, לוגו, צבעים או טבלאות.
+// נראה כמו מכתב בקשה של אדם פרטי ממייל פרטי, עם המסמכים מצורפים. אחרי קו מפריד
+// שורת הסבר קצרה למנהל איך עונים — בלעדיה פענוח התשובה ("מאושר 6000") לא יעבוד.
 export function financialAidManagerEmail(d: AidManagerMailData): BuiltEmail {
-  const no = d.requestNo ? String(d.requestNo) : ''
-  const subject = `${d.reminder ? 'תזכורת: ' : ''}בקשת סיוע${no ? ` ${no}` : ''} · ${d.name} · ${d.reasonLabel}${d.requested ? ` · ${aidMoney(d.requested)}` : ''}`
-  const fam = [d.wife ? aidRow('אשתו', escapeHtml(d.wife)) : '', d.kidsLine ? aidRow('ילדים', escapeHtml(d.kidsLine)) : '', d.address ? aidRow('כתובת', escapeHtml(d.address)) : ''].join('')
-  const inc = (d.income ?? []).map(r => aidRow(r.label, escapeHtml(r.value))).join('') + (d.perCapitaLine ? aidRow('לנפש', `<b>${escapeHtml(d.perCapitaLine)}</b>`) : '')
-  const body = `
-    ${d.reminder ? `<p style="margin:0 0 14px;background:#fef3c7;border-radius:10px;padding:10px 14px;color:#92400e;font-size:14px;">תזכורת: הבקשה עדיין ממתינה לתשובתך.</p>` : ''}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px;border-bottom:1px solid #e5e7eb;"><tr>
-      <td style="padding:0 0 14px;"><p style="margin:0;color:#0f172a;font-size:20px;font-weight:900;">${escapeHtml(d.name)}</p>
-        <p style="margin:4px 0 0;color:#64748b;font-size:13px;">${escapeHtml(d.sourceLabel)} · ת.ז. <span dir="ltr">${escapeHtml(d.idMasked)}</span>${d.age != null ? ` · בן ${d.age}` : ''}</p></td>
-      <td style="padding:0 0 14px;text-align:left;"><p style="margin:0;color:#64748b;font-size:12px;">סכום מבוקש</p><p style="margin:2px 0 0;color:#0f172a;font-size:22px;font-weight:900;" dir="ltr">${d.requested ? aidMoney(d.requested) : '—'}</p></td>
-    </tr></table>
-    ${d.previous ? `<p style="margin:0 0 14px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 14px;color:#9a3412;font-size:14px;"><b>הגיש בעבר:</b> ${escapeHtml(d.previous)}</p>` : ''}
-    ${aidH('הבקשה')}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-      ${aidRow('סיבה', escapeHtml(d.reasonLabel))}
-      ${d.story ? aidRow('פירוט המבקש', `"${escapeHtml(d.story)}"`) : ''}
-      ${d.referrer ? aidRow('רב ממליץ', escapeHtml(d.referrer)) : ''}
-    </table>
-    ${fam ? `${aidH('המשפחה')}<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${fam}</table>` : ''}
-    ${inc ? `${aidH('הכנסות בחודש')}<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${inc}</table>` : ''}
-    ${aidH(`מסמכים מצורפים (${d.docNames.length})`)}
-    <p style="margin:0;color:#334155;font-size:13px;">${d.docNames.length ? d.docNames.map(escapeHtml).join(' · ') : 'אין'}</p>
-    ${d.secretaryNote ? `${aidH('הערת המזכירות')}<p style="margin:0;color:#334155;font-size:13px;line-height:1.7;">${escapeHtml(d.secretaryNote)}</p>` : ''}
-    <div style="margin:22px 0 0;background:#f1f5f9;border-radius:12px;padding:14px 18px;color:#1e2a4a;font-size:14px;line-height:1.8;">
-      <b>איך עונים: משיבים למייל הזה ("השב").</b><br>
-      לאישור: <b>מאושר</b> והסכום, למשל <b>מאושר 6000</b><br>
-      לדחייה: <b>לא מאושר</b><br>
-      אפשר להוסיף הערה למזכירות באותה תשובה.
-    </div>`
-  return {
-    subject,
-    html: shell({ preheader: subject, accent: '#1e2a4a', title: `בקשת סיוע${no ? ` ${no}` : ''}`, subtitle: AID_FROM, body }),
-  }
+  const subject = `${d.reminder ? 'תזכורת: ' : ''}בקשת סיוע - ${d.name}`
+  const e = (t: string) => escapeHtml(t)
+  const lines: string[] = []
+  if (d.reminder) lines.push('תזכורת: הבקשה עדיין ממתינה לתשובתך.', '')
+  lines.push('שלום רב,', '')
+  lines.push(`שמי ${e(d.name)}${d.age != null ? `, בן ${d.age}` : ''}${d.address ? `, מ${e(d.address)}` : ''}.`)
+  lines.push(`אני פונה בבקשת סיוע (${e(d.reasonLabel)})${d.requested ? ` בסך ${aidMoney(d.requested)}` : ''}.`)
+  if (d.story) lines.push('', ...e(d.story).split('\n'))
+  const fam = [d.wife ? `אשתי: ${e(d.wife)}` : '', d.kidsLine ? `ילדים: ${e(d.kidsLine)}` : ''].filter(Boolean)
+  if (fam.length) lines.push('', ...fam)
+  const inc = (d.income ?? []).map(r => `${e(r.label)}: ${e(r.value)}`)
+  if (d.perCapitaLine) inc.push(`לנפש: ${e(d.perCapitaLine)}`)
+  if (inc.length) lines.push('', 'הכנסות בחודש:', ...inc)
+  if (d.referrer) lines.push('', `הרב הממליץ: ${e(d.referrer)}`)
+  lines.push('', d.docNames.length ? `מצורפים: ${d.docNames.map(e).join(', ')}` : 'אין מסמכים מצורפים.')
+  lines.push('', 'בתודה,', e(d.name), `ת.ז. <span dir="ltr">${e(d.idMasked)}</span>`)
+  lines.push('', '--')
+  lines.push(e(d.sourceLabel) + (d.previous ? ` · הגיש בעבר: ${e(d.previous)}` : ''))
+  if (d.secretaryNote) lines.push(`הערת המזכירות: ${e(d.secretaryNote)}`)
+  lines.push('לתשובה משיבים למייל הזה: "מאושר" והסכום (למשל מאושר 6000), או "לא מאושר".')
+  return { subject, html: `<div dir="rtl">${lines.join('<br>\n')}</div>` }
 }
 
 // למגיש: אישור עם סכום והערה, או דחייה בניסוח מכבד. בלי בקשות קודמות ובלי ציטוט המנהל.
