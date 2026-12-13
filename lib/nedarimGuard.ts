@@ -119,6 +119,11 @@ export class GuardCore {
   pause(channel: GuardChannel, now: number, ms = PAUSE_MS) {
     this.pausedUntil[channel] = Math.max(this.pausedUntil[channel], now + ms)
   }
+
+  /** כמה פניות יצאו בערוץ בשעה האחרונה — בלי לרשום פנייה חדשה. */
+  usedLastHour(channel: GuardChannel, now: number): number {
+    return this.calls[channel].filter(t => now - t < 3_600_000).length
+  }
 }
 
 /** מפתח "אותה פנייה" — פעולה + מזהה המשפחה/הכרטיס. בלי מזהה ⇒ אין בדיקת חזרה. */
@@ -262,6 +267,27 @@ export async function guardBeforeNedarim(channel: GuardChannel, opKey: string | 
     ])
   }
   throw new NedarimGuardError(GUARD_PAUSED_MESSAGE)
+}
+
+/**
+ * 🔴 13.12: האם הערוץ מושהה כרגע. הקו הטלפוני בודק את זה כבר בכניסה ומודיע
+ * על עומס, כדי שהמתקשר לא יקיש ת"ז ויגלה רק בסוף ששיוך הכרטיס נכשל.
+ * מחזיר את שעת החידוש (ms) או null.
+ */
+export async function nedarimPausedUntil(channel: GuardChannel): Promise<number | null> {
+  const now = Date.now()
+  await refresh(now)
+  return core.pausedUntil[channel] > now ? core.pausedUntil[channel] : null
+}
+
+/**
+ * 🔴 13.12: תקציב לעבודות רקע. העצירה של 13.12 בערב נגרמה מרענון סטטיסטיקה
+ * ברקע (פנייה לכל משפחה, 40 בדקה = 2,400 בשעה) שרץ במקביל לשיוכי חנוכה
+ * בטלפון. עבודת רקע בודקת כאן לפני כל פנייה, ומחכה כשהשעה האחרונה כבר עברה
+ * את החלק שלה. כך לשיחות החיות תמיד נשאר מקום מתחת לתקרה.
+ */
+export function guardHourlyUsage(channel: GuardChannel): { used: number; limit: number } {
+  return { used: core.usedLastHour(channel, Date.now()), limit: GUARD_LIMITS[channel].perHour }
 }
 
 /** אחרי כל פנייה לנדרים — הצלחה או כשל (כולל חסימה / אין הרשאה / רשת). */

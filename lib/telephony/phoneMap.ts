@@ -27,6 +27,7 @@ export const PHONE_MAP: MapExt[] = [
   {
     id: 'main/menu', press: '—', name: 'תפריט ראשי', how: 'כל שיחה נכנסת', source: 'menu',
     stages: [
+      { title: 'עומס חריג', when: 'רק כשהפניות לנדרים נעצרו זמנית בגלל עומס: נשמעת במקום התפריט, ואז ניתוק', keys: ['overload_notice'] },
       { title: 'פתיחה', when: 'בכל שיחה, לפי הסדר: הודעה זמנית, ברכה, התפריט. הודעה ריקה מדולגת', keys: ['awaiting_fix_notice', 'temp_notice', 'welcome', 'menu'] },
       { title: 'הקשה שגויה', when: 'כשמקישים מספר שאינו בתפריט (פעילים רק 1, 2, 9). אחריה התפריט חוזר', keys: ['invalid'] },
     ],

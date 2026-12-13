@@ -101,3 +101,15 @@ describe('השהיה', () => {
     expect(g.check('payments', 'CreateTransaction:121999', T0 + 1000)).toBeNull()
   })
 })
+
+describe('תקציב לעבודות רקע (13.12)', () => {
+  it('usedLastHour סופר רק פניות מהשעה האחרונה ואינו רושם פנייה', () => {
+    const g = new GuardCore()
+    const T0 = 1_000_000_000
+    for (let i = 0; i < 5; i++) g.check('cards', null, T0 + i * 1000)
+    expect(g.usedLastHour('cards', T0 + 10_000)).toBe(5)
+    expect(g.usedLastHour('cards', T0 + 10_000)).toBe(5)
+    expect(g.usedLastHour('cards', T0 + 3_600_000 + 2_500)).toBe(2)
+    expect(g.usedLastHour('payments', T0 + 10_000)).toBe(0)
+  })
+})
