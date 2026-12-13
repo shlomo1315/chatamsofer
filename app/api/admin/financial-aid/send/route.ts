@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
 
   const { data: docRows } = await admin.from('financial_aid_documents').select('*').eq('request_id', id).order('created_at')
   const docs = (docRows ?? []) as { kind: string; file_url: string; file_name?: string | null; label?: string | null }[]
-  const mail = financialAidManagerEmail(managerMailData(row, prev, docs.map(d => d.file_name || d.label || 'מסמך')))
+  const mail = financialAidManagerEmail(managerMailData(row, prev, docs.map(d => d.label || d.file_name || 'מסמך')))
   // "הצג את המייל שנשלח": אותו מייל, בלי לשלוח
   if (preview) return NextResponse.json({ ok: true, subject: mail.subject, html: mail.html })
 

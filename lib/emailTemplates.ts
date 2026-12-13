@@ -2823,7 +2823,8 @@ export function financialAidManagerEmail(d: AidManagerMailData): BuiltEmail {
   const lines: string[] = []
   if (d.reminder) lines.push('תזכורת: הבקשה עדיין ממתינה לתשובתך.', '')
   lines.push('שלום רב,', '')
-  lines.push(`שמי ${e(d.name)}${d.age != null ? `, בן ${d.age}` : ''}${d.address ? `, מ${e(d.address)}` : ''}.`)
+  lines.push(`שמי ${e(d.name)}${d.age != null ? `, בן ${d.age}` : ''}.`)
+  if (d.address) lines.push(`כתובת: ${e(d.address)}`)
   lines.push(`אני פונה בבקשת סיוע (${e(d.reasonLabel)})${d.requested ? ` בסך ${aidMoney(d.requested)}` : ''}.`)
   if (d.story) lines.push('', ...e(d.story).split('\n'))
   const fam = [d.wife ? `אשתי: ${e(d.wife)}` : '', d.kidsLine ? `ילדים: ${e(d.kidsLine)}` : ''].filter(Boolean)
