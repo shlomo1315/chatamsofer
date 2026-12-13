@@ -45,6 +45,7 @@ vi.mock('@/lib/lineageSmartApproveRun', () => ({
 }))
 vi.mock('@/lib/lineageApprovedRefInsert', () => ({
   addApprovedChainToRef: s.addRef, removeRefKeys: s.removeRef, bumpApprovedTreeCache: vi.fn(),
+  REF_MIN_GENERATION: 2, REF_MAX_GENERATION: 5,
 }))
 // 🔴 (13.12) כל פעולה מסתיימת בסנכרון האחיד (lib/lineageAfterChange).
 vi.mock('@/lib/lineageAfterChange', () => ({

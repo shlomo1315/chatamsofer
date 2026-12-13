@@ -5,7 +5,10 @@
 //   • נתיב שממזג (או מבטל מיזוג) לא קורא לסנכרון האחיד בסופו.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+// סריקת קבצים — בדיסק איטי היא עוברת את 5 השניות של ברירת המחדל.
+vi.setConfig({ testTimeout: 60_000 })
 
 const ROOT = join(__dirname, '..')
 function walk(dir: string, out: string[] = []): string[] {
