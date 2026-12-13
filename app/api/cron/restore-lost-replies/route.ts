@@ -84,11 +84,15 @@ const emptyReport = (): KindReport => ({
 const realAttachments = (atts: Attachment[] = []) =>
   atts.filter(a => !/^image\//i.test(a.mimeType ?? '') || (a.size ?? 0) >= MIN_SCAN_BYTES)
 
-async function inChunks<T>(ids: string[], q: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+/**
+ * שאילתת .in() במנות. ⚠️ המנה קטנה בכוונה: הערכים נכנסים לכתובת ה-URL, ו-200
+ * Message-ID ארוכים חרגו ממגבלת השער (502 מ-nginx).
+ */
+async function inChunks<T>(label: string, ids: string[], q: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, size = 50): Promise<T[]> {
   const out: T[] = []
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await q(ids.slice(i, i + 200))
-    if (error) throw new Error(error.message)
+  for (let i = 0; i < ids.length; i += size) {
+    const { data, error } = await q(ids.slice(i, i + size))
+    if (error) throw new Error(`${label}: ${String(error.message).slice(0, 200)}`)
     out.push(...(data ?? []))
   }
   return out
@@ -241,11 +245,11 @@ async function restoreThreadReplies(ctx: Ctx, kind: 'm' | 'l', list: Candidate[]
   const msgIds = [...new Set(list.map(c => c.messageId).filter((x): x is string => !!x))]
 
   type Existing = { entity: string; created_at: string }
-  const existing = (await inChunks<Record<string, string>>(entityIds, ch =>
+  const existing = (await inChunks<Record<string, string>>(`${table} לפי רשומה`, entityIds, ch =>
     ctx.db.from(table).select(`${fk}, created_at`).eq('direction', 'applicant').in(fk, ch)))
     .map(r => ({ entity: String(r[fk]), created_at: String(r.created_at) }) as Existing)
-  const knownMsgIds = new Set((await inChunks<{ message_id: string }>(msgIds, ch =>
-    ctx.db.from(table).select('message_id').in('message_id', ch))).map(r => String(r.message_id)))
+  const knownMsgIds = new Set((await inChunks<{ message_id: string }>(`${table} לפי Message-ID`, msgIds, ch =>
+    ctx.db.from(table).select('message_id').in('message_id', ch), 15)).map(r => String(r.message_id)))
 
   for (const c of list) {
     if (!ctx.timeLeft()) return false
@@ -307,12 +311,12 @@ async function restorePerAid(ctx: Ctx, kind: 'g' | 's', list: Candidate[], rep: 
   for (const c of list) groups.set(String(c.entityId), [...(groups.get(String(c.entityId)) ?? []), c])
   const aidIds = [...groups.keys()]
 
-  const aids = new Map((await inChunks<{ id: string; beneficiary_id: string | null; recovery_home: string | null }>(aidIds, ch =>
+  const aids = new Map((await inChunks<{ id: string; beneficiary_id: string | null; recovery_home: string | null }>('maternity_aids', aidIds, ch =>
     ctx.db.from('maternity_aids').select('id, beneficiary_id, recovery_home').in('id', ch))).map(a => [String(a.id), a]))
-  const have = new Set((await inChunks<{ maternity_aid_id: string }>(aidIds, ch =>
+  const have = new Set((await inChunks<{ maternity_aid_id: string }>(`${table} לפי לידה`, aidIds, ch =>
     ctx.db.from(table).select('maternity_aid_id').in('maternity_aid_id', ch))).map(r => String(r.maternity_aid_id)))
   const benIds = [...new Set([...aids.values()].map(a => a.beneficiary_id).filter((x): x is string => !!x))]
-  const benRows = await inChunks<{ beneficiary_id: string; created_at: string }>(benIds, ch =>
+  const benRows = await inChunks<{ beneficiary_id: string; created_at: string }>(`${table} לפי משפחה`, benIds, ch =>
     ctx.db.from(table).select('beneficiary_id, created_at').in('beneficiary_id', ch))
 
   let scaleQs: { id: string; position: number }[] = []
