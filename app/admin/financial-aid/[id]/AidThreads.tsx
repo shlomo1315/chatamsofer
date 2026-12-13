@@ -105,6 +105,7 @@ export default function AidThreads(p: AidThreadsProps) {
   const [manual, setManual] = useState(false)
   const [manualAmount, setManualAmount] = useState('')
   const [dlg, setDlg] = useState<{ approved: boolean; amount: number | null; subject: string; html: string } | null>(null)
+  const [dlgNote, setDlgNote] = useState('')
   const [openLetters, setOpenLetters] = useState<Record<string, boolean>>({})
   const [addedDocs, setAddedDocs] = useState<string[]>([])
   const fileRef = useRef<HTMLInputElement>(null)
@@ -203,16 +204,16 @@ export default function AidThreads(p: AidThreadsProps) {
     }
   }
   // חלון באמצע המסך: המייל שיישלח למבקש, ואז שמירת ההחלטה ושליחה
-  const openDecision = async (approved: boolean, amount: number | null) => {
-    const d = await post('/api/admin/financial-aid/decide', { id: p.requestId, status: approved ? 'approved' : 'rejected', amount, preview: true }, 'preview')
+  const openDecision = async (approved: boolean, amount: number | null, withNote = '') => {
+    const d = await post('/api/admin/financial-aid/decide', { id: p.requestId, status: approved ? 'approved' : 'rejected', amount, note: withNote, preview: true }, 'preview')
     if (d) setDlg({ approved, amount, subject: d.subject, html: d.html })
   }
   const confirmDecision = async () => {
     if (!dlg) return
-    const d = await post('/api/admin/financial-aid/decide', { id: p.requestId, status: dlg.approved ? 'approved' : 'rejected', amount: dlg.amount }, 'decide')
+    const d = await post('/api/admin/financial-aid/decide', { id: p.requestId, status: dlg.approved ? 'approved' : 'rejected', amount: dlg.amount, note: dlgNote }, 'decide')
     if (d) {
       toast.success(d.mailed ? 'ההחלטה נשמרה וההודעה נשלחה למבקש' : 'ההחלטה נשמרה (ההודעה למבקש לא נשלחה)')
-      setDlg(null); await load(); router.refresh()
+      setDlg(null); setDlgNote(''); await load(); router.refresh()
     }
   }
 
@@ -509,6 +510,10 @@ export default function AidThreads(p: AidThreadsProps) {
                 <span className="text-slate-500">נושא</span><span>{dlg.subject}</span>
               </div>
               <iframe title="המייל למבקש" srcDoc={dlg.html} sandbox="" className="h-[420px] w-full rounded-md border border-[#E2DDD2] bg-white" />
+              <label className="mt-3 block text-[13px] font-bold text-slate-700">הערה למגיש (רשות, תופיע במייל)</label>
+              <input value={dlgNote} onChange={e => setDlgNote(e.target.value)} onBlur={() => openDecision(dlg.approved, dlg.amount, dlgNote)}
+                placeholder={dlg.approved ? 'למשל: הסכום יועבר בשני תשלומים' : 'למשל: אם יחול שינוי במצב, אפשר להגיש בקשה חדשה.'}
+                className="mt-1 min-h-11 w-full rounded-md border border-[#E2DDD2] bg-white px-3 text-sm" />
               <p className="mt-3 text-[13px] text-slate-500">ההודעה תיכנס לשרשור בלשונית &quot;מגיש הבקשה&quot;, והבקשה תסומן {dlg.approved ? `"אושר · ${money(dlg.amount)}"` : '"לא אושר"'}.</p>
             </div>
             <div className="flex gap-2 px-6 pb-5">

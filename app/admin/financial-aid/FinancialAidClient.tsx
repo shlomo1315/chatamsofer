@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import AidIcon from '@/components/admin/AidIcon'
+import AidThreads from './[id]/AidThreads'
 import DataTable, { type Column } from '@/components/ui/DataTable'
 import {
-  ST, STH, ST_ORDER, DEFAULT_AID_TAB, inAidTab, type AidTab, REASONS, REASON_LABEL, NEED, isOptionalDoc, displayStatus, parseManagerReply,
+  ST, STH, ST_ORDER, DEFAULT_AID_TAB, inAidTab, type AidTab, REASONS, REASON_LABEL, NEED, isOptionalDoc, displayStatus,
   asFamily, asIncome, totalIncome, souls, perCapita, ageFrom, fmtMoney, fmtDate, fmtShort, fmtDateTime,
   sourceLabel, isGrandchild, grandchildLabel, findPrevious, prevText, aidPersonName,
   type AidRowForMail, type AidReason, type DisplayStatus,
@@ -299,32 +300,6 @@ function ManagerEmail({ value, onClose, onSaved }: { value: string; onClose: () 
   )
 }
 
-function MailPreview({ mail, onClose }: { mail: { subject: string; html: string }; onClose: () => void }) {
-  return (
-    <Modal label="תצוגת מייל" onClose={onClose} width={720}>
-      <div className="card-h">
-        <div className="top"><b>תצוגת המייל</b><button className="x" aria-label="סגירה" onClick={onClose}><AidIcon name="x" /></button></div>
-        <h2 style={{ fontSize: 18 }}>{mail.subject}</h2>
-      </div>
-      <div className="card-b" style={{ padding: 0 }}>
-        <iframe title="תצוגת המייל" srcDoc={mail.html} sandbox="" style={{ width: '100%', height: '65vh', border: 0, background: '#fff' }} />
-      </div>
-    </Modal>
-  )
-}
-
-export const DEFAULT_REJECT_TEXT = 'לצערנו, בשלב זה לא נוכל להיענות לבקשה. אם יחול שינוי במצב, אפשר להגיש בקשה חדשה בכל עת.'
-
-const EDIT_FIELDS: { key: 'applicant_name' | 'applicant_id_number' | 'applicant_phone' | 'applicant_email' | 'applicant_address' | 'applicant_city'; label: string; ltr?: boolean }[] = [
-  { key: 'applicant_name', label: 'שם מלא' },
-  { key: 'applicant_id_number', label: 'תעודת זהות / דרכון', ltr: true },
-  { key: 'applicant_phone', label: 'טלפון', ltr: true },
-  { key: 'applicant_email', label: 'מייל', ltr: true },
-  { key: 'applicant_address', label: 'כתובת' },
-  { key: 'applicant_city', label: 'עיר' },
-]
-
-// פעולות ניהול על בקשה: דחייה (עם בחירת נוסח המייל), עריכת פרטי המבקש ומחיקה
 function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onClose: () => void }) {
   const [panel, setPanel] = useState<null | 'reject' | 'edit' | 'delete'>(null)
   const [text, setText] = useState(DEFAULT_REJECT_TEXT)
@@ -405,26 +380,15 @@ function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onCl
 }
 
 function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; onClose: () => void; onDone: () => void }) {
-  const router = useRouter()
   const st = displayStatus(r)
-  const guess = parseManagerReply(r.decision_reply)
-  const [choice, setChoice] = useState<'approved' | 'rejected' | null>(guess.decision)
-  const [amount, setAmount] = useState(guess.amount ? String(guess.amount) : r.requested_amount ? String(r.requested_amount) : '')
-  const [note, setNote] = useState('')
   const [notes, setNotes] = useState(r.notes ?? '')
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
-  const [mail, setMail] = useState<{ subject: string; html: string } | null>(null)
 
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key); setErr('')
     try { await fn() } catch (e) { setErr((e as Error).message) }
     setBusy('')
-  }
-  const decisionBody = () => ({ id: r.id, status: choice, amount: choice === 'approved' ? Number(amount.replace(/\D/g, '')) : null, note })
-  const validDecision = () => {
-    if (!choice) throw new Error('בחרו מאושר או לא מאושר')
-    if (choice === 'approved' && !(Number(amount.replace(/\D/g, '')) > 0)) throw new Error('הזינו את הסכום שאושר')
   }
 
   const b = r.beneficiary
@@ -478,80 +442,21 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
     [r.final_message_sent_at, 'נשלח מייל למגיש'],
   ]
 
-  let action: React.ReactNode
-  if (st === 'back') {
-    action = (
-      <div className="act" style={{ borderColor: '#EBC3A6' }}>
-        <h4><AidIcon name="back" style={{ color: 'var(--back)' }} />חזר מהמנהל · עדכנו את הסטטוס</h4>
-        <div className="letter"><div className="from"><span>תשובת המנהל במייל</span><span className="num">{fmtDateTime(r.decision_replied_at)}</span></div><q>{r.decision_reply}</q></div>
-        <p className="guess">
-          המערכת זיהתה: {guess.decision === 'approved'
-            ? <b style={{ color: 'var(--ok)' }}>מאושר{guess.amount ? ` · ${fmtMoney(guess.amount)}` : ''}</b>
-            : guess.decision === 'rejected' ? <b style={{ color: 'var(--no)' }}>לא מאושר</b> : <b>לא ברור, בחרו ידנית</b>}. ההחלטה נשמרת רק כשתלחצו.
-        </p>
-        <div className="decide">
-          <button className="opt ok" aria-pressed={choice === 'approved'} onClick={() => setChoice('approved')}><AidIcon name="check" />מאושר</button>
-          <button className="opt no" aria-pressed={choice === 'rejected'} onClick={() => setChoice('rejected')}><AidIcon name="x" />לא מאושר</button>
-        </div>
-        {choice === 'approved' ? (
-          <div className="amtrow">
-            <div className="field"><label>סכום שאושר</label><input className="inp num" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} /></div>
-            <div className="field"><label>הערה למגיש (תופיע במייל)</label><input className="inp" value={note} onChange={e => setNote(e.target.value)} placeholder="למשל: הסכום יועבר בשני תשלומים" /></div>
-          </div>
-        ) : choice === 'rejected' ? (
-          <div className="field" style={{ marginBottom: 12 }}><label>הערה למגיש (תופיע במייל)</label><input className="inp" value={note} onChange={e => setNote(e.target.value)} placeholder="למשל: אם יחול שינוי במצב, אפשר להגיש בקשה חדשה." /></div>
-        ) : null}
-        <div className="row">
-          <button className="btn pri lg" disabled={!!busy} onClick={() => run('save', async () => { validDecision(); await post('/api/admin/financial-aid/decide', decisionBody()); onDone() })}>
-            <AidIcon name="send" />{busy === 'save' ? 'שומר ושולח…' : 'שמור ושלח מייל למגיש'}
-          </button>
-          <button className="btn" disabled={!!busy} onClick={() => run('pv', async () => { validDecision(); setMail(await post('/api/admin/financial-aid/decide', { ...decisionBody(), preview: true })) })}>תצוגה מקדימה של המייל</button>
-        </div>
-      </div>
-    )
-  } else if (st === 'pending' || st === 'deep' || st === 'inquiry') {
-    action = (
-      <div className="act">
-        <h4>מה עושים עם הבקשה?</h4>
-        <div className="row">
-          <button className="btn gold lg" disabled={!!busy} onClick={() => run('send', async () => { await post('/api/admin/financial-aid/send', { id: r.id }); onDone() })}>
-            <AidIcon name="send" />{busy === 'send' ? 'שולח…' : 'העבר לאישור המנהל'}
-          </button>
-          <button className="btn lg" disabled={!!busy} onClick={() => run('inq', async () => {
-            if (r.status !== 'inquiry') await post('/api/admin/financial-aid/decide', { id: r.id, status: 'inquiry' })
-            router.push(`/admin/financial-aid/${r.id}`)
-          })}>בקש השלמת מסמכים</button>
-        </div>
-        <p className="note"><AidIcon name="mail" />המנהל יקבל מייל מתומצת עם כל פרטי הבקשה והמסמכים.</p>
-      </div>
-    )
-  } else if (st === 'manager') {
-    action = (
-      <div className="act">
-        <h4><AidIcon name="mail" style={{ color: 'var(--mgr)' }} />נשלח למנהל{r.sent_to_decision_at ? ` ב-${fmtDateTime(r.sent_to_decision_at)}` : ''} · ממתין לתשובה</h4>
-        <div className="row">
-          <button className="btn" disabled={!!busy} onClick={() => run('rem', async () => { await post('/api/admin/financial-aid/send', { id: r.id, remind: true }); onDone() })}>
-            {busy === 'rem' ? 'שולח…' : r.reminder_sent_at ? `שלח תזכורת נוספת (נשלחה ${fmtShort(r.reminder_sent_at)})` : 'שלח תזכורת למנהל'}
-          </button>
-          <button className="btn" disabled={!!busy} onClick={() => run('mv', async () => { setMail(await post('/api/admin/financial-aid/send', { id: r.id, preview: true })) })}>הצג את המייל שנשלח</button>
-        </div>
-      </div>
-    )
-  } else {
-    action = (
-      <div className="act">
-        <h4><Pill st={st} /> {st === 'approved' && r.amount ? `אושר ${fmtMoney(r.amount)}` : ''}</h4>
-        <p className="note" style={{ margin: 0 }}>
-          <AidIcon name={r.final_message_sent_at ? 'check' : 'x'} />{r.final_message_sent_at ? 'מייל נשלח למגיש.' : 'המייל למגיש לא נשלח.'}
-          {r.decision_note ? ` הערה: ${r.decision_note}` : ''}
-        </p>
-      </div>
-    )
-  }
+  // 🔴 13.12.2026: שליחה למנהל, תזכורת, תשובה והחלטה — בלשונית "הגורם המאשר" (AidThreads).
+  // כאן נשאר רק סיכום לבקשה שכבר הוכרעה.
+  const action: React.ReactNode = (st === 'approved' || st === 'rejected') ? (
+    <div className="act">
+      <h4><Pill st={st} /> {st === 'approved' && r.amount ? `אושר ${fmtMoney(r.amount)}` : ''}</h4>
+      <p className="note" style={{ margin: 0 }}>
+        <AidIcon name={r.final_message_sent_at ? 'check' : 'x'} />{r.final_message_sent_at ? 'מייל נשלח למגיש.' : 'המייל למגיש לא נשלח.'}
+        {r.decision_note ? ` הערה: ${r.decision_note}` : ''}
+      </p>
+    </div>
+  ) : null
 
   return (
     <>
-      <Modal label="כרטסת בקשה" onClose={mail ? () => setMail(null) : onClose}>
+      <Modal label="כרטסת בקשה" onClose={onClose} width={820}>
         <div className="card-h">
           <div className="top">
             <Pill st={st} />
@@ -576,6 +481,22 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
             </div></div>
           )}
           {action}
+          {/* 🔴 13.12.2026: שני שרשורי מייל — הגורם המאשר ומגיש הבקשה */}
+          <AidThreads
+            requestId={r.id}
+            requestNo={r.request_no ?? null}
+            status={r.status}
+            amount={r.amount ?? null}
+            requested={r.requested_amount ?? null}
+            createdAt={r.created_at}
+            decisionEmail={(r as { decision_email?: string | null }).decision_email ?? null}
+            sentAt={r.sent_to_decision_at ?? null}
+            decisionReply={r.decision_reply ?? null}
+            decisionRepliedAt={r.decision_replied_at ?? null}
+            applicantName={aidPersonName(r) || ''}
+            applicantEmail={r.applicant_email || b?.email || null}
+            docs={docs.filter(d => d.file_url).map(d => ({ url: d.file_url as string, label: d.label || d.file_name || 'מסמך' }))}
+          />
           {err && <p className="note" role="alert" style={{ color: 'var(--no)', marginTop: -8 }}>{err}</p>}
           <ManageBar r={r} onDone={onDone} onClose={onClose} />
 
@@ -644,10 +565,9 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
             {timeline.filter(([t]) => t).map(([t, l]) => <li key={l}><time>{fmtDateTime(t)}</time><span>{l}</span></li>)}
           </ul></div>
 
-          <p className="note" style={{ margin: 0 }}><Link href={`/admin/financial-aid/${r.id}`}>לדף הבקשה המלא (התכתבות ומחיקה)</Link></p>
+          <p className="note" style={{ margin: 0 }}><Link href={`/admin/financial-aid/${r.id}`}>לדף הבקשה המלא</Link></p>
         </div>
       </Modal>
-      {mail && <MailPreview mail={mail} onClose={() => setMail(null)} />}
     </>
   )
 }
