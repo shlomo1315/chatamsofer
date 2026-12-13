@@ -1,13 +1,16 @@
-import { safeError } from '@/lib/safeError'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden } from '@/lib/apiAuth'
-import { getGmailClient } from '@/lib/gmail'
-import { buildRawEmail, encodeForGmail } from '@/lib/buildEmail'
+import { deliverMail } from '@/lib/sendMail'
+import { mailFor } from '@/lib/departments'
+import { decisionReplyAddress } from '@/lib/aidDecisionReply'
 import { financialAidManagerEmail } from '@/lib/emailTemplates'
 import { managerMailData, findPrevious, type AidRowForMail } from '@/lib/aidDepartmentV2'
 import { storagePath } from '@/lib/docUrl'
-import { gmailErrorMessage } from '@/lib/gmailError'
+
+const MANAGER_FROM_NAME = 'מחלקת סיוע · איגוד צאצאי החתם סופר'
+// עוגן שרשור קבוע לבקשה, כדי שהתזכורת תשורשר אצל המנהל תחת המייל המקורי
+const threadAnchor = (id: string) => `<aid-decision-${id}@chasamsofer.info>`
 
 export const dynamic = 'force-dynamic'
 
@@ -16,12 +19,6 @@ function getAdminClient() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!url || !key) return null
   return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } })
-}
-
-function encodeRaw(to: string, subject: string, html: string, attachments: { filename: string; mimeType: string; contentB64: string }[]): string {
-  const from = process.env.GMAIL_EMAIL ?? 'office@chasamsofer.info'
-  const raw = buildRawEmail({ from, fromName: 'מחלקת סיוע · איגוד צאצאי החתם סופר', to, subject, html, attachments })
-  return encodeForGmail(raw)
 }
 
 // שולח לגורם המאשר מייל מעוצב, ושומר את threadId/messageId לצורך שליפת התשובה.
@@ -47,21 +44,24 @@ export async function POST(request: NextRequest) {
   // תזכורת: באותו שרשור, רק לבקשה שכבר ממתינה למנהל
   if (remind) {
     const r = req as { status?: string; gmail_thread_id?: string | null; decision_email?: string | null; decision_reply?: string | null }
-    if (r.status !== 'awaiting_decision' || !r.gmail_thread_id || !r.decision_email || r.decision_reply) {
+    if (r.status !== 'awaiting_decision' || !r.decision_email || r.decision_reply) {
       return NextResponse.json({ error: 'אפשר לשלוח תזכורת רק לבקשה שממתינה לתשובת המנהל' }, { status: 400 })
     }
     const docs = (await admin.from('financial_aid_documents').select('label, file_name').eq('request_id', id)).data ?? []
     const mail = financialAidManagerEmail({ ...managerMailData(row, null, docs.map(d => d.label || d.file_name || 'מסמך')), reminder: true })
-    try {
-      const gmail = await getGmailClient()
-      await gmail.users.messages.send({ userId: 'me', requestBody: { raw: encodeRaw(r.decision_email, `Re: ${mail.subject.replace(/^תזכורת: /, '')}`, mail.html, []), threadId: r.gmail_thread_id } })
-      const now = new Date().toISOString()
-      await admin.from('financial_aid_requests').update({ reminder_sent_at: now, updated_at: now }).eq('id', id)
-      return NextResponse.json({ ok: true })
-    } catch (e) {
-      console.error('financial-aid reminder error:', safeError(e))
-      return NextResponse.json({ error: gmailErrorMessage(e, 'שגיאה בשליחת התזכורת') }, { status: 500 })
+    const replyTo = await decisionReplyAddress(admin, id)
+    if (!replyTo) return NextResponse.json({ error: 'שגיאת שרת ביצירת כתובת התשובה' }, { status: 500 })
+    const sent = await deliverMail(r.decision_email, `Re: ${mail.subject.replace(/^תזכורת: /, '')}`, mail.html, undefined, {
+      ...mailFor('aid'), fromName: MANAGER_FROM_NAME, replyTo, gmailPriority: 'never', expectsReply: true,
+      inReplyTo: threadAnchor(id), references: threadAnchor(id),
+    })
+    if (!sent.ok) {
+      console.error('financial-aid reminder error:', sent.error)
+      return NextResponse.json({ error: 'שליחת התזכורת נכשלה. נסו שוב.' }, { status: 500 })
     }
+    const now = new Date().toISOString()
+    await admin.from('financial_aid_requests').update({ reminder_sent_at: now, updated_at: now }).eq('id', id)
+    return NextResponse.json({ ok: true })
   }
 
   // 🔴 13.12.2026 (החלטת המשתמש): משפחה שטרם אושרה באיגוד אינה חוסמת שליחה למנהל.
@@ -107,43 +107,37 @@ export async function POST(request: NextRequest) {
     } catch { /* אם נכשל — שולחים בלי הצרופה */ }
   }
 
-  try {
-    const gmail = await getGmailClient()
-    let res
-    let attachmentSkipped = false
-    try {
-      res = await gmail.users.messages.send({
-        userId: 'me',
-        requestBody: { raw: encodeRaw(decisionEmail, mail.subject, mail.html, attachments) },
-      })
-    } catch (sendErr) {
-      // אם השליחה עם הצרופה נכשלה — שולחים שוב בלי הצרופה כדי שהמייל בכל זאת יגיע
-      if (attachments.length) {
-        console.error('financial-aid send with attachment failed, retrying without:', safeError(sendErr))
-        attachmentSkipped = true
-        res = await gmail.users.messages.send({
-          userId: 'me',
-          requestBody: { raw: encodeRaw(decisionEmail, mail.subject, mail.html, []) },
-        })
-      } else {
-        throw sendErr
-      }
-    }
-    const threadId = res.data.threadId ?? null
-    const messageId = res.data.id ?? null
-    await admin.from('financial_aid_requests').update({
-      status: 'awaiting_decision',
-      decision_email: decisionEmail,
-      gmail_thread_id: threadId,
-      gmail_message_id: messageId,
-      sent_to_decision_at: new Date().toISOString(),
-      decision_reply: null,
-      decision_replied_at: null,
-      updated_at: new Date().toISOString(),
-    }).eq('id', id)
-    return NextResponse.json({ ok: true, attachmentSkipped })
-  } catch (e) {
-    console.error('financial-aid send error:', safeError(e))
-    return NextResponse.json({ error: gmailErrorMessage(e, 'שגיאה בשליחת המייל') }, { status: 500 })
+  // 🔴 13.12.2026: Resend ולא Gmail — ראו lib/aidDecisionReply. תשובת המנהל חוזרת
+  // לכתובת office+d<token>@ ונקלטת ב-resend-inbound.
+  const replyTo = await decisionReplyAddress(admin, id)
+  if (!replyTo) return NextResponse.json({ error: 'שגיאת שרת ביצירת כתובת התשובה' }, { status: 500 })
+  const opts = {
+    ...mailFor('aid'), fromName: MANAGER_FROM_NAME, replyTo, gmailPriority: 'never' as const, expectsReply: true,
+    inReplyTo: threadAnchor(id), references: threadAnchor(id),
   }
+  let attachmentSkipped = false
+  let sent = await deliverMail(decisionEmail, mail.subject, mail.html, attachments.length ? attachments : undefined, opts)
+  if (!sent.ok && attachments.length) {
+    // צרופות גדולות מדי או פגומות — שולחים בלי, כדי שהמייל בכל זאת יגיע
+    console.error('financial-aid send with attachment failed, retrying without:', sent.error)
+    attachmentSkipped = true
+    sent = await deliverMail(decisionEmail, mail.subject, mail.html, undefined, opts)
+  }
+  if (!sent.ok) {
+    console.error('financial-aid send error:', sent.error)
+    return NextResponse.json({ error: 'שליחת המייל למנהל נכשלה. נסו שוב.' }, { status: 500 })
+  }
+  const now = new Date().toISOString()
+  await admin.from('financial_aid_requests').update({
+    status: 'awaiting_decision',
+    decision_email: decisionEmail,
+    // ⚠️ null: בדיקת התשובות הישנה (check-replies) קוראת שרשורי Gmail בלבד
+    gmail_thread_id: null,
+    gmail_message_id: sent.id ?? null,
+    sent_to_decision_at: now,
+    decision_reply: null,
+    decision_replied_at: null,
+    updated_at: now,
+  }).eq('id', id)
+  return NextResponse.json({ ok: true, attachmentSkipped })
 }
