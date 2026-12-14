@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
-import { buildCardVoucherOnly, buildRecoveryVoucherOnly } from '@/lib/maternityVoucher'
+import { buildCardVoucherOnly, buildRecoveryVoucherOnly, voucherValidity } from '@/lib/maternityVoucher'
 import { recoveryDaysOf } from '@/lib/maternity'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
@@ -43,10 +43,11 @@ export async function POST(request: NextRequest) {
     birth_date?: string | null; recovery_home?: string | null
     is_twins?: boolean | null; recovery_eligibility_days?: number | null
     voucher_serial?: string | null; beneficiary?: unknown
+    six_weeks_end?: string | null; eligibility_extended?: boolean | null; recovery_end_override?: string | null
   }
   const { data: aidRaw } = await admin
     .from('maternity_aids')
-    .select('id, status, birth_type, birth_date, recovery_home, is_twins, recovery_eligibility_days, voucher_serial, ' +
+    .select('id, status, birth_type, birth_date, six_weeks_end, eligibility_extended, recovery_end_override, recovery_home, is_twins, recovery_eligibility_days, voucher_serial, ' +
       'beneficiary:beneficiaries(email, full_name, family_name, spouse_name, spouse_id_number, id_number, address, city, phone, spouse_phone)')
     .eq('id', aidId)
     .maybeSingle()
@@ -76,6 +77,7 @@ export async function POST(request: NextRequest) {
     address: ben.address, city: ben.city, phone: ben.phone, spousePhone: ben.spouse_phone,
     birthDate: aid.birth_date, recoveryHome: aid.recovery_home,
     recoveryDays: days, serial: aid.voucher_serial,
+    sixWeeksEnd: aid.six_weeks_end, eligibilityExtended: aid.eligibility_extended, recoveryEndOverride: aid.recovery_end_override,
   }
 
   // ⚠️ שני השוברים בהודעה אחת ולא בשתי הודעות — היולדת מקבלת מייל אחד
@@ -85,6 +87,16 @@ export async function POST(request: NextRequest) {
     ...(kinds.includes('recovery') ? await buildRecoveryVoucherOnly(input) : []),
   ]
 
+  // תאריכי התוקף — מודגשים גם במייל (כרטיס 6 שבועות · בית החלמה 5 שבועות).
+  const validity = voucherValidity(input)
+  const untilP = (label: string, until: string | null) => until
+    ? `<p style="margin:0 0 10px;color:#1e3a8a;font-size:15px;font-weight:900;">📅 ${label} <span style="font-size:17px;white-space:nowrap;">${until}</span></p>`
+    : ''
+  const untilHtml = [
+    kinds.includes('card') ? untilP('כרטיס המזון בתוקף עד:', validity.card) : '',
+    kinds.includes('recovery') ? untilP('יש לנצל את ימי ההבראה עד:', validity.recovery) : '',
+  ].join('')
+
   const names = kinds.map(voucherLabel)
   const listHtml = names.map(n => `<li style="margin:4px 0;">${n}</li>`).join('')
   const body_ = `
@@ -93,6 +105,7 @@ export async function POST(request: NextRequest) {
       פרטי הזכאות שלכם עודכנו. מצורפים השוברים המעודכנים:
     </p>
     <ul style="margin:0 0 16px;padding-inline-start:20px;color:#334155;font-size:15px;">${listHtml}</ul>
+    ${untilHtml ? `<div style="background:#fef3c7;border:2px solid #f59e0b;border-radius:10px;padding:12px 16px 2px;margin:0 0 16px;">${untilHtml}</div>` : ''}
     ${kinds.includes('recovery') ? `
     <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:14px 16px;margin:0 0 16px;">
       <p style="margin:0;color:#3730a3;font-size:15px;font-weight:700;">ימי זכאות בבית ההחלמה: ${days} ימים</p>

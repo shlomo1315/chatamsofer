@@ -1105,7 +1105,13 @@ export type FoodCardCenter = { name: string; city?: string | null; address?: str
 export function birthApprovedEmail(
   b: RequestApprovedBeneficiary,
   birth: { baby_name?: string | null; baby_gender?: string | null; birth_date?: string | null; recovery_home?: string | null },
-  opts: { centers?: FoodCardCenter[]; serial?: string | null; phones?: (string | null | undefined)[]; cardInStock?: boolean; wantsCard?: boolean; wantsRecovery?: boolean } = {},
+  opts: {
+    centers?: FoodCardCenter[]; serial?: string | null; phones?: (string | null | undefined)[]; cardInStock?: boolean; wantsCard?: boolean; wantsRecovery?: boolean
+    /** סוף תוקף הכרטיס ("י״ז שבט תשפ״ז · 25/01/2027") — voucherValidity. */
+    cardUntil?: string | null
+    /** סוף תוקף בית ההחלמה — voucherValidity. */
+    recoveryUntil?: string | null
+  } = {},
 ): BuiltEmail {
   // סוג הבקשה: כרטיס מזון ו/או בית החלמה. ברירת מחדל true לשניהם (בקשות ישנות).
   const wantsCard = opts.wantsCard !== false
@@ -1153,6 +1159,14 @@ export function birthApprovedEmail(
   const centersTable = centers.length
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:14px 0 0;border:1px solid #fcd34d;border-radius:10px;overflow:hidden;background:#ffffff;">${centerRows}</table>`
     : ''
+  // 🔴 תאריכי התוקף — מודגשים ובולטים, כדי שהיולדת תדע עד מתי לנצל
+  // (כרטיס: 6 שבועות מהלידה · בית החלמה: 5 שבועות), בלי לחשב בעצמה.
+  const untilLine = (label: string, until: string, color: string, bg: string, border: string) => `
+        <p style="margin:12px 0 0;background:${bg};border:2px solid ${border};border-radius:10px;padding:10px 14px;color:${color};font-size:15px;font-weight:900;line-height:1.6;">
+          📅 ${escapeHtml(label)} <span style="font-size:17px;white-space:nowrap;">${escapeHtml(until)}</span>
+        </p>`
+  const cardUntilLine = opts.cardUntil ? untilLine('הכרטיס בתוקף עד:', opts.cardUntil, '#78350f', '#fef3c7', '#f59e0b') : ''
+  const recoveryUntilLine = opts.recoveryUntil ? untilLine('יש לנצל את ימי ההבראה עד:', opts.recoveryUntil, '#1e3a8a', '#dbeafe', '#3b82f6') : ''
   // בלוק כרטיס המזון — רק כשיש מלאי. אחרת מציגים הודעת "אין כרגע מלאי".
   const foodCardBlock = !wantsCard ? '' : cardInStock ? `
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;">
@@ -1161,6 +1175,7 @@ export function birthApprovedEmail(
         <p style="margin:0;color:#92400e;font-size:14px;line-height:1.7;">
           ${t('card_text')}
         </p>
+        ${cardUntilLine}
         <p style="margin:12px 0 0;color:#92400e;font-size:14px;font-weight:800;line-height:1.7;">
           ${singleCenter ? 'המוקד שבחרתם לקבלת הכרטיס:' : 'תוכלו לבחור בכל מוקד לקבלת הכרטיס:'}
         </p>
@@ -1218,6 +1233,7 @@ export function birthApprovedEmail(
         <p style="margin:6px 0 0;color:#1e3a8a;font-size:14px;line-height:1.7;">
           ${t('next_text').replace(/\{בית_החלמה\}/g, birth.recovery_home ? ` — <strong>${birth.recovery_home}</strong>` : '')}
         </p>
+        ${recoveryUntilLine}
       </td></tr>
     </table>` : ''
   const body = `

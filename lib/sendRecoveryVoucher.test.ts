@@ -18,6 +18,7 @@ vi.mock('./sendMail', () => ({ deliverMail: (...a: unknown[]) => deliverMail(...
 vi.mock('./departments', () => ({ mailFor: () => 'maternity@example.org' }))
 vi.mock('./maternityVoucher', () => ({
   buildRecoveryVoucherOnly: async () => [{ filename: 'v.pdf', mimeType: 'application/pdf', contentB64: 'AA==' }],
+  voucherValidity: () => ({ card: null, recovery: null }),
 }))
 vi.mock('./emailShell', () => ({ shell: ({ body }: { body: string }) => body }))
 

@@ -8,6 +8,7 @@ import { HEEBO_TTF_B64 } from './assets/heeboFont'
 import { wrapText } from './rtlText'
 import { toVisual } from './pdfBidi'
 import { loadVoucherTexts, vtext } from './voucherTextsStore'
+import { cardWindowEnd, recoveryWindowEnd } from './maternity'
 import type { MailAttachment } from './sendMail'
 
 // מיוצאים לשימוש חוזר בשוברים נוספים (lib/gratitudeVoucher.ts) — אותו עיצוב בדיוק.
@@ -71,6 +72,30 @@ function issueDateParts(): { prefix: string; greg: string } {
   const greg = fmtDate(now.toISOString())
   const he = hebrewDate(now)
   return { prefix: he ? `הונפק בתאריך ${he}  ·  ` : 'הונפק בתאריך ', greg }
+}
+
+// ── תאריכי התוקף (כרטיס 6 שבועות · בית החלמה 5 שבועות) ─────────────────────────
+// 🔴 מחושבים מ-cardWindowEnd / recoveryWindowEnd — אותו מקור אמת שקובע את
+// הפריקה ואת פורטל בית ההחלמה. חישוב מקומי (לידה+42) היה מתעלם מהארכה
+// ידנית, והשובר היה מבטיח ליולדת תאריך שונה ממה שהמערכת אוכפת בפועל.
+
+/** "י״ז שבט תשפ״ז · 25/01/2027" — עברי ולועזי, בתבנית שורת "הונפק בתאריך". */
+export function validityLabel(d: Date | null): string | null {
+  if (!d || isNaN(d.getTime())) return null
+  const greg = fmtDate(d.toISOString())
+  const he = hebrewDate(d)
+  return he ? `${he} · ${greg}` : greg
+}
+
+/** תוויות התוקף של שני השירותים לפי נתוני הלידה (כולל הארכה ידנית). */
+export function voucherValidity(input: Pick<VoucherInput, 'birthDate' | 'sixWeeksEnd' | 'eligibilityExtended' | 'recoveryEndOverride'>): { card: string | null; recovery: string | null } {
+  const aid = {
+    birth_date: input.birthDate ?? null,
+    six_weeks_end: input.sixWeeksEnd ?? null,
+    eligibility_extended: input.eligibilityExtended ?? null,
+    recovery_end_override: input.recoveryEndOverride ?? null,
+  }
+  return { card: validityLabel(cardWindowEnd(aid)), recovery: validityLabel(recoveryWindowEnd(aid)) }
 }
 
 // לוגו (best-effort — אם לא נמצא, מדלגים)
@@ -302,6 +327,12 @@ type VoucherInput = {
   centers?: { name: string; city?: string | null; address?: string | null; pickup_days?: string | null; pickup_hours?: string | null }[]
   /** לידה שקטה — ⚠️ בלי ברכות "מזל טוב"/"לרגל השמחה" בשום מקום בשובר. */
   silent?: boolean
+  /** six_weeks_end מהמסד — סוף תוקף הכרטיס (גם הארכה ידנית). חסר = לידה+42. */
+  sixWeeksEnd?: string | null
+  /** האם six_weeks_end הוא הארכה ידנית (ראו recoveryWindowEnd). */
+  eligibilityExtended?: boolean | null
+  /** דריסה נפרדת לתוקף בית ההחלמה. */
+  recoveryEndOverride?: string | null
 }
 
 // שורת מספר סידורי לשובר (פינה שמאלית עליונה).
@@ -500,11 +531,28 @@ async function drawFoodCard(input: VoucherInput, rowH: number, split: boolean): 
 
   const NOTES_TOP = 62
   const notesY = NOTES_TOP
-  paragraph(c,
-    input.silent
-      ? 'הכרטיס בתוקף עד 6 שבועות, ורק לרכישת מזון מוכן למשפחה. השובר אישי ואינו ניתן להעברה.'
-      : 'הכרטיס בתוקף עד 6 שבועות מהלידה, ורק לרכישת מזון מוכן ליולדת ובני ביתה. השובר אישי ואינו ניתן להעברה.',
-    W - MX, notesY, W - MX * 2, 9.5, SUB, 2)
+  const cardUntil = voucherValidity(input).card
+  const notesRest = input.silent
+    ? '— ורק לרכישת מזון מוכן למשפחה. השובר אישי ואינו ניתן להעברה.'
+    : '— ורק לרכישת מזון מוכן ליולדת ובני ביתה. השובר אישי ואינו ניתן להעברה.'
+  if (cardUntil) {
+    // 🔴 תאריך התוקף מודגש ובכחול — היולדת צריכה לדעת עד מתי לנצל את הכרטיס
+    // (6 שבועות מהלידה), ולא לחשב בעצמה. ⚠️ שורה אחת בגובה המקורי: מתחת
+    // יושבת הברכה (46) ומעל אזהרת החנויות (81) — שורה שנייה הייתה דורכת.
+    // החלק הרגיל מתכווץ אם צריך, כך שהשורה לעולם אינה גולשת.
+    const boldPart = `הכרטיס בתוקף עד ${cardUntil}`
+    const boldSize = 10.5
+    const boldW = c.font.widthOfTextAtSize(toVisual(boldPart), boldSize)
+    boldRightText(c, boldPart, W - MX, notesY, boldSize, NAVY)
+    const restRight = W - MX - boldW - 4
+    fitRightText(c, notesRest, restRight, notesY, 9.5, restRight - MX, SUB)
+  } else {
+    paragraph(c,
+      input.silent
+        ? 'הכרטיס בתוקף עד 6 שבועות, ורק לרכישת מזון מוכן למשפחה. השובר אישי ואינו ניתן להעברה.'
+        : 'הכרטיס בתוקף עד 6 שבועות מהלידה, ורק לרכישת מזון מוכן ליולדת ובני ביתה. השובר אישי ואינו ניתן להעברה.',
+      W - MX, notesY, W - MX * 2, 9.5, SUB, 2)
+  }
 
   // ⚠️ החתימה חייבת לשבת מעל המסגרת הפנימית (הקו הנייבי ב-y=24). קודם
   // blessY=34 → השורה התחתונה (blessY-14=20) נחתכה על הקו. הועלה ל-46
@@ -557,6 +605,23 @@ async function renderRecovery(input: VoucherInput): Promise<string> {
     ['ימי זכאות בבית ההחלמה', input.recoveryDays != null ? `${input.recoveryDays} ימים` : '—'],
     ['טלפון', input.phone || '—'],
   ])
+
+  // ── תוקף ההבראה — תיבת הדגשה (5 שבועות מיום הלידה) ──
+  // 🔴 יולדת שהגיעה לבית ההחלמה אחרי חלון הזכאות נדחתה שם. התאריך כתוב
+  // במפורש ומודגש, בעברי ובלועזי, ולא רק "5 שבועות" שהיא צריכה לחשב.
+  const recoveryUntil = voucherValidity(input).recovery
+  if (recoveryUntil) {
+    const vH = 40
+    c.page.drawRectangle({ x: MX, y: y - vH, width: W - MX * 2, height: vH, color: GOLD_SOFT, borderColor: GOLD, borderWidth: 1.2 })
+    c.page.drawRectangle({ x: W - MX - 4, y: y - vH, width: 4, height: vH, color: NAVY })
+    boldRightText(c, `יש לנצל את ימי ההבראה עד לתאריך: ${recoveryUntil}`, W - MX - 16, y - 18, 13, NAVY)
+    // ⚠️ בהארכה ידנית התאריך אינו "5 שבועות" — לא כותבים מספר שסותר אותו.
+    const extended = !!(input.recoveryEndOverride || input.eligibilityExtended)
+    rightText(c, extended
+      ? 'כולל ההארכה שאושרה · לאחר תאריך זה הזכאות פוקעת'
+      : '5 שבועות מיום הלידה · לאחר תאריך זה הזכאות פוקעת', W - MX - 16, y - 32, 9.5, SUB)
+    y = y - vH - 14
+  }
 
   y -= 4
   y = paragraph(c,
