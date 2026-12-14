@@ -284,8 +284,8 @@ async function hearChosenCenter(k: RegKit, centerId: string, rules: DistRules): 
 // ─────────────────────────────────────────────────────────────────────────────
 export const CENTER_PICK_VARS = tries6('p_id')
 
-/** סטטוסי כרטסת שרשאים לבחור מוקד בטלפון (ממתין, מאושר, ממתין למסמכים). בדיקה מעמיקה נחסמת בנפרד. */
-const PICK_CENTER_STATUSES = ['pending', 'approved', 'docs_pending']
+/** סטטוסי כרטסת שרשאים לבחור מוקד בטלפון (ממתין, מאושר, ממתין למסמכים, בדיקה מעמיקה — 14.12). */
+const PICK_CENTER_STATUSES = ['pending', 'approved', 'docs_pending', 'deep_review']
 
 export async function phonePickCenter(
   k: RegKit, distId: string, rules: DistRules,
@@ -304,11 +304,7 @@ export async function phonePickCenter(
     console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} pick center refused: not registered to distribution`)
     return k.end('phase_not_registered')
   }
-  // בדיקה מעמיקה נחסמת תמיד בבחירת מוקד (בלי תלות בסימון החסימה של הרישום), לפני כל בדיקה אחרת.
-  if (ben.eligibility_status === 'deep_review') {
-    console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} pick center blocked: deep_review`)
-    return k.end('centers_deep_review')
-  }
+  // 🔓 14.12 (שלמה): בדיקה מעמיקה כבר לא נחסמת בבחירת מוקד — בלי מוקד אי אפשר לשייך כרטיס.
   if (rec.center_id) return await hearChosenCenter(k, rec.center_id, rules)
   if (!PICK_CENTER_STATUSES.includes(ben.eligibility_status ?? '') || !memberCanRegister(ben)) {
     console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} pick center refused: status=${ben.eligibility_status}`)

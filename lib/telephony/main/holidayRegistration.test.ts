@@ -557,15 +557,15 @@ describe('בחירת מוקד בשלב "הרישום נסגר" (מקש 1)', () =
     expect(text(await pick({ p_id: ID }))).toContain('לא נמצא רישום')
   })
 
-  it('בדיקה מעמיקה: נחסם עם "הרישום לא הוסדר", גם בלי סימון חסימה בחלוקה וגם למי שכבר בחר', async () => {
+  // 🔓 14.12 (שלמה): בדיקה מעמיקה בוחרת מוקד כרגיל — בלי מוקד אי אפשר לשייך כרטיס.
+  it('בדיקה מעמיקה: עובר לבחירת מוקד, ומי שכבר בחר שומע את המוקד', async () => {
     data.findRegistrantById.mockResolvedValue({ ...ben, eligibility_status: 'deep_review' })
     rules.getDistRules.mockResolvedValue({ ...RULES, blockDeepReview: false, phase: 'closed', testPhones: [] })
     data.getRecipient.mockResolvedValue({ id: 'r1', center_id: null })
     const r = text(await pick({ p_id: ID }))
-    expect(r).toContain('לא הוסדר במערכת'); expect(r).toContain('לפנות למשרד'); expect(r).not.toContain('c_')
+    expect(r).not.toContain('לא הוסדר במערכת'); expect(r).toContain('c_')
     data.getRecipient.mockResolvedValue({ id: 'r1', center_id: 'c1' })
-    expect(text(await pick({ p_id: ID }))).toContain('לא הוסדר במערכת')
-    expect(data.saveCenterChoice).not.toHaveBeenCalled()
+    expect(text(await pick({ p_id: ID }))).not.toContain('לא הוסדר במערכת')
   })
 
   it('מסמכים הוחזרו: "לא ניתן לבחור מוקד"', async () => {

@@ -118,14 +118,24 @@ describe('הפעלת כרטיס בקו החגים', () => {
     expect(text(await call({ menu_pick: '1' }))).toContain('האיסוף טרם נפתח')
   })
   // 06.12: מצב הכרטסת גובר על שורת חלוקה מאושרת.
-  it('נדחה / בדיקה מעמיקה — אין בקשת כרטיס ואין שיוך, גם עם שורה מאושרת', async () => {
+  it('נדחה — אין בקשת כרטיס ואין שיוך, גם עם שורה מאושרת', async () => {
     process.env.HOLIDAY_CARD_ACTIVATION = '1'
-    data.findMembersByPhone.mockResolvedValue([{ ...ben, eligibility_status: 'deep_review' }])
-    let r = await call({ menu_pick: '1', act_id: ID, crd_num: CARD, crd_ok: '1' })
-    expect(text(r)).toContain('סדר הדורות בבדיקה')
     data.findMembersByPhone.mockResolvedValue([{ ...ben, eligibility_status: 'rejected' }])
-    r = await call({ menu_pick: '1', act_id: ID, crd_num: CARD, crd_ok: '1' })
+    const r = await call({ menu_pick: '1', act_id: ID, crd_num: CARD, crd_ok: '1' })
     expect(text(r)).toContain('תקלה בסדר הדורות')
     expect(cards.linkHolidayCard).not.toHaveBeenCalled()
+  })
+
+  // 🔓 14.12 (שלמה): בדיקה מעמיקה משייכת וטוענת — הסטטוס עצמו לא משתנה.
+  it('בדיקה מעמיקה — משייך וטוען כרגיל', async () => {
+    process.env.HOLIDAY_CARD_ACTIVATION = '1'
+    data.findMembersByPhone.mockResolvedValue([{ ...ben, eligibility_status: 'deep_review' }])
+    expect(text(await call({ menu_pick: '1', act_id: ID }))).toContain('crd_num')
+    cards.linkHolidayCard.mockResolvedValue({ ok: true })
+    data.loadCard.mockResolvedValue({ outcomes: [{ ok: true }] })
+    const r = await call({ menu_pick: '1', act_id: ID, crd_num: CARD, crd_ok: '1' })
+    expect(text(r)).toContain('הכרטיס חובר ונטען')
+    expect(text(r)).not.toContain('סדר הדורות בבדיקה')
+    expect(data.loadCard).toHaveBeenCalled()
   })
 })
