@@ -11,6 +11,7 @@ type Ben = {
 }
 type Aid = {
   id: string; birth_date: string | null; voucher_serial: string | null
+  six_weeks_end?: string | null; eligibility_extended?: boolean | null; recovery_end_override?: string | null
   beneficiary: Ben | Ben[] | null
 }
 
@@ -27,7 +28,7 @@ export async function notifyCenterStockReplenished(admin: SupabaseClient, center
 
     const { data: aids } = await admin
       .from('maternity_aids')
-      .select('id, birth_date, voucher_serial, wants_food_card, beneficiary:beneficiaries(full_name, family_name, spouse_name, id_number, spouse_id_number, phone, spouse_phone, address, city, email)')
+      .select('id, birth_date, six_weeks_end, eligibility_extended, recovery_end_override, voucher_serial, wants_food_card, beneficiary:beneficiaries(full_name, family_name, spouse_name, id_number, spouse_id_number, phone, spouse_phone, address, city, email)')
       .eq('card_center_id', centerId)
       .eq('card_voucher_status', 'awaiting_stock')
       .eq('status', 'active')
@@ -48,6 +49,7 @@ export async function notifyCenterStockReplenished(admin: SupabaseClient, center
         const att = await buildCardVoucherOnly({
           motherName, motherId: ben.spouse_id_number || ben.id_number, address: ben.address, city: ben.city, phone: ben.phone, spousePhone: ben.spouse_phone,
           birthDate: aid.birth_date, serial: aid.voucher_serial, centers: [center],
+          sixWeeksEnd: aid.six_weeks_end, eligibilityExtended: aid.eligibility_extended, recoveryEndOverride: aid.recovery_end_override,
         })
         const mail = cardStockReplenishedEmail(motherName, center.name, [ben.phone, ben.spouse_phone])
         await deliverMail(ben.email, mail.subject, mail.html, att, mailFor('maternity'))

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { buildRecoveryVoucherOnly } from './maternityVoucher'
+import { buildRecoveryVoucherOnly, voucherValidity } from './maternityVoucher'
 import { recoveryDaysOf } from './maternity'
 import { deliverMail } from './sendMail'
 import { mailFor } from './departments'
@@ -14,7 +14,7 @@ export async function sendRecoveryVoucherUpdate(
 ): Promise<{ sent: boolean; reason?: string }> {
   const { data: aid } = await admin
     .from('maternity_aids')
-    .select('id, status, birth_type, birth_date, recovery_home, is_twins, recovery_eligibility_days, voucher_serial, beneficiary:beneficiaries(email, full_name, family_name, spouse_name, spouse_id_number, id_number, address, city, phone, spouse_phone)')
+    .select('id, status, birth_type, birth_date, six_weeks_end, eligibility_extended, recovery_end_override, recovery_home, is_twins, recovery_eligibility_days, voucher_serial, beneficiary:beneficiaries(email, full_name, family_name, spouse_name, spouse_id_number, id_number, address, city, phone, spouse_phone)')
     .eq('id', aidId)
     .maybeSingle()
 
@@ -33,9 +33,14 @@ export async function sendRecoveryVoucherUpdate(
   const motherId = ben.spouse_id_number || ben.id_number
   const days = recoveryDaysOf({ recovery_eligibility_days: aid.recovery_eligibility_days, is_twins: aid.is_twins })
 
+  const windowFields = {
+    birthDate: aid.birth_date, sixWeeksEnd: aid.six_weeks_end,
+    eligibilityExtended: aid.eligibility_extended, recoveryEndOverride: aid.recovery_end_override,
+  }
+  const recoveryUntil = voucherValidity(windowFields).recovery
   const attachments = await buildRecoveryVoucherOnly({
     motherName, motherId, address: ben.address, city: ben.city, phone: ben.phone, spousePhone: ben.spouse_phone,
-    birthDate: aid.birth_date, recoveryHome: aid.recovery_home, recoveryDays: days, serial: aid.voucher_serial,
+    recoveryHome: aid.recovery_home, recoveryDays: days, serial: aid.voucher_serial, ...windowFields,
   })
 
   const body = `
@@ -46,6 +51,7 @@ export async function sendRecoveryVoucherUpdate(
     <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:14px 16px;margin:0 0 16px;">
       <p style="margin:0;color:#3730a3;font-size:15px;font-weight:700;">ימי זכאות בבית ההחלמה: ${days} ימים</p>
       ${aid.recovery_home ? `<p style="margin:6px 0 0;color:#4338ca;font-size:13px;">בית החלמה: ${aid.recovery_home}</p>` : ''}
+      ${recoveryUntil ? `<p style="margin:10px 0 0;color:#1e3a8a;font-size:15px;font-weight:900;">📅 יש לנצל את ימי ההבראה עד: <span style="font-size:17px;white-space:nowrap;">${recoveryUntil}</span></p>` : ''}
     </div>
     <p style="margin:0;color:#64748b;font-size:13px;">נא להציג את השובר המעודכן בעת ההגעה לבית ההחלמה. לבירורים ניתן לפנות למזכירות היכל החתם סופר.</p>
   `
