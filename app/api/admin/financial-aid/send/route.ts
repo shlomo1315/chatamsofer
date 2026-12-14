@@ -5,7 +5,8 @@ import { deliverMail, type MailAttachment } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
 import { decisionReplyAddress, managerThreadAnchor, managerThreadHeaders, recordManagerOutgoing } from '@/lib/aidDecisionReply'
 import { financialAidManagerEmail, aidManagerFollowupEmail, AID_MANAGER_SIGNATURE } from '@/lib/emailTemplates'
-import { managerMailData, findPrevious, aidPersonName, type AidRowForMail } from '@/lib/aidDepartmentV2'
+import { managerMailData, findPrevious, aidPersonName, isGrandchild, aidBankLine, type AidRowForMail } from '@/lib/aidDepartmentV2'
+import { loadAidLineage } from '@/lib/aidLineage'
 import { storagePath } from '@/lib/docUrl'
 
 const MANAGER_FROM_NAME = 'מחלקת סיוע · איגוד צאצאי החתם סופר'
@@ -62,13 +63,15 @@ export async function POST(request: NextRequest) {
   // select('*') כדי לעבוד גם לפני שהמיגרציה הוסיפה עמודות
   const { data: req } = await admin
     .from('financial_aid_requests')
-    .select('*, beneficiary:beneficiaries(family_name, full_name, id_number, birth_date, address, city, eligibility_status)')
+    .select('*, beneficiary:beneficiaries(family_name, full_name, id_number, birth_date, address, city, eligibility_status, lineage_node_id, lineage_chain, lineage_manual)')
     .eq('id', id).maybeSingle()
   if (!req) return NextResponse.json({ error: 'הבקשה לא נמצאה' }, { status: 404 })
 
   const benRaw = (req as Record<string, unknown>).beneficiary
   const ben = (Array.isArray(benRaw) ? benRaw[0] : benRaw) as (AidRowForMail['beneficiary'] & { eligibility_status?: string }) | undefined
   const row = { ...(req as AidRowForMail), beneficiary: ben ?? null }
+  // סדר הדורות במכתב — רק לנכד שמשויך לכרטיס צאצא
+  const lineage = isGrandchild(row) ? await loadAidLineage(ben as Parameters<typeof loadAidLineage>[0]) : []
   const r = req as { status?: string; decision_email?: string | null; decision_reply?: string | null }
   const { data: me } = await admin.from('profiles').select('full_name').eq('id', staff.userId).maybeSingle()
   const staffName = String(me?.full_name ?? '').trim() || 'מחלקת סיוע'
@@ -110,7 +113,7 @@ export async function POST(request: NextRequest) {
     if (r.status !== 'awaiting_decision' || !r.decision_email || r.decision_reply) {
       return NextResponse.json({ error: 'אפשר לשלוח תזכורת רק לבקשה שממתינה לתשובת המנהל' }, { status: 400 })
     }
-    const mail = financialAidManagerEmail({ ...managerMailData(row, null, docs.map(docName)), reminder: true })
+    const mail = financialAidManagerEmail({ ...managerMailData(row, null, docs.map(docName)), lineage, reminder: true })
     const headers = await managerThreadHeaders(admin, id)
     const sent = await deliverMail(r.decision_email, `Re: ${mail.subject.replace(/^תזכורת: /, '')}`, mail.html, undefined, {
       ...mailFor('aid'), fromName: senderName(row), replyTo: replyTo!, gmailPriority: 'never', expectsReply: true, transactional: true,
@@ -128,6 +131,12 @@ export async function POST(request: NextRequest) {
 
   // 🔴 13.12.2026 (החלטת המשתמש): משפחה שטרם אושרה באיגוד אינה חוסמת שליחה למנהל.
 
+  // 🔴 14.12.2026 (החלטת המשתמש): פרטי חשבון הבנק חובה ותמיד מופיעים במכתב.
+  // בטופס הם כבר חובה; כאן נחסמות רק בקשות ישנות שהוגשו לפני שהשדה נוסף.
+  if (!preview && !aidBankLine(row.applicant_details?.bank)) {
+    return NextResponse.json({ error: 'בבקשה חסרים פרטי חשבון בנק, ולא ניתן לשלוח אותה לגורם המאשר. יש לבקש מהמבקש להשלים אותם.' }, { status: 400 })
+  }
+
   const { data: setting } = await admin.from('app_settings').select('value').eq('key', 'financial_aid_decision_email').maybeSingle()
   const decisionEmail = (setting?.value ?? '').trim()
   if (!decisionEmail && !preview) return NextResponse.json({ error: 'לא הוגדר מייל המנהל. הגדירו אותו בראש הדף.' }, { status: 400 })
@@ -141,7 +150,7 @@ export async function POST(request: NextRequest) {
   const prev = findPrevious(row, [row, ...others])
 
   const personalNote = String(note ?? '').trim().slice(0, 1000)
-  const mail = financialAidManagerEmail({ ...managerMailData(row, prev, docs.map(docName)), personalNote })
+  const mail = financialAidManagerEmail({ ...managerMailData(row, prev, docs.map(docName)), lineage, personalNote })
   const docList: { url: string; name?: string | null; label: string }[] = docs.length
     ? docs.map(d => ({ url: d.file_url, name: d.file_name, label: docName(d) }))
     : ((req as { document_url?: string }).document_url
