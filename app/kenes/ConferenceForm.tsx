@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import Image from 'next/image'
+import { GEFEN_LOGO_SRC, GEFEN_LOGO_W, GEFEN_LOGO_H } from './gefenLogo'
 import '../matchmakers/portal.css'
 import './kenes.css'
 import { responseError } from '@/lib/matchmaker/clientError'
@@ -70,7 +70,8 @@ export default function ConferenceForm() {
   return (
     <main className="mm kenes">
       {!done && <div className="kenes-bsd" aria-hidden>בס״ד</div>}
-      <Image className="kenes-logo" src="/logo-gefen.png" width={720} height={335} priority
+      {/* eslint-disable-next-line @next/next/no-img-element -- מוטמע בדף בכוונה, ראו gefenLogo.ts */}
+      <img className="kenes-logo" src={GEFEN_LOGO_SRC} width={GEFEN_LOGO_W} height={GEFEN_LOGO_H}
         alt="הגפן, הקמת בתים בישראל: המרכז לענייני שידוכים" />
 
       {done ? <section className="mm-card mm-done" role="status">
