@@ -97,7 +97,7 @@ export default function ConferenceForm() {
         {field('city', 'עיר מגורים', { autoComplete: 'address-level2', maxLength: 100 })}
         <label className="mm-opt">
           <input type="checkbox" required checked={f.consent} onChange={e => setF({ ...f, consent: e.target.checked })} />
-          <span>אני מאשר/ת לקבל מהמערכת צינתוקים והודעות קוליות לנייד, על מיקום הכינוס, זמנו ועדכונים נוספים
+          <span>אנו מאשרים לקבל מהמערכת צינתוקים והודעות קוליות לנייד, על מיקום הכינוס, זמנו ועדכונים נוספים
             <small>בלי האישור לא נוכל למסור לכם את פרטי הכינוס.</small></span>
         </label>
         <input className="mm-hp" tabIndex={-1} autoComplete="off" aria-hidden name="website" value={f.website} onChange={e => setF({ ...f, website: e.target.value })} />
