@@ -71,7 +71,12 @@ describe('רישום לכנס שדכנים בטלפון', () => {
     expect(r4.body).toMatchObject({ type: 'simpleMenu', name: 'terms', enabledKeys: '1' })
     expect(store.regs).toHaveLength(0)
 
-    const r5 = await call({ mobile1: '0521112223', ...NAME, ...CITY, terms: '1' })
+    const r4b = await call({ mobile1: '0521112223', ...NAME, ...CITY, terms: '1' })
+    expect(r4b.body).toMatchObject({ type: 'simpleMenu', name: 'tzintuk', enabledKeys: '1' })
+    expect(json(r4b)).toContain('צינתוק')
+    expect(store.regs).toHaveLength(0)
+
+    const r5 = await call({ mobile1: '0521112223', ...NAME, ...CITY, terms: '1', tzintuk: '1' })
     expect(json(r5)).toContain('ההרשמה נקלטה בהצלחה')
     expect(JSON.parse(json(r5)).at(-1)).toEqual({ type: 'hangup' })
     expect(store.regs).toHaveLength(1)
@@ -84,7 +89,7 @@ describe('רישום לכנס שדכנים בטלפון', () => {
     const rec = { name: '17791', FILEID_name: 'fid-name', city: '17791', FILEID_city: 'fid-city' }
     await call({ mobile1: '0521112223', ...rec })
     expect(kickStt).not.toHaveBeenCalled()
-    await call({ mobile1: '0521112223', ...rec, terms: '1' })
+    await call({ mobile1: '0521112223', ...rec, terms: '1', tzintuk: '1' })
     expect(store.regs[0]).toMatchObject({ name_audio: '17791', name_file_id: 'fid-name', city_file_id: 'fid-city' })
     expect(kickStt).toHaveBeenCalledTimes(1)
   })
@@ -109,7 +114,7 @@ describe('רישום לכנס שדכנים בטלפון', () => {
   it('סולמית בלבד שומרת את מספר המתקשר, ונשמר הנייד של המתקשר', async () => {
     const r = await call({ mobile1: 'SKIP' })
     expect(r.body).toMatchObject({ type: 'record', name: 'name' })
-    const done = await call({ mobile1: 'SKIP', ...NAME, ...CITY, terms: '1' })
+    const done = await call({ mobile1: 'SKIP', ...NAME, ...CITY, terms: '1', tzintuk: '1' })
     expect(json(done)).toContain('ההרשמה נקלטה בהצלחה')
     expect(store.regs[0]).toMatchObject({ phone: CALLER, caller_phone: CALLER })
   })
@@ -127,7 +132,7 @@ describe('רישום לכנס שדכנים בטלפון', () => {
   })
 
   it('כבר נרשם: אין שורה כפולה, ושומעים "נרשמת כבר" כבר אחרי הקשת הנייד', async () => {
-    const first = await call({ mobile1: '0521112223', ...NAME, ...CITY, terms: '1' })
+    const first = await call({ mobile1: '0521112223', ...NAME, ...CITY, terms: '1', tzintuk: '1' })
     expect(json(first)).toContain('ההרשמה נקלטה')
     const again = await call({ mobile1: '0521112223' }, { PBXcallId: 'c2' })
     expect(json(again)).toContain('נרשמת כבר במערכת בהצלחה')
@@ -136,20 +141,20 @@ describe('רישום לכנס שדכנים בטלפון', () => {
     const viaCaller = await call({ mobile1: 'SKIP' }, { PBXcallId: 'c3', PBXphone: '0521112223' })
     expect(json(viaCaller)).toContain('נרשמת כבר')
     // וגם אם הגיע עד סוף הזרימה
-    const full = await call({ mobile1: '0521112223', ...NAME, ...CITY, terms: '1' }, { PBXcallId: 'c4' })
+    const full = await call({ mobile1: '0521112223', ...NAME, ...CITY, terms: '1', tzintuk: '1' }, { PBXcallId: 'c4' })
     expect(json(full)).toContain('נרשמת כבר')
     expect(store.regs).toHaveLength(1)
   })
 
   it('פנייה חוזרת של אותה שיחה בצעד האחרון אינה יוצרת כפילות ומחזירה תודה', async () => {
-    const p = { mobile1: '0521112223', ...NAME, ...CITY, terms: '1' }
+    const p = { mobile1: '0521112223', ...NAME, ...CITY, terms: '1', tzintuk: '1' }
     await call(p); const retry = await call(p)
     expect(json(retry)).toContain('ההרשמה נקלטה בהצלחה')
     expect(store.regs).toHaveLength(1)
   })
 
   it('שתי שיחות במקביל עם אותו נייד: אחת נרשמת, השנייה מקבלת "נרשמת כבר"', async () => {
-    const p = { mobile1: '0521112223', ...NAME, ...CITY, terms: '1' }
+    const p = { mobile1: '0521112223', ...NAME, ...CITY, terms: '1', tzintuk: '1' }
     // השיחה השנייה מסיימת את השמירה בדיוק בין הבדיקה להכנסה
     store.beforeInsert = () => { store.beforeInsert = null; store.regs.push({ id: 'race', phone: '0521112223', call_id: 'other' }) }
     const r = await call(p)
@@ -168,6 +173,12 @@ describe('רישום לכנס שדכנים בטלפון', () => {
     expect(next.body).toMatchObject({ type: 'record', name: 'name' })
   })
 
+  it('קבלת צינתוקים שלא אושרה ב-1: לא נרשם', async () => {
+    const r = await call({ mobile1: '0521112223', ...NAME, ...CITY, terms: '1', tzintuk: 'ERROR' })
+    expect(json(r)).toContain('לא אושרה קבלת צינתוקים')
+    expect(store.regs).toHaveLength(0)
+  })
+
   it('תקנון שלא אושר ב-1: לא נרשם', async () => {
     const r = await call({ mobile1: '0521112223', ...NAME, ...CITY, terms: 'ERROR' })
     expect(json(r)).toContain('ההרשמה לא נקלטה')
@@ -182,7 +193,7 @@ describe('רישום לכנס שדכנים בטלפון', () => {
   })
 
   it('שיחה מלאה עם הקלטות שהועלו לטכנוליין: כל הודעה מושמעת מהקובץ שם (fileName), בלי קישור חיצוני', async () => {
-    const ids = ['intro', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'thanks', 'already', 'fail']
+    const ids = ['intro', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'tzintuk_confirm', 'tzintuk_declined', 'thanks', 'already', 'fail']
     store.voices = JSON.stringify(Object.fromEntries(ids.map((id) => [id, `${id}-aaaaaaaaaaaa.wav`])))
     store.tl = JSON.stringify({ ext: '77', uploaded: ids.map((id) => `mm_${id}_aaaaaaaaaaaa`), generated: [] })
     const call = (params: Record<string, string>, over: Record<string, string> = {}) => call0(params, { PBXextensionId: '77', ...over })
@@ -198,7 +209,9 @@ describe('רישום לכנס שדכנים בטלפון', () => {
     expect(files(await call({ ...m, ...NAME }))).toEqual(asLinks('ask_city'))
     expect(files(await call({ ...m, ...NAME, ...CITY }))).toEqual(asLinks('terms', 'terms_confirm'))
     expect(files(await call({ ...m, ...NAME, ...CITY, terms: 'ERROR' }))).toEqual(asLinks('not_approved'))
-    expect(files(await call({ ...m, ...NAME, ...CITY, terms: '1' }))).toEqual(asLinks('thanks'))
+    expect(files(await call({ ...m, ...NAME, ...CITY, terms: '1' }))).toEqual(asLinks('tzintuk_confirm'))
+    expect(files(await call({ ...m, ...NAME, ...CITY, terms: '1', tzintuk: 'ERROR' }))).toEqual(asLinks('tzintuk_declined'))
+    expect(files(await call({ ...m, ...NAME, ...CITY, terms: '1', tzintuk: '1' }))).toEqual(asLinks('thanks'))
     expect(files(await call(m, { PBXcallId: 'c2' }))).toEqual(asLinks('already'))
     expect(json(await call({}))).not.toContain('fileLink')
     expect(kick).toHaveBeenLastCalledWith('77', false)

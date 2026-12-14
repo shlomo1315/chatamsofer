@@ -24,7 +24,7 @@ vi.mock('@/lib/apiAuth', () => ({
 import { POST } from '@/app/api/conference/register/route'
 
 const req = (body: unknown) => ({ json: async () => body, headers: new Headers() }) as never
-const OK = { phone: '050-123 4567', name: '  כהן   משה ', city: 'בני ברק', website: '' }
+const OK = { phone: '050-123 4567', name: '  כהן   משה ', city: 'בני ברק', website: '', consent: true }
 
 beforeEach(() => { rows = []; insertError = null })
 
@@ -38,6 +38,12 @@ describe('רישום לכנס מהאתר: אימות', () => {
     expect(webRegistrationSchema.safeParse({ ...OK, phone: '021234567' }).success).toBe(false)
     expect(webRegistrationSchema.safeParse({ ...OK, name: ' ' }).success).toBe(false)
     expect(webRegistrationSchema.safeParse({ ...OK, city: '' }).success).toBe(false)
+  })
+  it('בלי אישור קבלת צינתוקים אין הרשמה', () => {
+    expect(webRegistrationSchema.safeParse({ ...OK, consent: false }).success).toBe(false)
+    expect(webRegistrationSchema.safeParse({ ...OK, consent: 'true' }).success).toBe(false)
+    const noConsent: Record<string, unknown> = { ...OK }; delete noConsent.consent
+    expect(webRegistrationSchema.safeParse(noConsent).success).toBe(false)
   })
   it('השורה מסומנת כרישום מהאתר ומדלגת על התמלול', () => {
     const v = webRegistrationSchema.parse(OK)
@@ -76,6 +82,12 @@ describe('רישום לכנס מהאתר: API', () => {
     const res = await POST(req({ ...OK, phone: '123' }))
     expect(res.status).toBe(400)
     expect((await res.json()).error).toMatch(/05/)
+  })
+  it('בלי אישור צינתוקים: הודעה ברורה ולא נשמר', async () => {
+    const res = await POST(req({ ...OK, consent: false }))
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/צינתוקים/)
+    expect(rows).toHaveLength(0)
   })
   it('מלכודת בוטים: מדמה הצלחה ולא שומרת', async () => {
     const res = await POST(req({ ...OK, website: 'spam' }))

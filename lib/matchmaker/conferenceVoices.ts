@@ -20,6 +20,8 @@ export const VOICE_MESSAGES = [
   { id: 'terms', label: 'תקנון הכנס' },
   { id: 'terms_confirm', label: 'בקשת אישור התקנון (הקשה על 1)' },
   { id: 'not_approved', label: 'התקנון לא אושר' },
+  { id: 'tzintuk_confirm', label: 'בקשת אישור קבלת צינתוקים (הקשה על 1)' },
+  { id: 'tzintuk_declined', label: 'קבלת צינתוקים לא אושרה' },
   { id: 'thanks', label: 'אישור: ההרשמה נקלטה' },
   { id: 'already', label: 'נרשם כבר' },
   { id: 'fail', label: 'שגיאת שרת (נא להתקשר שוב)' },

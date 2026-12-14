@@ -8,13 +8,14 @@ import { webRegistrationRow, webRegistrationSchema } from '@/lib/matchmaker/conf
 export const dynamic = 'force-dynamic'
 
 const TABLE = 'matchmaker_conference_registrations'
-const ALREADY = 'המספר הזה כבר רשום לכנס.'
+const ALREADY = 'המספר הזה כבר רשום לכינוס.'
 const FAIL = 'תקלה זמנית בשרת. נסו שוב בעוד רגע.'
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   NextResponse.json(body, { status, headers: { ...JSON_HEADERS, ...headers } })
 
-// רישום לכנס השדכנים מהאתר. אותה טבלה ואותו כלל כמו בטלפון: נייד אחד = נרשם אחד.
+// רישום לכינוס מהאתר. אותה טבלה ואותו כלל כמו בטלפון: נייד אחד = נרשם אחד
+// (אילוץ ייחודיות על phone במסד חוסם כפילות גם בשתי שליחות במקביל, מהאתר או מהטלפון).
 export async function POST(request: NextRequest) {
   try {
     return await register(request)
