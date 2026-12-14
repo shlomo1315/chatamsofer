@@ -15,6 +15,8 @@ import {
 } from '@/lib/aidDepartmentV2'
 import { identityFlag, IDENTITY_FLAG_LABEL } from '@/lib/aidWidows'
 import { downloadXlsx, todayStamp } from '@/lib/downloadXlsx'
+import BankAccountFields from '@/components/ui/BankAccountFields'
+import { BANK_REQUIRED_MSG, EMPTY_BANK, bankErrors, type AidBank, type BankField } from '@/lib/aidBank'
 
 export type AidRow = AidRowForMail & {
   status: string
@@ -223,6 +225,8 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
       <div className="ph">
         <div><h1>מחלקת סיוע</h1><p>בקשות סיוע מצאצאים רשומים ומפונים מהקישור</p></div>
         <div className="acts">
+          {/* 🔴 14.12.2026: הזנת בקשה במשרד — אותו טופס בדיוק, בלי אימות קוד ובלי חתימה, ומסומנת "הוזנה במשרד" */}
+          <a className="btn pri" href="/medical/new?office=1" target="_blank" rel="noopener" title="פותח את טופס הבקשה המלא להזנה בשם המבקש">+ בקשה חדשה</a>
           <button className="btn" onClick={copyLink}><AidIcon name="link" />{copied ? 'הקישור הועתק' : 'העתק קישור להגשה'}</button>
           <a className="btn" href="/shared/aid" target="_blank" rel="noopener" title="דף לקריאה בלבד, מוגן בסיסמה (נקבעת בהגדרות)"><AidIcon name="link" />קישור צפייה</a>
           <button className="btn" onClick={exportList} disabled={exporting || list.length === 0}>
@@ -359,6 +363,16 @@ function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onCl
   const [sendMail, setSendMail] = useState(true)
   const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(EDIT_FIELDS.map(f => [f.key, String(r[f.key] ?? '')])))
   const [gc, setGc] = useState(isGrandchild(r))
+  // 🔴 14.12.2026: עריכת הבקשה עצמה, לא רק פרטי המבקש
+  const [reqv, setReqv] = useState(() => ({
+    aid_type: String(r.aid_type ?? 'medical'), requested_amount: r.requested_amount != null ? String(r.requested_amount) : '',
+    reason: String(r.reason ?? ''), referrer: String(r.referrer ?? ''),
+  }))
+  const [bank, setBank] = useState<AidBank>(() => {
+    const k = (r.applicant_details?.bank ?? null) as Partial<AidBank> | null
+    return k ? { ...EMPTY_BANK, bankCode: String(k.bankCode ?? ''), branchCode: String(k.branchCode ?? ''), branchName: String(k.branchName ?? ''), account: String(k.account ?? '') } : EMPTY_BANK
+  })
+  const [bankTouched, setBankTouched] = useState<Partial<Record<BankField, boolean>>>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const hasMail = !!(r.applicant_email || r.beneficiary?.email)
@@ -374,7 +388,7 @@ function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onCl
       <h5>ניהול הבקשה</h5>
       <div className="mgbtns">
         {r.status !== 'rejected' && <button className="btn" onClick={() => setPanel(panel === 'reject' ? null : 'reject')}><AidIcon name="x" />דחיית הבקשה</button>}
-        <button className="btn" onClick={() => setPanel(panel === 'edit' ? null : 'edit')}>עריכת פרטי המבקש</button>
+        <button className="btn" onClick={() => setPanel(panel === 'edit' ? null : 'edit')}>עריכת הבקשה</button>
         <button className="btn no" onClick={() => setPanel(panel === 'delete' ? null : 'delete')}>מחיקת הבקשה</button>
       </div>
 
@@ -411,8 +425,34 @@ function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onCl
               <input className="inp" dir={f.ltr ? 'ltr' : undefined} value={vals[f.key]} onChange={e => setVals({ ...vals, [f.key]: e.target.value })} />
             </div>
           ))}
+          <div className="field">
+            <label>סוג הבקשה</label>
+            <select className="inp" value={reqv.aid_type} onChange={e => setReqv({ ...reqv, aid_type: e.target.value })}>
+              {REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label>סכום מבוקש (₪)</label>
+            <input className="inp" dir="ltr" inputMode="numeric" value={reqv.requested_amount} onChange={e => setReqv({ ...reqv, requested_amount: e.target.value.replace(/[^\d]/g, '') })} />
+          </div>
+          <div className="field">
+            <label>תיאור הבקשה</label>
+            <textarea className="inp" rows={5} value={reqv.reason} onChange={e => setReqv({ ...reqv, reason: e.target.value })} style={{ width: '100%' }} />
+          </div>
+          <div className="field">
+            <label>הרב הממליץ</label>
+            <input className="inp" value={reqv.referrer} onChange={e => setReqv({ ...reqv, referrer: e.target.value })} />
+          </div>
+          <div className="field">
+            <label>פרטי חשבון הבנק</label>
+            <BankAccountFields value={bank} onChange={setBank}
+              errors={Object.fromEntries(Object.entries(bankErrors(bank)).filter(([f]) => bankTouched[f as BankField]))}
+              onTouch={f => setBankTouched(t => ({ ...t, [f]: true }))} />
+          </div>
           <button className="btn pri" disabled={busy} onClick={() => run(async () => {
-            await post('/api/admin/financial-aid/update', { id: r.id, fields: vals, claimed_descendant: gc })
+            const bad = Object.keys(bankErrors(bank)) as BankField[]
+            if (bad.length) { setBankTouched(t => ({ ...t, ...Object.fromEntries(bad.map(b => [b, true])) })); throw new Error(BANK_REQUIRED_MSG) }
+            await post('/api/admin/financial-aid/update', { id: r.id, fields: vals, claimed_descendant: gc, request: { ...reqv, bank } })
             onDone()
           })}>{busy ? 'שומר…' : 'שמירת השינויים'}</button>
         </div>

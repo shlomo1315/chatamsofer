@@ -5,6 +5,8 @@ import { rateLimit, clientIp } from '@/lib/rateLimit'
 import { isDepartmentAccessible, departmentClosedMessage } from '@/lib/departmentGates'
 import { resolveBeneficiaryByEnteredId } from '@/lib/portalBeneficiary'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
+import { requirePermission } from '@/lib/apiAuth'
+import { logActivity } from '@/lib/activityLog'
 import { verifyVerifyToken } from '@/lib/verifyToken'
 import { NEED, ID_CARD_DOC, TREATMENT_INVOICE_DOC, isOptionalDoc, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
 import {
@@ -62,10 +64,16 @@ export async function POST(request: NextRequest) {
   // קישור האלמנות והיתומים (/aid/widows) הוא אותו תור סיוע,
   const widows = request.nextUrl.searchParams.get('variant') === WIDOWS_VARIANT
   const gate = 'financial_aid'
-  if (!(await isDepartmentAccessible(gate, request.nextUrl.searchParams.get('preview')))) {
+  // 🔴 14.12.2026: ?office=1 — הזנה במשרד בשם המבקש. רק צוות עם הרשאת הוספה בסיוע.
+  // בלי אימות טלפון/מייל בקוד, בלי חתימה ובלי מגבלות קצב; המקור נשמר "admin" (הוזנה במשרד).
+  const officeAsked = request.nextUrl.searchParams.get('office') === '1'
+  const staff = officeAsked ? await requirePermission('financial_aid', 'add') : null
+  if (officeAsked && !staff) return NextResponse.json({ error: 'אין הרשאה להזנת בקשה במשרד' }, { status: 403 })
+  const office = !!staff
+  if (!office && !(await isDepartmentAccessible(gate, request.nextUrl.searchParams.get('preview')))) {
     return NextResponse.json({ error: departmentClosedMessage(gate), departmentClosed: true }, { status: 403 })
   }
-  if (!rateLimit(`medical-submit-ip:${clientIp(request)}`, 5, 60 * 60 * 1000)) {
+  if (!office && !rateLimit(`medical-submit-ip:${clientIp(request)}`, 5, 60 * 60 * 1000)) {
     return NextResponse.json({ error: 'נשלחו יותר מדי בקשות. נסה שוב מאוחר יותר.' }, { status: 429 })
   }
   const admin = getAdminClient()
@@ -134,17 +142,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'בבקשה לחתונת יתומים חובה לצרף הזמנה לחתונה.' }, { status: 400 })
   }
   // הצהרת פרטיות וחתימה על המסך: חובה בכל הגשה מהאשף
-  if (str(form, 'privacy_consent') !== '1') {
+  if (!office && str(form, 'privacy_consent') !== '1') {
     return NextResponse.json({ error: 'יש לאשר את ההצהרה ואת מדיניות הפרטיות.' }, { status: 400 })
   }
-  const signature = files(form, 'signature')[0]
-  if (!signature || signature.size > SIGNATURE_MAX
-    || !fileSignatureMatches('png', new Uint8Array(await signature.slice(0, 16).arrayBuffer()))) {
+  const signature = files(form, 'signature')[0] as File | undefined
+  if ((!office || signature) && (!signature || signature.size > SIGNATURE_MAX
+    || !fileSignatureMatches('png', new Uint8Array(await signature.slice(0, 16).arrayBuffer())))) {
     return NextResponse.json({ error: 'יש לחתום על הבקשה.' }, { status: 400 })
   }
   const all = [
     ...wizard,
-    { f: new File([signature], 'signature.png', { type: 'image/png' }), kind: 'other' as const, label: SIGNATURE_DOC },
+    ...(signature ? [{ f: new File([signature], 'signature.png', { type: 'image/png' }), kind: 'other' as const, label: SIGNATURE_DOC }] : []),
     ...files(form, 'id_card').map(f => ({ f, kind: 'id_card' as const, label: ID_CARD_DOC })),
     ...files(form, 'medical').map(f => ({ f, kind: 'medical' as const, label: '' })),
   ]
@@ -153,7 +161,7 @@ export async function POST(request: NextRequest) {
   if (idCount > 1 || all.length > MEDICAL_MAX_DOCS + 5) {
     return NextResponse.json({ error: 'יותר מדי מסמכים בבקשה אחת' }, { status: 400 })
   }
-  if (input.idNumber.length >= 5 && !rateLimit(`medical-submit-id:${input.idNumber}`, 3, 24 * 60 * 60 * 1000)) {
+  if (!office && input.idNumber.length >= 5 && !rateLimit(`medical-submit-id:${input.idNumber}`, 3, 24 * 60 * 60 * 1000)) {
     return NextResponse.json({ error: 'כבר נשלחו בקשות עבור מספר זה. נסה שוב מחר.' }, { status: 429 })
   }
 
@@ -165,14 +173,14 @@ export async function POST(request: NextRequest) {
     : null)
   const descendant = !!ben
   // 🔴 06.12 (שלמה): צאצא שנשלח אליו בירור ולא טיפל בו ("ממתין לתיקון") — אין הגשת בקשות.
-  if (ben && await awaitingFixById(admin, ben.id)) {
+  if (!office && ben && await awaitingFixById(admin, ben.id)) {
     return NextResponse.json({ error: AWAITING_FIX_MESSAGE, awaitingFix: true }, { status: 403 })
   }
   // 🔴 13.12.2026 (שלמה): בקשה אחת בשנה לכל מספר זהות
   const yb = await findAidYearBlock(admin, input.idNumber)
   if (yb) return NextResponse.json({ error: yearBlockMessage(yb), yearBlock: yb }, { status: 409 })
   // לא רשום באיגוד: הטלפון והמייל חייבים להיות מאומתים בקוד, כמו ברישום הרגיל
-  if (!descendant && !forOther) {
+  if (!descendant && !forOther && !office) {
     if (!verifyVerifyToken(str(form, 'phone_verify_token', 400), 'phone', input.phone)) {
       return NextResponse.json({ error: 'יש לאמת את מספר הטלפון בקוד שנשלח אליו.' }, { status: 400 })
     }
@@ -257,7 +265,7 @@ export async function POST(request: NextRequest) {
   const income = form.has('income') ? sanitizeIncome(json(form, 'income')) : null
   const fields = {
     beneficiary_id: ben?.id ?? null,
-    source: 'public',
+    source: office ? 'admin' : 'public',
     is_descendant: descendant && claimed && input.relation !== 'not_descendant',
     aid_type: input.aidType,
     relation: input.relation || null,
@@ -314,5 +322,8 @@ export async function POST(request: NextRequest) {
     if (de) await admin.from('financial_aid_documents').insert(docs.map(({ label: _l, ...d }) => ({ ...d, kind: d.kind === 'other' ? 'medical' : d.kind })))
   }
 
+  if (office && staff) {
+    await logActivity(admin, { userId: staff.userId, action: 'financial_aid_created', entityType: 'financial_aid_request', entityId: row.id, details: { request_no: row.request_no ?? null, office: true } })
+  }
   return NextResponse.json({ ok: true, requestNo: row.request_no ?? null })
 }
