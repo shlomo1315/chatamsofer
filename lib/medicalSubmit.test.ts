@@ -3,9 +3,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
 const remove = vi.fn(async () => ({ error: null }))
 const upload = vi.fn(async () => ({ error: null }))
+const inserts: unknown[] = []
+// הזנה במשרד: איש צוות מחובר עם הרשאת הוספה בסיוע (ברירת מחדל: אין)
+const staffState = vi.hoisted(() => ({ staff: null as null | { userId: string } }))
+vi.mock('@/lib/apiAuth', () => ({ requirePermission: async () => staffState.staff }))
+vi.mock('@/lib/activityLog', () => ({ logActivity: async () => {} }))
+vi.mock('@/lib/govData', () => ({ isKnownCity: async () => true }))
 const admin = {
   storage: { from: () => ({ upload, remove, getPublicUrl: (p: string) => ({ data: { publicUrl: `https://x/${p}` } }) }) },
-  from: () => ({ insert: () => ({ select: () => ({ single: async () => ({ data: null, error: { message: 'boom' } }) }) }) }),
+  from: () => ({ insert: (p: unknown) => { inserts.push(p); return { select: () => ({ single: async () => ({ data: null, error: { message: 'boom' } }) }) } } }),
 }
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => admin }))
 vi.mock('@/lib/departmentGates', () => ({ isDepartmentAccessible: async () => true, departmentClosedMessage: () => '' }))
@@ -320,6 +326,39 @@ describe('הגשת בקשה ציבורית', () => {
     }
     // בנק הדואר אינו במאגר הסניפים: מספר סניף מוקלד מתקבל
     expect((await post(full(MEDA, { bank: JSON.stringify({ bankCode: '9', branchCode: '1', account: '12345678' }) }), '6.9.3.1')).status).toBe(500)
+  })
+})
+
+describe('🔴 14.12: הזנת בקשה במשרד (?office=1)', () => {
+  const office = (form: FormData) => POST({ nextUrl: new URL('http://x/api/medical/submit?office=1'), headers: new Headers({ 'x-forwarded-for': '10.0.0.1' }), cookies: { get: () => undefined }, formData: async () => form } as never)
+  const form = () => {
+    const f = new FormData()
+    f.set('id_number', '123456782'); f.set('phone', '0501234567'); f.set('email', 'x@example.com')
+    f.set('reason', 'צריך סיוע'); f.set('aid_type', 'medical')
+    f.set('answers', NO_ANSWERS); f.set('contacts', contactsJson(RABBI)); f.set('bank', BANK)
+    f.append('medical', new File([PDF_BYTES], 'a.pdf'))
+    f.set('full_name', 'ישראל ישראלי'); f.set('birth_date', '1980-01-01'); f.set('marital_status', 'נשואים'); f.set('address', 'רחוב 1'); f.set('city', 'בני ברק')
+    f.append('id_card', new File([PDF_BYTES], 'id.pdf'))
+    addRecommendation(f)
+    return f
+  }
+  beforeEach(() => { process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://x'; process.env.SUPABASE_SERVICE_ROLE_KEY = 'k'; inserts.length = 0; registry.found = false })
+  afterEach(() => { staffState.staff = null; registry.found = true })
+
+  it('בלי איש צוות מחובר — נחסם', async () => {
+    expect((await office(form())).status).toBe(403)
+    expect(inserts).toHaveLength(0)
+  })
+  it('צוות: בלי קוד אימות ובלי חתימה, נשמר כ"הוזנה במשרד"', async () => {
+    staffState.staff = { userId: 'u1' }
+    const res = await office(form())
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(500) // הגיע לשמירה (מדומה ככישלון)
+    expect((inserts[0] as { source?: string }).source).toBe('admin')
+  })
+  it('גם בצוות — בלי בנק נדחה', async () => {
+    staffState.staff = { userId: 'u1' }
+    const f = form(); f.delete('bank')
+    expect((await office(f)).status).toBe(400)
   })
 })
 
