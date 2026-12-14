@@ -1,0 +1,7 @@
+/* דף הרישום לכינוס ההורים של הגפן: לוגו הגפן במקום סמל בית החתם סופר */
+.kenes{position:relative}
+.kenes-bsd{position:absolute;top:12px;inset-inline-start:16px;font-size:13px;color:var(--ink-s)}
+.kenes-logo{display:block;width:100%;max-width:360px;height:auto;margin:8px auto 24px}
+.kenes .mm-done .kenes-bsd-in{margin:0;font-size:13px;color:var(--ink-s)}
+@media (min-width:768px){.kenes-logo{max-width:420px;margin-top:0}}
+.kenes-again{background:none;border:0;padding:8px;color:var(--navy);text-decoration:underline;font-size:14px;cursor:pointer}

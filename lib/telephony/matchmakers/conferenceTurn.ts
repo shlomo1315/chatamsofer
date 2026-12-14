@@ -1,6 +1,8 @@
 // רישום לכנס השדכנים בטלפון — לוגיקה טהורה (בלי מסד). הזרימה קבועה, וכל פנייה היא צעד אחד:
-// נייד (הקשה, # = הנייד שממנו התקשרו) ← שם (הקלטה) ← עיר (הקלטה) ← תקנון (1 לאישור) ← שמירה.
-// השלב הבא הוא הראשון שעוד אין לו תשובה ב-REQUEST המצטבר. שורה נשמרת רק אחרי אישור התקנון.
+// נייד (הקשה, # = הנייד שממנו התקשרו) ← שם (הקלטה) ← עיר (הקלטה) ← תקנון (1 לאישור)
+// ← אישור צינתוקים (1 לאישור) ← שמירה.
+// השלב הבא הוא הראשון שעוד אין לו תשובה ב-REQUEST המצטבר. שורה נשמרת רק אחרי שני האישורים.
+// 14.12: אישור הצינתוקים חובה, כמו באתר: מיקום הכינוס וזמנו נמסרים בצינתוק ובהודעה קולית.
 // כל הודעה מושמעת מההקלטה ששלמה העלה (VoiceMap), ואם אין, מהטקסט הזמני.
 import { hangup } from '../modules'
 import { voiceFiles, type TlVoiceState, type VoiceId, type VoiceMap } from '@/lib/matchmaker/conferenceVoices'
@@ -16,6 +18,8 @@ export const ASK_CITY = 'הקלט בקול ברור את עיר המגורים �
 export const TERMS_DEFAULT = 'כאן יוקרא תקנון הכנס.'
 export const TERMS_CONFIRM = 'לאישור התקנון הקישו 1.'
 export const NOT_APPROVED = 'התקנון לא אושר, ולכן ההרשמה לא נקלטה. שלום'
+export const TZINTUK_CONFIRM = 'פרטי הכינוס, מיקומו וזמנו, יימסרו לכם בצינתוק ובהודעה קולית לנייד. לאישור קבלת צינתוקים והודעות מהמערכת הקישו 1.'
+export const TZINTUK_DECLINED = 'לא אושרה קבלת צינתוקים מהמערכת, ולכן ההרשמה לא נקלטה. שלום'
 export const THANKS = 'ההרשמה נקלטה בהצלחה. שלום'
 export const ALREADY = 'נרשמת כבר במערכת בהצלחה. שלום'
 export const FAIL = 'שגיאת שרת. נא להתקשר שוב מאוחר יותר'
@@ -24,7 +28,7 @@ export const FAIL = 'שגיאת שרת. נא להתקשר שוב מאוחר יו
 export const VOICE_TEXTS: Record<VoiceId, string> = {
   intro: INTRO, ask_mobile: ASK_MOBILE, bad_mobile: BAD_MOBILE, no_caller: NO_CALLER, give_up: GIVE_UP,
   ask_name: ASK_NAME, ask_city: ASK_CITY, terms: TERMS_DEFAULT, terms_confirm: TERMS_CONFIRM,
-  not_approved: NOT_APPROVED, thanks: THANKS, already: ALREADY, fail: FAIL,
+  not_approved: NOT_APPROVED, tzintuk_confirm: TZINTUK_CONFIRM, tzintuk_declined: TZINTUK_DECLINED, thanks: THANKS, already: ALREADY, fail: FAIL,
 }
 
 /** ההקלטות של השיחה: המפה השמורה, ומה כבר הועלה לשלוחה שממנה פונים (ext = PBXextensionId). */
@@ -104,6 +108,19 @@ export function conferenceTurn(params: TlParams, callerPhone: string, voices: Vo
   }
   if (String(terms).trim() !== '1') return { mobile, result: bye(voices, 'not_approved') }
 
-  // 5. אושר: שמירה וסיום
+  // 5. אישור קבלת צינתוקים והודעות קוליות: הקשה על 1
+  const tzintuk = params.tzintuk
+  if (tzintuk === undefined) {
+    return {
+      mobile,
+      result: {
+        type: 'simpleMenu', name: 'tzintuk', enabledKeys: '1', times: 2, timeout: 8, errorReturn: 'ERROR',
+        files: msg(voices, 'tzintuk_confirm'),
+      },
+    }
+  }
+  if (String(tzintuk).trim() !== '1') return { mobile, result: bye(voices, 'tzintuk_declined') }
+
+  // 6. אושר: שמירה וסיום
   return { mobile, save: { mobile, nameAudio, cityAudio, nameFileId: fileIdOf(params, 'name'), cityFileId: fileIdOf(params, 'city') }, result: bye(voices, 'thanks') }
 }

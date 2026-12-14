@@ -1,10 +1,10 @@
-// רישום לכנס השדכנים דרך האתר (בנוסף לטלפון). נשמר לאותה טבלה, matchmaker_conference_registrations,
+// רישום לכינוס ההורים של הגפן (בתקופת השידוכים) דרך האתר (בנוסף לטלפון). נשמר לאותה טבלה, matchmaker_conference_registrations,
 // כך שנרשמי האתר והטלפון מופיעים יחד בלשונית "נרשמים".
 //   • call_id = "web:<uuid>" מסמן שהרישום הגיע מהאתר (בטלפון זה מזהה השיחה בטכנוליין).
 //   • השם והעיר מוקלדים, ולכן נכנסים ישר ל-name_text / city_text, ו-transcribed_at ממולא
 //     כדי שהתמלול ברקע ידלג על השורה. היא מגיעה למסך במצב "לבדיקה".
-//   • terms_accepted_at (חובה בטבלה) = זמן ההרשמה. כרגע אין תקנון באתר; כשיתווסף בהגדרות,
-//     הטופס יציג אותו ויחייב אישור לפני השליחה.
+//   • terms_accepted_at (חובה בטבלה) = זמן ההרשמה, שבו סומן האישור לקבלת צינתוקים והודעות קוליות.
+//     האישור חובה: מיקום הכינוס וזמנו נמסרים בצינתוק, ובלי האישור אין הרשמה.
 import { z } from 'zod'
 
 export const WEB_CALL_PREFIX = 'web:'
@@ -24,11 +24,14 @@ const text = (label: string) => z.string({ error: `נא למלא ${label}` })
   .transform((s) => s.replace(/\s+/g, ' ').trim())
   .pipe(z.string().min(2, `נא למלא ${label}`).max(100, `${label} ארוך מדי`))
 
+export const CONSENT_REQUIRED = 'נא לסמן את האישור לקבלת צינתוקים מהמערכת. כך נמסור לכם את מיקום הכינוס וזמנו.'
+
 export const webRegistrationSchema = z.object({
   phone: z.unknown().transform(normalizeMobile)
     .pipe(z.string().regex(/^05\d{8}$/, 'מספר הנייד צריך להיות עשר ספרות שמתחילות ב-05')),
   name: text('שם מלא'),
   city: text('עיר מגורים'),
+  consent: z.unknown().refine((v) => v === true, { message: CONSENT_REQUIRED }),
 })
 
 export type WebRegistration = z.infer<typeof webRegistrationSchema>
