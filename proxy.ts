@@ -56,7 +56,22 @@ function matchmakerHostGate(request: NextRequest): NextResponse | null {
   return isPortalPath ? new NextResponse('לא נמצא', { status: 404 }) : null
 }
 
+// 🔴 14.12: קישור הרישום לכינוס הופץ בכתובת של CloudFront (d260sn85dgq6nx.cloudfront.net/kenes).
+// נטפרי מעביר את הדף אבל חוסם כל שליחה (POST) לדומיין cloudfront.net ומחזיר 418, ולכן הנרשמים
+// ראו "הבקשה נחסמה בדרך". מפנים את דף הכינוס לדומיין הראשי, שבו השליחה עוברת בנטפרי.
+const MAIN_SITE = 'https://chasamsofer.co.il'
+function kenesHostRedirect(request: NextRequest): NextResponse | null {
+  const host = (request.headers.get('host') || '').split(':')[0].toLowerCase()
+  const path = request.nextUrl.pathname
+  if (!host.endsWith('.cloudfront.net')) return null
+  if (path !== '/kenes' && !path.startsWith('/kenes/')) return null
+  if (request.method !== 'GET' && request.method !== 'HEAD') return null
+  return NextResponse.redirect(`${MAIN_SITE}${path}${request.nextUrl.search}`, 307)
+}
+
 export async function proxy(request: NextRequest) {
+  const kenes = kenesHostRedirect(request)
+  if (kenes) return kenes
   const gate = matchmakerHostGate(request)
   if (gate) return gate
   // מצב תחזוקה: כניסה, הרשמה ואימות מחזירים 503 גם מצד השרת (לא רק הסתרה בממשק)
