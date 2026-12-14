@@ -2827,6 +2827,10 @@ export interface AidManagerMailData {
   secretaryNote?: string | null
   /** פרטי חשבון הבנק לתשלום, בשורה אחת */
   bankLine?: string | null
+  /** נכד החת"ס לפי התשובה בטופס. בלי ערך: לפי sourceLabel */
+  grandchild?: boolean
+  /** סדר הדורות מהחתם סופר ועד ההורה (lib/aidLineage) */
+  lineage?: string[] | null
   /** שורה אישית שהמזכירות הוסיפה למנהל לפני השליחה (מתחת לקו) */
   personalNote?: string | null
   reminder?: boolean
@@ -2837,17 +2841,25 @@ export const AID_FROM = 'מחלקת סיוע - היכל החתם סופר'
 const aidMoney = (n: number | null | undefined, c?: unknown) => aidMoneyFmt(n, c)
 
 // 🔴 13.12.2026 (בקשת המשתמש): מייל רגיל לחלוטין — בלי shell, לוגו, צבעים או טבלאות.
-// נראה כמו מכתב בקשה של אדם פרטי ממייל פרטי, עם המסמכים מצורפים. אחרי קו מפריד
-// שורת הסבר קצרה למנהל איך עונים — בלעדיה פענוח התשובה ("מאושר 6000") לא יעבוד.
+// נראה כמו מכתב בקשה של אדם פרטי ממייל פרטי, עם המסמכים מצורפים.
+// 🔴 14.12.2026 (בקשת שמרלר): נכד/לא נכד מודגש בגוף המכתב + סדר הדורות ממוספר,
+// פרטי הבנק אחרי החתימה והת"ז, ובלי שורת ההוראות "לתשובה משיבים..." בסוף.
 export function financialAidManagerEmail(d: AidManagerMailData): BuiltEmail {
   const subject = `${d.reminder ? 'תזכורת: ' : ''}בקשת סיוע - ${d.name}`
   const e = (t: string) => escapeHtml(t)
+  const grandchild = d.grandchild ?? d.sourceLabel === 'נכד החת"ס'
   const lines: string[] = []
   if (d.reminder) lines.push('תזכורת: הבקשה עדיין ממתינה לתשובתך.', '')
   lines.push('שלום רב,', '')
   lines.push(`שמי ${e(d.name)}${d.age != null ? `, בן ${d.age}` : ''}.`)
   if (d.address) lines.push(`כתובת: ${e(d.address)}`)
-  lines.push(`אני פונה בבקשת סיוע (${e(d.reasonLabel)})${d.requested ? ` בסך ${aidMoney(d.requested)}` : ''}.`)
+  if (grandchild) {
+    lines.push('', '<b>אני נכד החתם סופר.</b>')
+    if (d.lineage?.length) lines.push('להלן סדר הדורות שלנו עד החתם סופר:', ...d.lineage.map((n, i) => `${i + 1}. ${e(n)}`))
+  } else {
+    lines.push('', '<b>הננו להדגיש: אנחנו לא צאצאים של החתם סופר.</b>')
+  }
+  lines.push('', `אני פונה בבקשת סיוע (${e(d.reasonLabel)})${d.requested ? ` בסך ${aidMoney(d.requested)}` : ''}.`)
   if (d.story) lines.push('', ...e(d.story).split('\n'))
   const fam = [d.wife ? `אשתי: ${e(d.wife)}` : '', d.kidsLine ? `ילדים: ${e(d.kidsLine)}` : ''].filter(Boolean)
   if (fam.length) lines.push('', ...fam)
@@ -2855,14 +2867,16 @@ export function financialAidManagerEmail(d: AidManagerMailData): BuiltEmail {
   if (d.perCapitaLine) inc.push(`לנפש: ${e(d.perCapitaLine)}`)
   if (inc.length) lines.push('', 'הכנסות בחודש:', ...inc)
   if (d.referrer) lines.push('', `הרב הממליץ: ${e(d.referrer)}`)
-  if (d.bankLine) lines.push('', `פרטי חשבון לתשלום: ${e(d.bankLine)}`)
   lines.push('', d.docNames.length ? `מצורפים: ${d.docNames.map(e).join(', ')}` : 'אין מסמכים מצורפים.')
   lines.push('', 'בתודה,', e(d.name), `ת.ז. <span dir="ltr">${e(d.idMasked)}</span>`)
-  lines.push('', '--')
-  lines.push(e(d.sourceLabel) + (d.previous ? ` · הגיש בעבר: ${e(d.previous)}` : ''))
-  if (d.secretaryNote) lines.push(`הערת המזכירות: ${e(d.secretaryNote)}`)
-  if (d.personalNote?.trim()) lines.push(...e(d.personalNote.trim()).replace(/\r/g, '').split('\n'))
-  lines.push('לתשובה משיבים למייל הזה: "מאושר" והסכום (למשל מאושר 6000), או "לא מאושר".')
+  lines.push(`פרטי חשבון הבנק: ${d.bankLine ? e(d.bankLine) : 'לא נמסרו בבקשה'}`)
+  // מתחת לקו: רק מה שהמזכירות צריכה למסור (נכד/לא נכד כבר מודגש בגוף המכתב)
+  const foot = [
+    [d.sourceLabel === 'הוזנה במשרד' ? 'הוזנה במשרד' : '', d.previous ? `הגיש בעבר: ${e(d.previous)}` : ''].filter(Boolean).join(' · '),
+    d.secretaryNote ? `הערת המזכירות: ${e(d.secretaryNote)}` : '',
+    ...(d.personalNote?.trim() ? e(d.personalNote.trim()).replace(/\r/g, '').split('\n') : []),
+  ].filter(Boolean)
+  if (foot.length) lines.push('', '--', ...foot)
   return { subject, html: `<div dir="rtl">${lines.join('<br>\n')}</div>` }
 }
 
