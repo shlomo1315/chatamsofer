@@ -263,11 +263,10 @@ async function cardForMember(k: Kit, dist: CardDist, ben: Member, firstLead: TlF
   }
   const rec = await getRecipient(dist.id, ben.id, 'id, center_id, approval_status, card_number, load_status')
   if (!rec) return stop('not_found')
-  // 🔴 06.12 (שלמה): מצב הכרטסת גובר על שורת החלוקה — מי שנדחה או שסדר הדורות שלו
-  // עדיין בבדיקה לא משייך כרטיס, גם אם קיבל שובר.
+  // 🔴 06.12 (שלמה): מצב הכרטסת גובר על שורת החלוקה — מי שנדחה לא משייך כרטיס, גם אם קיבל שובר.
+  // 🔓 14.12 (שלמה): משפחה בבדיקה מעמיקה כן משייכת וטוענת בחנוכה — נשארת בבדיקה מעמיקה.
   if (ben.eligibility_status === 'rejected') return stop('family_rejected')
   if (isAwaitingFix(ben)) return stop('awaiting_fix')
-  if (ben.eligibility_status === 'deep_review') return stop('card_deep_review')
   if (rec.approval_status !== 'approved') return stop('pending_approval')
   if (!rec.center_id) return stop('card_no_center')
   if (await isCenterPostponed(dist.id, rec.center_id)) return stop('center_postponed')
