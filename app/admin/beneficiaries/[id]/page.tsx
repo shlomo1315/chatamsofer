@@ -50,6 +50,7 @@ import { isNodeVerified } from '@/lib/lineageDeviation'
 import { genColorByRef, deviatingGensByRef, chainRefLookup } from '@/lib/lineageApprovedColor'
 import { getApprovedRefLookup } from '@/lib/lineageApprovedRef'
 import { earlyLineageGate, isAutoDeepReason, loadApprovedRefStrict } from '@/lib/earlyLineageGate'
+import { isFamilyEarlyEditReason } from '@/lib/familyLineageEdit'
 import { isChildMarried, isChildSingle } from '@/lib/childDuplicateMessage'
 import { babiesOf } from '@/lib/babyNames'
 import { MIN_GENERATIONS } from '@/lib/minGenerations'
@@ -888,6 +889,10 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
               {/* ⚠️ מאז #784 השער שומר את הסיבה שלו באותו שדה — היא אינה הערת מזכיר. */}
               {(() => {
                 const reason = (beneficiary as { deep_review_reason?: string | null }).deep_review_reason
+                // 🔴 15.12 — המשפחה שינתה בעצמה את אחד מחמשת הדורות הראשונים (lib/familyLineageEdit)
+                if (isFamilyEarlyEditReason(reason)) {
+                  return <><span className="font-semibold">המשפחה תיקנה בעצמה את סדר הדורות ושינתה את אחד מחמשת הדורות הראשונים.</span> נדרשת בדיקת מנהל. <span className="font-semibold">הסיבה שנרשמה:</span> {reason}</>
+                }
                 if (reason && !isAutoDeepReason(reason)) {
                   return <>המסמכים והפרטים אושרו ע״י המזכירות. סדר היחוס דורש בדיקה מעמיקה. <span className="font-semibold">הערת המזכיר:</span> {reason}</>
                 }

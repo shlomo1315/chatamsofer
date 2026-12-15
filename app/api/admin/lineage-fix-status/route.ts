@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
     if (plan.kind === 'apply' && s.sub) {
       const saved = await saveChainFromLink(db, lineageSaveDeps, {
         token: s.sub.token ?? '', root_node_id: s.sub.root_node_id, recipient_name: s.sub.reviewer_name, beneficiary_id: id,
-      }, s.sub.chain, s.approved)
+      }, s.sub.chain, s.approved, { staffReviewed: true })
       if (!saved.ok) return err(saved.error, 500)
       result = saved.applied
         ? { changed: true, status: saved.status, message: saved.status === 'pending' ? 'התיקון הוחל. התיק עבר לממתין לאישור ראשוני.' : 'התיקון הוחל, אבל התיק נשאר בבדיקה מעמיקה מסיבה אחרת.' }
