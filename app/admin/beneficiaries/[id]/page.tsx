@@ -3,7 +3,7 @@ import { guardPage } from '@/lib/pageGuard'
 import { fmtLoanAmount } from '@/lib/loanCurrency'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowRight, Phone, MapPin, Calendar, Users, GitBranch, ChevronLeft, FileText, User, Activity, Baby, CreditCard, Paperclip, Mail, Gift, AlertTriangle, MessageSquare } from 'lucide-react'
+import { ArrowRight, Phone, MapPin, Calendar, Users, GitBranch, ChevronLeft, FileText, User, Activity, Baby, CreditCard, Paperclip, Mail, AlertTriangle, MessageSquare } from 'lucide-react'
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
 import { getDocTypes } from '@/lib/serverDocTypes'
 import { docViewUrl } from '@/lib/docUrl'
@@ -43,6 +43,8 @@ import EmailRow from './EmailRow'
 import ChildrenTable from './ChildrenTable'
 import ChildrenTabPanel from './ChildrenTabPanel'
 import PhoneActivity from './PhoneActivity'
+import BenefitsHistory from './BenefitsHistory'
+import { getBenefitsRows, finishBenefitsHistory } from './benefitsHistoryData'
 import { registrationSourceLabel } from '@/lib/distributionSources'
 import { isNodeVerified } from '@/lib/lineageDeviation'
 import { genColorByRef, deviatingGensByRef, chainRefLookup } from '@/lib/lineageApprovedColor'
@@ -253,7 +255,6 @@ async function getBirthCertificates(beneficiaryId: string): Promise<Record<strin
 
 interface ActivityItem { kind: 'loan' | 'maternity'; id: string; title: string; date: string; status: string }
 
-// היסטוריית פעילות — כל מה שהמשפחה הגישה (הלוואות + לידות) עם תאריך וסטטוס
 // היסטוריית בקשות תיקון/השלמת מסמכים — כל בקשה שנשלחה לצאצא (החדשה ראשונה).
 interface DocsFixRequest {
   id: string
@@ -275,6 +276,8 @@ async function getDocsFixHistory(id: string): Promise<DocsFixRequest[]> {
   return (data ?? []) as DocsFixRequest[]
 }
 
+// בקשות הלוואה ולידה שהוגשו — משמשות את קיצור "בקשות פעילות" שבראש הכרטסת.
+// (התצוגה המלאה שלהן עברה ללשונית "היסטוריית פעילות" — BenefitsHistory.)
 async function getActivity(id: string): Promise<ActivityItem[]> {
   if (!isSupabaseConfigured()) return []
   const supabase = await createClient()
@@ -322,16 +325,6 @@ async function getBirthRequestChildren(id: string): Promise<BirthChild[]> {
   return out
 }
 
-const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
-  pending: { label: 'ממתין לאישור', cls: 'bg-amber-100 text-amber-800' },
-  active: { label: 'מאושר', cls: 'bg-green-100 text-green-800' },
-  approved: { label: 'מאושר', cls: 'bg-green-100 text-green-800' },
-  completed: { label: 'הושלם', cls: 'bg-slate-100 text-slate-700' },
-  rejected: { label: 'לא מאושר', cls: 'bg-red-100 text-red-800' },
-  cancelled: { label: 'לא מאושר', cls: 'bg-red-100 text-red-800' },
-  defaulted: { label: 'לא מאושר', cls: 'bg-red-100 text-red-800' },
-}
-
 export default async function BeneficiaryDetailPage({ params }: { params: Promise<{ id: string }> }) {
   await guardPage('beneficiaries')
   const { id } = await params
@@ -341,7 +334,7 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
   // ⚠️ ביצועים: כל השאילתות במקביל, כולל עץ הדורות (lineage_nodes אינו תלוי
   // ב-beneficiary — רק העיבוד שלו). קודם עץ הדורות נשלף *אחרי* ה-Promise.all
   // = סבב רשת נוסף שהאיט את פתיחת הכרטסת. עכשיו הכל בסבב אחד.
-  const [beneficiary, birthCerts, activity, allNodes, docsFixHistory, docTypeOpts, birthKids] = await Promise.all([
+  const [beneficiary, birthCerts, activity, allNodes, docsFixHistory, docTypeOpts, birthKids, benefitsRows] = await Promise.all([
     getBeneficiary(id),
     getBirthCertificates(id),
     getActivity(id),
@@ -349,7 +342,10 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
     getDocsFixHistory(id),
     getDocTypes(),
     getBirthRequestChildren(id),
+    getBenefitsRows(id),
   ])
+  // קובץ הגמ"ח תלוי בת"ז של הצאצא — שאילתה אחת קטנה אחרי שיש beneficiary.
+  const benefits = beneficiary ? await finishBenefitsHistory(benefitsRows, beneficiary) : null
   // מפת מפתח→תווית להמרת required_docs לשמות קריאים בבאנר
   const docLabelMap: Record<string, string> = Object.fromEntries(docTypeOpts.map(o => [o.value, o.label]))
   const typedChain = Array.isArray(beneficiary?.lineage_chain)
@@ -783,100 +779,14 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
   )
 
   // ── Tab: היסטוריית פעילות ──
-  const activityTab = activity.length === 0 ? (
-    <Card><p className="text-center text-slate-400 text-sm py-6">אין פעילות רשומה למשפחה זו</p></Card>
-  ) : (
-    <Card padding="none">
-      <div className="divide-y divide-slate-100">
-        {activity.map(item => {
-          const badge = STATUS_BADGE[item.status] ?? { label: item.status, cls: 'bg-slate-100 text-slate-600' }
-          const Icon = item.kind === 'loan' ? CreditCard : Baby
-          const href = item.kind === 'loan' ? `/admin/loans/${item.id}` : `/admin/maternity/${item.id}`
-          const tone = item.kind === 'loan' ? 'bg-blue-50 text-blue-600' : 'bg-pink-50 text-pink-600'
-          return (
-            <Link key={`${item.kind}-${item.id}`} href={href} className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition-colors">
-              <span className={`flex-shrink-0 w-9 h-9 rounded-xl flex items-center justify-center ${tone}`}><Icon size={17} /></span>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-slate-800 truncate">{item.title}</p>
-                <p className="text-xs text-slate-400 ltr-num">{formatDate(item.date)}</p>
-              </div>
-              <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${badge.cls}`}>{badge.label}</span>
-            </Link>
-          )
-        })}
-      </div>
-    </Card>
-  )
-
-  // ── Tab: הטבות בעבר (מה שסומן בעת ההרשמה) ──
+  // 🔴 15.12 (שלמה): איחוד "הטבות בעבר" + "היסטוריית פעילות" ללשונית אחת —
+  // כל ההטבות בכל המחלקות, מאז הרישום ומלפני המערכת. הבקשות שהוצגו כאן קודם
+  // (הלוואות + תיקי לידה, עם קישור לתיק) כלולות בתוכה עם אותו קישור.
+  // "נושאי עדכונים" מהטופס בתחתית "מלפני המערכת"; "הערות המבקש" נשארו בלשונית שלהן.
   const pb = beneficiary.past_benefits
-  // אילו חגים סומנו — מוצגים כרשימה אנכית (כל חג בשורה) מתחת ל"מענק לקראת החגים"
-  const holidayNames = pb ? ([
-    pb.tishrei_5786 && 'תשרי תשפ"ו',
-    pb.pesach_5786 && 'פסח תשפ"ו',
-    pb.shavuot_5786 && 'שבועות תשפ"ו',
-  ].filter(Boolean) as string[]) : []
-  // פריטי ההטבות הפשוטים (מחרוזת אחת לכל פריט). מענק החגים מטופל בנפרד ברינדור
-  // כי הוא מציג רשימת חגים אנכית ולא מחרוזת בודדת.
-  const pastBenefitItems = pb ? ([
-    pb.recovery_home && 'בית החלמה ליולדות',
-    pb.food_card && 'כרטיס מזון ליולדות',
-    pb.catering && 'קייטרינג מוזל "ויגילו בשמחה"',
-    pb.loan && `הלוואה${pb.loan_amount ? ` — $${pb.loan_amount}` : ''}`,
-    pb.other && `עזרה אחרת${pb.other_details ? ` — ${pb.other_details}` : ''}`,
-  ].filter(Boolean) as string[]) : []
-  // האם יש הטבה כלשהי להצגה (כולל מענק חגים שמטופל בנפרד)
-  const hasAnyPastBenefit = pastBenefitItems.length > 0 || !!(pb && pb.holiday_grant)
-  const pastBenefitsTab = (
-    <Card>
-      <div className="flex items-center gap-2 mb-4">
-        <Gift size={16} className="text-rose-500" />
-        <h2 className="text-xs font-semibold text-slate-500 uppercase">הטבות שהתקבלו בעבר מאיגוד הצאצאים</h2>
-      </div>
-      {!pb ? (
-        <p className="text-center text-slate-400 text-sm py-6">לא מולא מידע על הטבות בעבר בעת ההרשמה</p>
-      ) : (
-        <>
-          {hasAnyPastBenefit ? (
-            <ul className="flex flex-col gap-2">
-              {pastBenefitItems.map((it, i) => (
-                <li key={i} className="flex items-center gap-2.5 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5">
-                  <span className="w-2 h-2 rounded-full bg-rose-400 flex-shrink-0" /> {it}
-                </li>
-              ))}
-              {/* מענק החגים — כותרת ואז כל חג בשורה נפרדת מתחתיה */}
-              {pb.holiday_grant && (
-                <li className="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-2 h-2 rounded-full bg-rose-400 flex-shrink-0" /> מענק לקראת החגים
-                  </div>
-                  {holidayNames.length > 0 && (
-                    <ul className="mt-1.5 mr-4.5 flex flex-col gap-1">
-                      {holidayNames.map((h, i) => (
-                        <li key={i} className="flex items-center gap-2 text-xs text-slate-500">
-                          <span className="w-1.5 h-1.5 rounded-full bg-rose-300 flex-shrink-0" /> {h}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              )}
-            </ul>
-          ) : (
-            <p className="text-sm text-slate-400 py-2">המבקש סימן שלא קיבל הטבות בעבר מאיגוד הצאצאים.</p>
-          )}
-          {pb.update_topics && pb.update_topics.length > 0 && (
-            <div className="mt-4 pt-3 border-t border-slate-100">
-              <h3 className="text-xs font-semibold text-slate-500 mb-2">רשום/ה לקבלת עדכונים שוטפים בנושאים</h3>
-              <ul className="flex flex-wrap gap-1.5">
-                {pb.update_topics.map((t, i) => <li key={i} className="text-xs bg-sand text-navy-dark border border-gold-soft rounded-full px-2.5 py-1">{t}</li>)}
-              </ul>
-            </div>
-          )}
-        </>
-      )}
-    </Card>
-  )
+  const activityTab = benefits
+    ? <BenefitsHistory data={benefits} warnings={benefits.warnings} />
+    : <Card><p className="text-center text-slate-400 text-sm py-6">אין פעילות רשומה למשפחה זו</p></Card>
   // ── Tab: הערות המבקש (past_benefits.notes) — הופרד מטאב "הטבות בעבר" ──
   const requestNotesTab = (
     <Card>
@@ -1043,7 +953,6 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
       <Tabs tabs={[
         { key: 'personal', label: 'פרטים אישיים', accent: 'indigo', icon: <User size={15} />, content: personalTab },
         { key: 'children', label: `ילדים (${kids.length})`, accent: 'emerald', icon: <Users size={15} />, content: childrenTab },
-        { key: 'past_benefits', label: 'הטבות בעבר', accent: 'rose', icon: <Gift size={15} />, content: pastBenefitsTab },
         { key: 'request_notes', label: 'הערות המבקש', accent: 'amber', icon: <FileText size={15} />, content: requestNotesTab },
         // עץ הדורות — מוסתר לאדם חריג (אינו צאצא, אין לו ייחוס)
         ...(isSpecial ? [] : [{ key: 'lineage', label: 'עץ הדורות', accent: 'violet' as const, icon: <GitBranch size={15} />, content: lineageTab }]),
