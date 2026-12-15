@@ -370,6 +370,16 @@ export const NEW_TREE_CSS = `
 .lt .toast.err{background:var(--no)}
 .lt .toast button{border:0;background:var(--gold-2);color:#1b130b;border-radius:9px;padding:5px 12px;font-weight:800;flex:none}
 
+/* 🔴 15.12 (שלמה): "יותר פרוס" — במסך העץ בלבד משחררים את רוחב המקסימום של מעטפת הניהול (1536px). */
+.max-w-screen-2xl:has(.lt){max-width:none}
+@media (min-width:1700px){
+  .lt .work{grid-template-columns:340px minmax(0,1fr);gap:24px}
+  .lt .cd.me{flex-basis:400px}
+  .lt .nb1{flex-basis:260px}
+  .lt .cd.par{width:340px}
+  .lt .kids{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+  .lt .tray{max-width:1100px}
+}
 @media (max-width:1200px){.lt .work{grid-template-columns:260px minmax(0,1fr)}.lt .cd.me{flex-basis:290px}.lt .db{padding:0 10px}.lt .dctx .keys{display:none}}
 @media (max-width:960px){
   .lt{padding:14px 14px 24px}
