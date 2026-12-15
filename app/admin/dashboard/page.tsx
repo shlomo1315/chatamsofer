@@ -237,7 +237,7 @@ export default async function DashboardPage() {
       kvitel:        '/admin/kvitel',
       gilyonot:      '/admin/gilyonot',
       beneficiaries: '/admin/beneficiaries',
-      lineage:       '/admin/lineage',
+      lineage:       '/admin/lineage/new-tree', // 🔴 (15.12) העץ הישן הוסתר
       loans:         '/admin/loans',
       financial_aid: '/admin/financial-aid',
       distributions: '/admin/distributions',
