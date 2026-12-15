@@ -389,7 +389,7 @@ export default function NewTreePage() {
         onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); if (!busy) rowClick(n.id) } }}
         onContextMenu={e => { e.preventDefault(); openMenuAt(n.id, e.clientX, e.clientY) }}>
         <span className="mark"><span className={`dot d-${s}`} /></span>
-        <span className="nm"><span><bdi>{n.name}</bdi></span><small>{countTxt(n.id)}</small></span>
+        <span className="nm"><span className={`t-${s}`}><bdi>{n.name}</bdi></span><small>{countTxt(n.id)}</small></span>
         {!o.noChip && <span className={`chip c-${s}`}>{ST[s]}</span>}
         <button className="more" aria-label={`פעולות על ${shortName(n.name)}`}
           onClick={e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); openMenuAt(n.id, r.right, r.bottom + 4) }}>⋯</button>
@@ -417,7 +417,7 @@ export default function NewTreePage() {
         <span key={c.id} style={{ display: 'contents' }}>
           {i > 0 && <span className="sep">‹</span>}
           <button title={c.name} onClick={() => pick(c.id)} onContextMenu={e => { e.preventDefault(); openMenuAt(c.id, e.clientX, e.clientY) }}>
-            <span className={`dt d-${stOf(c.status)}`} /><i>{c.generation}</i><span>{shortName(c.name)}</span>
+            <span className={`dt d-${stOf(c.status)}`} /><i>{c.generation}</i><span className={`t-${stOf(c.status)}`}>{shortName(c.name)}</span>
           </button>
         </span>
       ))}
@@ -494,7 +494,7 @@ export default function NewTreePage() {
         <section className="card">
           <div className="focus">
             <div className="g">דור {g}</div>
-            <h2><bdi>{cur.name}</bdi></h2>
+            <h2 className={`t-${s}`}><bdi>{cur.name}</bdi></h2>
             <div className="meta">
               <span className={`chip c-${s}`}>{ST[s]}</span>
               <span>{countTxt(cur.id)}</span>
@@ -559,7 +559,7 @@ export default function NewTreePage() {
                 {par ? (
                   <button className="famh" onClick={() => pick(par.id)} onContextMenu={e => { e.preventDefault(); openMenuAt(par.id, e.clientX, e.clientY) }}>
                     <span>
-                      <b><bdi>{par.name}</bdi></b>
+                      <b className={`t-${ps}`}><bdi>{par.name}</bdi></b>
                       <small>דור {gen - 1} · {ST[ps]} · {fmt(kids.length)} ילדים{cl.length ? ` · ${cl.length} הצעות מיזוג` : ''}</small>
                     </span>
                     <span className={`chip c-${ps}`}>{ST[ps]}</span>
@@ -648,7 +648,7 @@ export default function NewTreePage() {
       <>
         <section className="card act" aria-live="polite">
           <div className="lbl">הנבחר · דור {cur.generation}</div>
-          <h2><bdi>{cur.name}</bdi></h2>
+          <h2 className={`t-${s}`}><bdi>{cur.name}</bdi></h2>
           <span className={`chip c-${s}`}>{ST[s]}</span>
           {body}
           <p className="note">
@@ -765,7 +765,7 @@ export default function NewTreePage() {
           el.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - r.height - 8))}px`
           if (!el.contains(document.activeElement)) (el.querySelector('button:not(:disabled)') as HTMLButtonElement | null)?.focus()
         }}>
-        <div className="ch"><bdi>{shortName(n.name)}</bdi><small>דור {n.generation} · {ST[stOf(n.status)]}</small></div>
+        <div className="ch"><bdi className={`t-${stOf(n.status)}`}>{shortName(n.name)}</bdi><small>דור {n.generation} · {ST[stOf(n.status)]}</small></div>
         <button role="menuitem" className="x-ok" disabled={busy || !canApprove} onClick={() => { setMenu(null); void approve(n.id) }}>
           <i>✓</i>אשר{upWait > 1 ? ` (ועוד ${upWait - 1} אבות)` : ''}
         </button>
@@ -809,7 +809,7 @@ export default function NewTreePage() {
               <label key={n.id} className={`opt${n.id === dlg.keepId ? ' on' : ''}`}>
                 <input type="radio" name="keep" checked={n.id === dlg.keepId} disabled={busy}
                   onChange={() => setDlg({ ...dlg, keepId: n.id, name: n.name })} />
-                <span><bdi>{n.name}</bdi><small>{ST[stOf(n.status)]} · {countTxt(n.id)}</small></span>
+                <span><bdi className={`t-${stOf(n.status)}`}>{n.name}</bdi><small>{ST[stOf(n.status)]} · {countTxt(n.id)}</small></span>
                 <button type="button" className="rm" aria-label={`הוצא מהמיזוג: ${n.name}`} disabled={busy || ms.length <= 2}
                   onClick={e => { e.preventDefault(); remove(n.id) }}>×</button>
               </label>
@@ -912,7 +912,7 @@ export default function NewTreePage() {
             <div className="hits">
               {hits.length ? hits.map((h, i) => (
                 <button key={h.id} className={i ? '' : 'on'} onClick={() => { pick(h.id); setQ('') }}>
-                  <bdi>{h.name}</bdi><small>דור {h.generation} · {ST[stOf(h.status)]}</small>
+                  <bdi className={`t-${stOf(h.status)}`}>{h.name}</bdi><small>דור {h.generation} · {ST[stOf(h.status)]}</small>
                 </button>
               )) : <div className="empty">לא נמצא שם כזה. נסו חלק מהשם.</div>}
             </div>

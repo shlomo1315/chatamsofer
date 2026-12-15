@@ -46,7 +46,7 @@ describe('LineageSection — תצוגה ותיקון אחידים', () => {
   it('מציג את השרשרת בעיצוב המדרגות, עם כותרת וכפתור תיקון', async () => {
     await mount()
     expect(host.querySelector('h2')?.textContent).toBe('אילן היוחסין')
-    const names = [...host.querySelectorAll('ol li')].map(li => li.textContent)
+    const names = [...host.querySelectorAll('ol:not([data-ruler]) li')].map(li => li.textContent)
     expect(names).toHaveLength(3)
     expect(names[1]).toContain('הכתב סופר')
     expect(names[2]).toContain('חתן')
@@ -70,7 +70,7 @@ describe('LineageSection — תצוגה ותיקון אחידים', () => {
 
   it('הדור שנכשל בבדיקה מסומן באדום, והשאר ניטרלי', async () => {
     await mount({ failedGen: 3 })
-    const items = [...host.querySelectorAll('ol li')]
+    const items = [...host.querySelectorAll('ol:not([data-ruler]) li')]
     expect(items[2].className).not.toBe(items[1].className)
   })
 

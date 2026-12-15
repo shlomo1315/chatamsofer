@@ -1,4 +1,5 @@
 import s from '@/app/admin/beneficiaries/[id]/LineageChainChips.module.css'
+import LineageRuler from './LineageRuler'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 🔴 התצוגה היחידה של סדר הדורות — בעיצוב של LineageChainChips (הכרטסת בניהול).
@@ -34,7 +35,7 @@ export interface StairGen {
 
 const TONE = { green: '', orange: s.o, red: s.r } as const
 
-const LABEL = { green: 'מאושרים', orange: 'ממתינים', red: 'חריג' } as const
+const LABEL = { green: 'מאושרים', orange: 'ממתינים', red: 'נדחה / חריג' } as const
 const VAR = { green: '--g', orange: '--o', red: '--r' } as const
 
 /** אביו של הדור — שם הבעל בלבד, בלי האשה ובלי תוספות אחרי פסיק. */
@@ -93,6 +94,8 @@ export default function LineageStairs({ gens, framed, action, title, subtitle, c
           {counts.map(({ c, n }) => <span key={c} style={{ '--c': `var(${VAR[c]})` } as React.CSSProperties}><i /><b>{n}</b> {LABEL[c]}</span>)}
         </div>
       </div>
+      {/* 🔴 15.12 — סרגל הדורות של העץ (v6) בראש כל תצוגה מלאה */}
+      {!editing && gens.length > 0 && <LineageRuler gens={gens} />}
       <div className={s.panel}>
         {gens.length > 0 ? list : <p className={s.none}>עדיין לא נרשם סדר דורות.</p>}
         {children}
@@ -100,8 +103,8 @@ export default function LineageStairs({ gens, framed, action, title, subtitle, c
           <div className={s.foot}>
             <div className={s.legend}>
               <span><i style={{ '--c': 'var(--g)' } as React.CSSProperties} />מאושר</span>
-              <span><i className={s.hollow} />ממתין לאימות</span>
-              <span><i style={{ '--c': 'var(--r)' } as React.CSSProperties} />חריג: בדיקה מעמיקה</span>
+              <span><i className={s.hollow} />ממתין לאישור</span>
+              <span><i style={{ '--c': 'var(--r)' } as React.CSSProperties} />נדחה / חריג</span>
             </div>
           </div>
         )}

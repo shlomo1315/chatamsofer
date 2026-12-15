@@ -184,3 +184,25 @@ export function buildMaternityGens(args: {
   }
   return gens
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🔴 15.12 — מקור אחד לסדר הדורות הצבוע של משפחה, לכל מסך שאינו כרטסת.
+// שלמה: "בכל מקום יהיה את סדר הדורות המעודכן והאחיד". אותו חישוב בדיוק כמו
+// בתיק היולדת (buildMaternityGens): השרשרת השמורה מול המסלול בעץ, סטטוס הצומת
+// בעץ, והצבע מול הקובץ המאושר. המסכים הקטנים (תיק הלוואה, שער האישור, התראת
+// שינוי שם, החלון המהיר) מקבלים אותו מ-/api/admin/lineage/chain-colors.
+// ─────────────────────────────────────────────────────────────────────────────
+export async function buildBeneficiaryGens(
+  ben: { lineage_node_id?: string | null; lineage_chain?: unknown; lineage_manual?: unknown },
+  approvedRef: ApprovedRefLookup,
+): Promise<MaternityGen[]> {
+  const typedChain = Array.isArray(ben.lineage_chain)
+    ? (ben.lineage_chain as { generation: number; name: string; relation?: string | null }[])
+    : []
+  const [lineagePath, genStatus] = await Promise.all([
+    getLineagePath(ben.lineage_node_id, typedChain),
+    computeGenStatus(typedChain, ben.lineage_node_id),
+  ])
+  const lineageManual = Array.isArray(ben.lineage_manual) ? (ben.lineage_manual as string[]) : []
+  return buildMaternityGens({ typedChain, lineagePath, lineageManual, genStatus, approvedRef })
+}

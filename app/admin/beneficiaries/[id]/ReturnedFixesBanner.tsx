@@ -81,7 +81,8 @@ export default async function ReturnedFixesBanner({ beneficiary }: { beneficiary
               <span className="px-2 py-1.5">לפני התיקון</span>
               <span className="px-2 py-1.5">אחרי התיקון</span>
             </div>
-            {diffRows.map((r, i) => (
+            {/* 🔴 15.12 — רק הדורות ששונו. השרשרת המלאה מוצגת פעם אחת בכרטסת. */}
+            {diffRows.filter(r => r.changed).map((r, i) => (
               <div key={i} className={`grid grid-cols-[3rem_1fr_1fr] text-xs border-b border-slate-100 last:border-b-0 ${r.changed ? 'bg-amber-50' : ''}`}>
                 <span className="px-2 py-1.5 text-slate-400 font-semibold">{r.gen}</span>
                 <span className={`px-2 py-1.5 ${r.changed ? 'text-slate-500 line-through decoration-red-300' : 'text-slate-700'}`}>

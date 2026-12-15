@@ -4,6 +4,7 @@ import { Loader2, AlertTriangle, Undo2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { genColor, asGenStatus } from '@/lib/lineageDeviation'
 import s from './LineageChainChips.module.css'
+import LineageRuler from '@/components/lineage/LineageRuler'
 import { useToast } from '@/components/ui/Toast'
 import { ApproveLineageDialog, approveSummary } from '@/components/lineage/ApproveLineageDialog'
 import { clusterSimilarKids } from '@/lib/lineageKidClusters'
@@ -327,6 +328,8 @@ export default function LineageChainChips({
         </div>
       </div>
 
+      {/* 🔴 15.12 — סרגל הדורות של העץ (v6), כל דור בצבע הסטטוס שלו */}
+      <LineageRuler gens={gens.map(g => ({ generation: g.generation, name: g.name, color: colorOf(g) }))} />
       <div className={s.panel}>
         <ol className={s.tree}>
           {gens.map((g, i) => {
@@ -378,8 +381,8 @@ export default function LineageChainChips({
         <div className={s.foot}>
           <div className={s.legend}>
             <span><i style={{ '--c': 'var(--g)' } as CSSProperties} />מאושר</span>
-            <span><i className={s.hollow} />ממתין לאימות</span>
-            <span><i style={{ '--c': 'var(--r)' } as CSSProperties} />חריג: בדיקה מעמיקה</span>
+            <span><i className={s.hollow} />ממתין לאישור</span>
+            <span><i style={{ '--c': 'var(--r)' } as CSSProperties} />נדחה / חריג</span>
           </div>
           <span>לחצו על דור כדי להחליף או לסמן ידנית</span>
         </div>

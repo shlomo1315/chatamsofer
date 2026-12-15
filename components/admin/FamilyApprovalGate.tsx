@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { AlertTriangle, CheckCircle2, ExternalLink } from 'lucide-react'
-import LineageStairs from '@/components/lineage/LineageStairs'
+import BeneficiaryLineage from '@/components/lineage/BeneficiaryLineage'
 import { displayChain } from '@/lib/lineageDisplayChain'
 import StatusControl from '@/app/admin/beneficiaries/[id]/StatusControl'
 import type { EligibilityStatus } from '@/types'
@@ -85,7 +85,7 @@ export default function FamilyApprovalGate({ beneficiary, compact }: { beneficia
         {chain.length > 0 && (
           <div className="mt-3">
             <p className="text-xs font-semibold text-amber-700 mb-1.5">סדר הייחוס:</p>
-            <LineageStairs gens={chain} />
+            <BeneficiaryLineage beneficiaryId={beneficiary.id} fallback={chain} />
           </div>
         )}
       </div>
