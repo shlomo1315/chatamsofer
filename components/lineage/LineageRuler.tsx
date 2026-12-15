@@ -16,11 +16,11 @@ export interface RulerGen { generation: number; name: string; color?: RulerColor
 // אין תקרה: גם 14–15 דורות מוצגים כולם.
 const CLS: Record<RulerColor, string> = { green: s.s1, orange: s.s0, red: s.s2 }
 
-/** שם קצר לתווית שמתחת לעיגול: בלי "רבי/מרת" ובלי האשה. */
+/** התווית שמתחת לעיגול: 🔴 15.12 (שלמה) השם המלא, בלי לקצץ (רק התואר בתחילתו יורד). */
 export function rulerLabel(name: string): string {
   const n = name.trim()
   if (/החתם סופר/.test(n) && !/ומרת|אשת/.test(n)) return 'החתם סופר'
-  return n.replace(/^(רבי|הרב|מרת|הרה"ג|הגה"צ)\s+/, '').split(' ומרת')[0].split(',')[0].trim()
+  return n.replace(/^(מרן|רבי|הרב|הרה"ג|הגה"צ)\s+/, '').trim()
 }
 
 export default function LineageRuler({ gens, status }: {
@@ -49,7 +49,7 @@ export default function LineageRuler({ gens, status }: {
       const prev = byGen.get(k - 1)
       items.push(
         <li key={k} className={`${s.cur}${prev?.color === 'green' ? ` ${s.ok}` : ''}`} aria-current="step" title={`דור ${k} · ${g.name}`}>
-          <span className={s.c}>{k}</span><small>הנרשם</small>
+          <span className={s.c}>{k}</span><small><bdi>{rulerLabel(g.name)}</bdi></small>
         </li>,
       )
     } else {

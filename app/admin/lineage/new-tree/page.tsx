@@ -55,6 +55,8 @@ const label = (n: string) => {
 }
 // במאגר: son / son_in_law (ומהוספה ידנית: בן / חתן).
 const isLaw = (r: string | null | undefined) => r === 'son_in_law' || r === 'חתן'
+// 🔴 15.12 (שלמה): בפס הדורות — השם המלא, בלי לקצץ (רק התואר בתחילתו יורד).
+const fullLabel = (n: string) => (/החתם סופר/.test(n) && !/ומרת|אשת/.test(n) ? 'החתם סופר' : n.trim().replace(/^(מרן|רבי|הרב)\s+/, ''))
 const ancestorsWord = (n: number) => (n === 1 ? 'אב אחד' : `${n} אבות`)
 
 const IC: Record<string, React.ReactNode> = {
@@ -742,7 +744,7 @@ export default function NewTreePage() {
         const as = stOf(a.status)
         steps.push(
           <li key={i} className={`past s-${as}`} title={`דור ${i} · ${short(a.name)} · ${ST[as]}`} onClick={() => pick(a.id)}>
-            <span className="c">{i}</span><small className={`t-${as}`}><bdi>{label(a.name)}</bdi></small>
+            <span className="c">{i}</span><small className={`t-${as}`}><bdi>{fullLabel(a.name)}</bdi></small>
           </li>,
         )
       } else if (i === g) {
