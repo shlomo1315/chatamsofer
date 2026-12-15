@@ -1,10 +1,11 @@
 'use client'
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import { ApproveLineageDialog, approveSummary } from '@/components/lineage/ApproveLineageDialog'
 import { genColor, asGenStatus } from '@/lib/lineageDeviation'
+import LineageChainView, { fullName } from '@/components/lineage/LineageChainView'
 import type { ChainGen } from './LineageChainChips'
 import s from './LineageCardView.module.css'
 
@@ -32,10 +33,7 @@ const B: Record<Tone, string> = { ok: s.bok, wait: s.bwait, no: s.bno }
 const fmt = (n: number) => n.toLocaleString('he-IL')
 const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
 
-/** שם מלא בלי התואר שבתחילתו; החתם סופר — "מרן החתם סופר". */
-export const fullName = (n: string) => /^מרן החתם סופר/.test(n.trim())
-  ? 'מרן החתם סופר'
-  : n.trim().replace(/^(מרן|רבי|הרב|הרה"ג|הגה"צ)\s+/, '')
+export { fullName }
 
 interface Tree {
   P: number[]; G: number[]; S: number[]; R: number[]; NM: string[]
@@ -141,42 +139,8 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
     } catch { toast.error('שגיאת רשת') } finally { setSaving(false) }
   }
 
-  // ── סרגל ──
-  const ruler = (
-    <div className={s.ruler} style={{ gridTemplateColumns: `repeat(${sorted.length},minmax(0,1fr))`, maxWidth: sorted.length * 130 } as CSSProperties}>
-      {sorted.map(g => {
-        const t = toneOf(g), me = g.generation === selfGen
-        return (
-          <button key={g.generation} type="button" title={`${g.name} · לחצו לפתיחת העץ בדור ${g.generation}`}
-            className={cx(s.rs, s[t], me && s.self, selectedGen === g.generation && s.sel)} onClick={() => pickGen(g.generation)}>
-            <span className={cx(s.dot, s.num)}>{g.generation}</span>
-            <span className={cx(s.rnm, T[t])}>{fullName(g.name)}</span>
-            {me && <span className={s.tagMe}>הנרשם · הכרטסת הזאת</span>}
-          </button>
-        )
-      })}
-    </div>
-  )
-
-  // ── רשימה ──
-  const list = sorted.map(g => {
-    const t = toneOf(g), me = g.generation === selfGen
-    const label = t === 'ok' ? 'מאושר' : t === 'wait' ? 'ממתין' : g.status === 'rejected' ? 'נדחה' : 'חריג'
-    return (
-      <button key={g.generation} type="button" onClick={() => pickGen(g.generation)}
-        className={cx(s.row, s[t], me && s.self, !me && selectedGen === g.generation && s.sel)}>
-        <span className={cx(s.gd, s.num)}>{g.generation}</span>
-        <span>
-          <span className={cx(s.rowNm, T[t])}>{fullName(g.name)}</span>
-          {me && <><br /><span className={s.tagMe}>הנרשם · הכרטסת הזאת</span></>}
-        </span>
-        <span className={s.chips}>
-          {g.relation === 'son_in_law' && <span className={cx(s.chip, s.claw)}>חתן</span>}
-          <span className={cx(s.chip, C[t])}>{label}</span>
-        </span>
-      </button>
-    )
-  })
+  // ── סרגל + רשימה: התצוגה האחת של סדר הדורות (LineageChainView), כמו בכל המערכת ──
+  const chainGens = sorted.map(g => ({ ...g, color: g.color ?? genColor(g.generation, asGenStatus(g.status)) }))
 
   // ── העץ בדור הנבחר ──
   let treeBody: ReactNode
@@ -347,31 +311,17 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
   }
 
   return (
-    <div className={s.lc} dir="rtl">
-      <section className={cx(s.card, s.sec)}>
-        <p className={s.lead}>משפחה זו הינה <b>דור {selfGen}</b> למרן החתם סופר זיע&quot;א</p>
-        <p className={s.sub}>להלן סדר הדורות:</p>
-        <div className={s.legend}>
-          <span><i style={{ background: 'var(--ok)' }} />מאושר</span>
-          <span><i style={{ background: 'var(--wait)' }} />ממתין לאישור</span>
-          <span><i style={{ background: 'var(--no)' }} />נדחה / חריג</span>
-          <span className={s.hint}>לחיצה על דור פותחת את העץ באותו דור</span>
-        </div>
-        {ruler}
-      </section>
-
-      <div className={s.duo}>
-        <section className={cx(s.card, s.lst)}><h3 className={s.h3}>הדורות, מלמעלה למטה</h3>{list}</section>
-        <section className={cx(s.card, s.tree)} id="lc-tree">{treeBody}</section>
-      </div>
-
-      {map}
-
+    <>
+      <LineageChainView className={s.lc} gens={chainGens} onPick={pickGen} selectedGen={selectedGen}
+        hint="לחיצה על דור פותחת את העץ באותו דור"
+        aside={<section className={cx(s.card, s.tree)} id="lc-tree">{treeBody}</section>}
+        after={map} />
+      {/* ⚠️ מחוץ לתצוגה: היא container (container-type), ואלמנט fixed בתוכה ממוקם ביחס אליה ולא למסך */}
       {approveGen != null && (
         <ApproveLineageDialog start={{ beneficiaryId, generation: approveGen }} from="chip"
           onClose={() => setApproveGen(null)}
           onDone={r => { setApproveGen(null); toast.success(approveSummary(r)); setReloadKey(k => k + 1); router.refresh() }} />
       )}
-    </div>
+    </>
   )
 }

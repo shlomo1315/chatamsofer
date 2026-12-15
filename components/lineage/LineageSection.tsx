@@ -18,7 +18,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { useEffect, useState } from 'react'
 import { GitBranch, Loader2, Lock } from 'lucide-react'
-import s from '@/app/admin/beneficiaries/[id]/LineageChainChips.module.css'
+import { chainFixCss as s } from './LineageChainView'
 import LineageStairs, { type StairGen } from './LineageStairs'
 import { LineageBuilder, type LineageResult } from './LineageBuilder'
 import { displayChain } from '@/lib/lineageDisplayChain'

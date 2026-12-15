@@ -288,7 +288,7 @@ export function LineageBuilder({ selfName, onChange, prefillChain }: {
           עד היום הבורר צייר ציר צבעוני משלו, והמשפחה ראתה ברישום ובתיקון צורה
           אחרת מזו שבאזור האישי ובכרטסת. דור 1 קבוע, ואז הדורות שנבחרו, ובסוף
           הנרשם עצמו אחרי "הוסף אותי" (עם בחירת בן/חתן בשורה). */}
-      <LineageStairs gens={[
+      <LineageStairs editing markSelf={selfAdded} gens={[
         { generation: 1, name: root?.name ?? 'רבינו החתם סופר זיע״א', badge: 'קבוע', color: 'green' as const },
         ...chain.map((c, k) => ({
           generation: k + 2,
