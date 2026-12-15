@@ -8,6 +8,7 @@ import { ensureEmailTexts } from '@/lib/emailTextsStore'
 import { logActivity } from '@/lib/activityLog'
 import { isAutoDeepReason, isUncheckedDeepReason } from '@/lib/earlyLineageGate'
 import { isTooFewReason } from '@/lib/minGenerations'
+import { isOutOfRefReason } from '@/lib/outOfRefReason'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { readChain, suggestNode, indexNodesByName, type TreeNode } from '@/lib/unlinkedSuggest'
 import { LINEAGE_LINK_DAYS, linkSentRecently, type InquiryRow } from '@/lib/lineageInquiryTag'
@@ -32,7 +33,8 @@ export interface AutoSendBen extends InquiryRow {
 export function autoSendSkipReason(ben: AutoSendBen, now = Date.now()): string | null {
   const reason = ben.deep_review_reason ?? ''
   // 🔴 נדחה בגלל פחות משבעה דורות (lib/minGenerations) — מקבל קישור לתיקון
-  const tooFew = ben.eligibility_status === 'rejected' && isTooFewReason(reason)
+  // 🔴 (15.12) וגם נדחה כי סדר הדורות עובר בדור 2–5 שאינו בקובץ (lib/outOfRefReason)
+  const tooFew = ben.eligibility_status === 'rejected' && (isTooFewReason(reason) || isOutOfRefReason(reason))
   if (!tooFew) {
     if (ben.eligibility_status !== 'deep_review') return 'לא בבדיקה מעמיקה'
     if (!isAutoDeepReason(reason) || isUncheckedDeepReason(reason)) return 'הבדיקה המעמיקה אינה בגלל אי-התאמה לקובץ'
@@ -79,7 +81,7 @@ export type SendLinkResult =
 export async function sendLineageFixLink(
   db: SupabaseClient,
   ben: BenRow,
-  opts: { email?: string; userId?: string | null; auto?: boolean } = {},
+  opts: { email?: string; userId?: string | null; auto?: boolean; reminder?: boolean } = {},
 ): Promise<SendLinkResult> {
   const email = (opts.email ?? '').trim() || (ben.email ?? '').trim()
   if (!email || !isValidEmail(email)) return { ok: false, error: 'לצאצא אין כתובת מייל תקינה — יש להזין אחת', status: 400 }
@@ -111,7 +113,12 @@ export async function sendLineageFixLink(
   const base = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://chasamsofer.co.il').replace(/\/$/, '')
   const link = `${base}/lineage-review/${token}`
 
-  const mail = lineageOrderFixEmail({ recipientName, link, incomplete: isTooFewReason(ben.deep_review_reason) })
+  const mail = lineageOrderFixEmail({
+    recipientName, link,
+    incomplete: isTooFewReason(ben.deep_review_reason),
+    invalid: isOutOfRefReason(ben.deep_review_reason),
+    reminder: opts.reminder,
+  })
   try {
     // מחלקת איגוד הצאצאים: התשובות צריכות להגיע לתיבה שמטפלת ביוחסין.
     await deliverMail(email, mail.subject, mail.html, [], { ...mailFor('igud'), transactional: true })
@@ -124,7 +131,7 @@ export async function sendLineageFixLink(
   await logActivity(db, {
     userId: opts.userId ?? null, action: 'lineage_order_link_sent',
     entityType: 'beneficiary', entityId: ben.id,
-    details: { email, rootNodeId, ...(opts.auto ? { auto: true } : {}) },
+    details: { email, rootNodeId, ...(opts.auto ? { auto: true } : {}), ...(opts.reminder ? { reminder: true } : {}) },
   })
   return { ok: true, link, sentTo: email }
 }

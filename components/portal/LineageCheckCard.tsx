@@ -9,9 +9,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { AlertTriangle } from 'lucide-react'
 import { LineageSection } from '@/components/lineage/LineageSection'
-import { useFailedGeneration } from '@/components/portal/useFailedGeneration'
 import { registrantGeneration, tooFewGenerations, tooFewMessage } from '@/lib/minGenerations'
-import { displayChain } from '@/lib/lineageDisplayChain'
 
 export type PortalChain = { generation: number; name: string; relation: 'son' | 'son_in_law' | null }[]
 
@@ -20,9 +18,6 @@ export function LineageCheckCard({ chain, selfName, onChainUpdated }: {
   selfName: string
   onChainUpdated: (chain: PortalChain) => void
 }) {
-  const names = displayChain(chain, null)
-  // רק הדור שהבדיקה קבעה כשגוי מסומן באדום, כל השאר בלי צבע
-  const failedGen = useFailedGeneration(true, names.map(c => c.name).join('|'))
   const generation = registrantGeneration(chain)
   const tooFew = tooFewGenerations(generation)
 
@@ -44,7 +39,6 @@ export function LineageCheckCard({ chain, selfName, onChainUpdated }: {
       <LineageSection
         chain={chain}
         selfName={selfName}
-        failedGen={failedGen}
         subtitle="סדר הדורות הרשום אצלנו. אם יש בו טעות, תקנו אותו לפני ההגשה."
         onChainUpdated={c => onChainUpdated(c as PortalChain)}
       />

@@ -1,7 +1,7 @@
 'use client'
 import { useState, useCallback } from 'react'
 import { AlertTriangle, CheckCircle2, HelpCircle } from 'lucide-react'
-import ChainChipsInline from './LineageChainChips'
+import LineageStairs from '@/components/lineage/LineageStairs'
 
 export type Band = 'high' | 'medium' | 'low'
 export interface Result {
@@ -47,9 +47,10 @@ export function useReliability(beneficiaryId: string) {
 /** תצוגת תוצאת הסקירה — עובדתית, ללא המלצה לאשר/לא לאשר.
  *  beneficiaryId (אופציונלי) — כשמועבר, מוצגים כל הדורות אחד-אחרי-השני בצבעים
  *  עם אפשרות לסימון ידני. */
-export default function ReliabilityView({ res, beneficiaryId, manualMarks }: {
+export default function ReliabilityView({ res, beneficiaryId }: {
   res: Result
   beneficiaryId?: string
+  /** @deprecated (13.12) הסימון הידני בוטל. */
   manualMarks?: Record<string, 'red' | 'green'>
 }) {
   const band = res.band ? BANDS[res.band] : BANDS.medium
@@ -74,9 +75,10 @@ export default function ReliabilityView({ res, beneficiaryId, manualMarks }: {
         </div>
       </div>
 
-      {/* כל הדורות אחד-אחרי-השני בצבעים + סימון ידני (רק כשיש beneficiaryId) */}
+      {/* 🔴 15.12 — הדורות בתצוגה האחת של סדר הדורות (כמו בכרטסת ובכל המערכת).
+          השרשרת כאן היא הנתיב שנבדק, לא בהכרח עד הנרשם — לכן בלי סימון "הנרשם". */}
       {beneficiaryId && chainGens.length > 0 && (
-        <ChainChipsInline beneficiaryId={beneficiaryId} gens={chainGens} initialMarks={manualMarks ?? {}} />
+        <LineageStairs markSelf={false} gens={chainGens.map(g => ({ ...g, color: g.status === 'verified' ? 'green' as const : 'orange' as const }))} />
       )}
 
       <div className="grid grid-cols-3 gap-2 text-center">

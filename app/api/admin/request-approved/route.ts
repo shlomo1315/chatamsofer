@@ -6,7 +6,7 @@ import { mailFor } from '@/lib/departments'
 import { loanApprovedEmail, birthApprovedEmail, type RequestApprovedBeneficiary } from '@/lib/emailTemplates'
 import { ensureEmailTexts } from '@/lib/emailTextsStore'
 import { loadMaternityCardOnApproval } from '@/lib/maternityCards'
-import { buildMaternityVouchers } from '@/lib/maternityVoucher'
+import { buildMaternityVouchers, voucherValidity } from '@/lib/maternityVoucher'
 import { buildInstructionsSheet } from '@/lib/instructionsSheet'
 import { recoveryDaysOf } from '@/lib/maternity'
 
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
   const table = type === 'loan' ? 'loans' : 'maternity_aids'
   const reqSelect = type === 'loan'
     ? `amount, approved_amount, installments, monthly_payment, purpose, beneficiary:beneficiaries(${benSelect})`
-    : `baby_name, baby_gender, birth_date, recovery_home, birth_type, is_twins, recovery_eligibility_days, wants_food_card, wants_recovery, card_center_id, voucher_serial, beneficiary:beneficiaries(${benSelect})`
+    : `baby_name, baby_gender, birth_date, recovery_home, birth_type, is_twins, recovery_eligibility_days, wants_food_card, wants_recovery, card_center_id, voucher_serial, six_weeks_end, eligibility_extended, recovery_end_override, beneficiary:beneficiaries(${benSelect})`
 
   const { data: req, error } = await admin.from(table).select(reqSelect).eq('id', id).maybeSingle()
   if (error || !req) return NextResponse.json({ error: 'הבקשה לא נמצאה' }, { status: 404 })
@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
   // ── אישור לידה: מוצג רק המוקד שהיולדת בחרה בעת הגשת הבקשה ──
   // בקשות ישנות שהוגשו לפני שהבחירה נוספה (card_center_id ריק) נופלות
   // לתצוגת כל המוקדים הפעילים, כדי לא להשאיר אותן בלי שום מוקד בשובר.
-  const birth = req as unknown as { birth_date?: string; recovery_home?: string; birth_type?: string; is_twins?: boolean; recovery_eligibility_days?: number | null; voucher_serial?: string | null; wants_food_card?: boolean; wants_recovery?: boolean; card_center_id?: string | null }
+  const birth = req as unknown as { birth_date?: string; recovery_home?: string; birth_type?: string; is_twins?: boolean; recovery_eligibility_days?: number | null; voucher_serial?: string | null; wants_food_card?: boolean; wants_recovery?: boolean; card_center_id?: string | null; six_weeks_end?: string | null; eligibility_extended?: boolean | null; recovery_end_override?: string | null }
   let centers: { name: string; city?: string | null; address?: string | null; pickup_days?: string | null; pickup_hours?: string | null }[] = []
   let serial = birth.voucher_serial ?? null
   if (type === 'maternity') {
@@ -135,9 +135,15 @@ export async function POST(request: NextRequest) {
         // במסך "הודעות מייל" אינה משפיעה עד לפריסה הבאה — בדיוק המצב
         // שבו נוסח שנערך לא הופיע במייל שיצא.
         await ensureEmailTexts()
+        // תאריכי התוקף (כרטיס 6 שבועות · בית החלמה 5) — אותם תאריכים במייל, בשוברים ובדף ההנחיות.
+        const windowFields = {
+          birthDate: birth.birth_date, sixWeeksEnd: birth.six_weeks_end,
+          eligibilityExtended: birth.eligibility_extended, recoveryEndOverride: birth.recovery_end_override,
+        }
+        const validity = voucherValidity(windowFields)
         const mail = type === 'loan'
           ? loanApprovedEmail(ben, req as unknown as { amount?: number; approved_amount?: number | null; installments?: number; monthly_payment?: number; purpose?: string })
-          : birthApprovedEmail(ben, req as unknown as { baby_name?: string; baby_gender?: string; birth_date?: string; recovery_home?: string }, { centers, serial, phones: benPhones, cardInStock, wantsCard: birth.wants_food_card !== false, wantsRecovery: birth.wants_recovery !== false })
+          : birthApprovedEmail(ben, req as unknown as { baby_name?: string; baby_gender?: string; birth_date?: string; recovery_home?: string }, { centers, serial, phones: benPhones, cardInStock, wantsCard: birth.wants_food_card !== false, wantsRecovery: birth.wants_recovery !== false, cardUntil: validity.card, recoveryUntil: validity.recovery })
 
         // אישור לידה → תמיד שובר כרטיס מזון (גם בלידה שקטה). שובר הבראה — רק בלידה רגילה.
         let attachments: MailAttachment[] | undefined
@@ -155,6 +161,9 @@ export async function POST(request: NextRequest) {
               centers,
               // לידה שקטה — בלי ברכות ובלי המילה "יולדת" בשוברים
               silent: (birth.birth_type ?? 'live') === 'silent',
+              sixWeeksEnd: windowFields.sixWeeksEnd,
+              eligibilityExtended: windowFields.eligibilityExtended,
+              recoveryEndOverride: windowFields.recoveryEndOverride,
             }
             // בחירת ההטבות של היולדת. undefined (בקשות ישנות) = רוצה — תאימות לאחור.
             const wantsCard = birth.wants_food_card !== false
@@ -175,6 +184,7 @@ export async function POST(request: NextRequest) {
                 babyName: b2.baby_name ?? undefined,
                 babyGender: b2.baby_gender ?? undefined,
                 recoveryDays: voucherInput.recoveryDays,
+                recoveryUntil: validity.recovery,
               })
               attachments = [...(attachments ?? []), sheet]
             }

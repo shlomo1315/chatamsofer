@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { stripQuotedReply, parseScores } from './surveyParse'
+import { stripQuotedReply, parseScores, isForwardedText } from './surveyParse'
 
 describe('stripQuotedReply', () => {
   it('מסיר ציטוט בסגנון Gmail', () => {
@@ -91,5 +91,35 @@ describe('parseScores', () => {
 describe('stripQuotedReply — Gmail באנגלית עם שורה שבורה', () => {
   it('חותך ב-"On Wed, Aug 26, 2026" גם בלי wrote: באותה שורה', () => {
     expect(stripQuotedReply('הקישור לא עובד תודה\nOn Wed, Aug 26, 2026, 12:25 AM היכל <y@x.info>\nwrote:\n> ...')).toBe('הקישור לא עובד תודה')
+  })
+})
+
+// 🔴 14.12.2026: הודעה שהועברה נשמרת במלואה (נשמרה רק שורת "Forwarded message")
+describe('הודעה שהועברה (Forward)', () => {
+  const fwdHe = 'תראו מה קיבלתי\n\n---------- הודעה שהועברה ---------\nמאת: מחלקת סיוע <help@chasamsofer.info>\nDate: יום א׳, 13 בדצמ׳ 2026\nSubject: בנוגע לבקשתך\n\nשלום רב, נא לשלוח דף בנק.'
+  const fwdEn = '---------- Forwarded message ---------\nFrom: Bank <info@bank.co.il>\nDate: Sun, Dec 13, 2026\n\nאישור ניהול חשבון מצורף.'
+
+  it('Gmail בעברית — נשמר הכול, כולל התוכן שהועבר', () => {
+    const out = stripQuotedReply(fwdHe)
+    expect(out).toContain('תראו מה קיבלתי')
+    expect(out).toContain('הודעה שהועברה')
+    expect(out).toContain('נא לשלוח דף בנק')
+    expect(isForwardedText(fwdHe)).toBe(true)
+  })
+
+  it('Gmail באנגלית ו-Apple Mail', () => {
+    expect(stripQuotedReply(fwdEn)).toContain('אישור ניהול חשבון מצורף')
+    expect(stripQuotedReply('ראו למטה\n\nBegin forwarded message:\n\nFrom: x@y.com\n\nהתוכן')).toContain('התוכן')
+  })
+
+  it('תשובה רגילה עם ציטוט — עדיין נחתכת', () => {
+    const reply = 'תודה רבה\n\nבתאריך יום א׳, 13 בדצמ׳ 2026 ב-20:32 מאת מחלקת סיוע <help@chasamsofer.info>:\n> שלום רב'
+    expect(stripQuotedReply(reply)).toBe('תודה רבה')
+    expect(isForwardedText(reply)).toBe(false)
+  })
+
+  it('העברה בתוך הציטוט של תשובה — התשובה נחתכת כרגיל', () => {
+    const reply = 'מאושר\n\nOn Sun, Dec 13, 2026 at 8:32 PM Help <help@x.com> wrote:\n> ---------- Forwarded message ---------\n> בלה'
+    expect(stripQuotedReply(reply)).toBe('מאושר')
   })
 })

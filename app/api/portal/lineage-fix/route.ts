@@ -6,9 +6,9 @@
 // צאצא שראה טעות בייחוס שלו לא יכול היה להודיע עליה אלא אם המשרד פנה
 // אליו קודם — והייחוס הוא מה שקובע זכאות.
 //
-// ⚠️ אינו נוגע בעץ: ההצעה נכנסת ל-lineage_review_suggestions וממתינה
-// לאישור המנהל, בדיוק כמו הצעה שמגיעה מקישור. עריכה ישירה בידי המבקש
-// הייתה עוקפת את הבדיקה שכל הייחוס נשען עליה.
+// 🔴 15.12: שרשרת מובנית נשמרת מיד דרך saveFamilyChain — אותה פונקציה כמו
+// בקישור התיקון, עם הכללים של lib/familyLineageEdit (מאושר = נעול, נגיעה
+// בחמשת הדורות הראשונים = בדיקה מעמיקה, אחרת ממתין לאישור).
 // ─────────────────────────────────────────────────────────────────────────────
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
@@ -17,7 +17,12 @@ import { validateFixRequest, cleanFixText } from '@/lib/lineageFixRequest'
 import { rateLimit, clientIp } from '@/lib/rateLimit'
 import { latinChainError } from '@/lib/lineageChainEdit'
 import { markMaternityInquiryAnswered } from '@/lib/maternityInquiry'
-import { tooFewMessage } from '@/lib/minGenerations'
+import { tooFewMessage, tooFewGenerations, registrantGeneration } from '@/lib/minGenerations'
+import { familyCanEditLineage, familyEditLockedMessage } from '@/lib/familyLineageEdit'
+import { saveFamilyChain } from '@/lib/lineageChainSave'
+import { lineageSaveDeps } from '@/lib/lineageChainSaveDeps'
+import { loadApprovedRefStrict } from '@/lib/earlyLineageGate'
+import { markLineageInquiryReturned } from '@/lib/lineageInquiry'
 
 export const dynamic = 'force-dynamic'
 
@@ -58,7 +63,7 @@ export async function POST(request: NextRequest) {
   const MAX_CHAIN = 15
   const MAX_NAME = 120
 
-  let chain: { generation: number; name: string; relation: string | null }[] | null = null
+  let chain: { generation: number; name: string; relation: 'son' | 'son_in_law' | null }[] | null = null
   if (rawChain?.length) {
     if (rawChain.length > MAX_CHAIN) {
       return NextResponse.json({ error: 'שרשרת הדורות ארוכה מדי' }, { status: 400 })
@@ -66,7 +71,7 @@ export async function POST(request: NextRequest) {
     chain = rawChain.map((r, i) => ({
       generation: Number(r?.generation) || i + 1,
       name: String(r?.name ?? '').trim().slice(0, MAX_NAME),
-      relation: r?.relation === 'son' || r?.relation === 'son_in_law' ? String(r.relation) : null,
+      relation: r?.relation === 'son' || r?.relation === 'son_in_law' ? r.relation : null,
     }))
     if (chain.some(r => !r.name)) {
       return NextResponse.json({ error: 'יש דור ללא שם' }, { status: 400 })
@@ -89,89 +94,64 @@ export async function POST(request: NextRequest) {
 
   const { data: ben } = await admin
     .from('beneficiaries')
-    .select('id, full_name, family_name, lineage_node_id, lineage_chain')
+    .select('id, full_name, family_name, lineage_node_id, lineage_chain, eligibility_status, deep_review_reason')
     .eq('id', beneficiaryId)
     .maybeSingle()
   if (!ben) return NextResponse.json({ error: 'לא נמצאה כרטסת' }, { status: 404 })
 
+  // 🔴 15.12 (שלמה): משפחה מאושרת לא עורכת את סדר הדורות. רק ממתין / בדיקה מעמיקה.
+  if (!familyCanEditLineage(ben.eligibility_status, ben.deep_review_reason)) {
+    return NextResponse.json({ error: familyEditLockedMessage(ben.eligibility_status), locked: true }, { status: 403 })
+  }
+
   const who = [ben.family_name, ben.full_name].filter(Boolean).join(' ')
 
-  // סיכום קריא לתיבת ההצעות של המנהל, שמציגה את payload.text כמחרוזת.
-  const REL = (r: string | null) => r === 'son_in_law' ? 'חתן' : r === 'son' ? 'בן' : ''
-  const summary = chain
-    ? `בקשת תיקון סדר הדורות מהאזור האישי — ${who}:\n\n` +
-      chain.map(r => `דור ${r.generation}: ${r.name}${REL(r.relation) ? ` (${REL(r.relation)})` : ''}`).join('\n') +
-      (text ? `\n\nהערת המבקש:\n${text}` : '')
-    : `בקשת תיקון מהאזור האישי — ${who}:\n${text}`
+  // ─────────────────────────────────────────────────────────────────────────
+  // 🔴 שרשרת מובנית — אותה שמירה בדיוק כמו בקישור התיקון (lib/lineageChainSave
+  // saveFamilyChain): נכנס מיד, ולאן המשפחה עוברת נקבע בכללים של
+  // lib/familyLineageEdit. עד 15.12 כאן רצה קליטה נפרדת (lineageAutoFix) עם כללים
+  // אחרים, ובנוסף נשמרה תמיד "בקשה" כפולה בתור המזכירות.
+  // ─────────────────────────────────────────────────────────────────────────
+  if (chain?.length) {
+    const gen = registrantGeneration(chain)
+    if (tooFewGenerations(gen)) {
+      return NextResponse.json({ error: tooFewMessage(gen as number), tooFew: true, message: tooFewMessage(gen as number) }, { status: 400 })
+    }
+    const approved = (await loadApprovedRefStrict(admin)) ?? (() => false)
+    const res = await saveFamilyChain(admin, lineageSaveDeps, {
+      beneficiary_id: ben.id, token: null, root_node_id: ben.lineage_node_id ?? null,
+      recipient_name: who || null, source: 'portal_editor',
+    }, chain, approved)
+    if (!res.ok) return NextResponse.json({ error: res.error, ...(res.locked ? { locked: true } : {}) }, { status: res.locked ? 403 : 500 })
+    await markMaternityInquiryAnswered(admin, ben.id, res.applied
+      ? 'המשפחה תיקנה את סדר הדורות מהאזור האישי'
+      : 'המשפחה שלחה תיקון לסדר הדורות מהאזור האישי (ממתין לבדיקה)')
+    await markLineageInquiryReturned(admin, ben.id)
+    // ⚠️ השרשרת נקראת מהמסד אחרי ההחלה: הטריגר בנה אותה מהעץ, וזו האמת.
+    const { data: fresh } = await admin.from('beneficiaries')
+      .select('lineage_chain, eligibility_status').eq('id', ben.id).maybeSingle()
+    const f = fresh as { lineage_chain?: unknown; eligibility_status?: string } | null
+    return NextResponse.json({
+      ok: true,
+      applied: res.applied,
+      status: f?.eligibility_status ?? null,
+      lineage_chain: f?.lineage_chain ?? null,
+    })
+  }
 
-  // ⚠️ שם הפונה נשמר בגוף ההערה: ההצעה מגיעה בלי טוקן, ולכן אין
-  // recipient_name להיתלות בו, והמנהל צריך לדעת מי ביקש בלי לחפש.
-  // ⚠️ הטקסט נשמר ב-payload ולא בעמודה משלו — זה המבנה הקיים של
-  // kind='note', והמסך של המנהל כבר קורא ממנו.
-  // ⚠️ השרשרת נשמרת גם כמבנה (payload.chain) לצד הסיכום: המסך מציג היום
-  // מחרוזת בלבד, אבל הנתון המובנה נדרש כדי שאישור ההצעה יוכל בעתיד
-  // להחיל את השינוי בלי הקלדה חוזרת.
+  // ── טקסט חופשי בלבד (תאימות): הערה לתור המזכירות ──
   const { error } = await admin.from('lineage_review_suggestions').insert({
     token: null,
     root_node_id: ben.lineage_node_id ?? null,
     kind: 'note',
     node_id: ben.lineage_node_id ?? null,
-    payload: {
-      text: summary,
-      ...(chain ? { chain, chain_before: ben.lineage_chain ?? null, source: 'portal_editor' } : {}),
-    },
+    payload: { text: `בקשת תיקון מהאזור האישי — ${who}:\n${text}` },
     beneficiary_id: ben.id,
   })
-
   if (error) {
     console.error('[lineage-fix] insert failed:', error.message)
     return NextResponse.json({ error: 'שמירת הבקשה נכשלה' }, { status: 500 })
   }
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // 🔴 קליטה מיידית — בקשת תיקון היא רישום מחדש, לא בקשה לאישור.
-  //
-  // ⚠️ עד כה כל בקשה המתינה לאישור ידני, ו-158 בקשות נערמו מ-16.08 בלי
-  // שאיש ידע עליהן. המשפחה תיקנה את הייחוס שלה — זה נקלט עכשיו, והכרטסת
-  // חוזרת למסלול הרגיל כאילו נרשמה מחדש.
-  //
-  // ⚠️ רק שרשרת מובנית נקלטת אוטומטית. טקסט חופשי ("יש בעיה בדור 4")
-  // אינו ניתן להחלה בלי פרשנות, והוא נשאר ממתין לטיפול ידני.
-  //
-  // ⚠️ כשל בהחלה אינו כשל בבקשה: הבקשה כבר נשמרה, והמשפחה קיבלה אישור.
-  // היא פשוט תטופל ידנית — ראו מסך בקשות התיקון.
-  // ─────────────────────────────────────────────────────────────────────────
-  if (chain?.length) {
-    try {
-      const { autoApplyLineageFix } = await import('@/lib/lineageAutoFix')
-      const res = await autoApplyLineageFix(admin, ben.id, chain)
-
-      // 🔴 השרשרת המעודכנת חוזרת ללקוח.
-      //
-      // ⚠️ בלי זה המסך ממשיך להציג את הייחוס הישן עד רענון ידני —
-      // המוטב שולח, רואה את מה שהיה, ומדווח ש"התיקון לא נשמר" בזמן
-      // שהוא כן נשמר. זו בדיוק התלונה שהגיעה מהמשפחות.
-      //
-      // ⚠️ נקרא *אחרי* ההחלה: הטריגר במסד בנה את השרשרת מהעץ, וזו
-      // האמת — לא מה שהלקוח שלח.
-      const { data: fresh } = await admin.from('beneficiaries')
-        .select('lineage_chain').eq('id', ben.id).maybeSingle()
-
-      return NextResponse.json({
-        ok: true,
-        applied: res.applied,
-        needsReview: res.needsReview,
-        // 🔴 עדיין פחות משבעה דורות → נשאר נדחה, וההודעה מוצגת למשפחה
-        ...(res.tooFew && res.generation ? { tooFew: true, message: tooFewMessage(res.generation) } : {}),
-        lineage_chain: (fresh as { lineage_chain?: unknown } | null)?.lineage_chain ?? null,
-      })
-    } catch (e) {
-      console.error('[lineage-fix] קליטה אוטומטית נכשלה — ממתין לטיפול ידני:',
-        e instanceof Error ? e.message : e)
-    }
-  }
-
-  // 🔴 תיקון מהאזור האישי — התיק יוצא מ"ממתין לתשובת היולדת"
   await markMaternityInquiryAnswered(admin, ben.id, 'המשפחה שלחה תיקון לסדר הדורות מהאזור האישי')
   return NextResponse.json({ ok: true, applied: false })
 }

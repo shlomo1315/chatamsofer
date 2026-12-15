@@ -1105,7 +1105,13 @@ export type FoodCardCenter = { name: string; city?: string | null; address?: str
 export function birthApprovedEmail(
   b: RequestApprovedBeneficiary,
   birth: { baby_name?: string | null; baby_gender?: string | null; birth_date?: string | null; recovery_home?: string | null },
-  opts: { centers?: FoodCardCenter[]; serial?: string | null; phones?: (string | null | undefined)[]; cardInStock?: boolean; wantsCard?: boolean; wantsRecovery?: boolean } = {},
+  opts: {
+    centers?: FoodCardCenter[]; serial?: string | null; phones?: (string | null | undefined)[]; cardInStock?: boolean; wantsCard?: boolean; wantsRecovery?: boolean
+    /** סוף תוקף הכרטיס ("י״ז שבט תשפ״ז · 25/01/2027") — voucherValidity. */
+    cardUntil?: string | null
+    /** סוף תוקף בית ההחלמה — voucherValidity. */
+    recoveryUntil?: string | null
+  } = {},
 ): BuiltEmail {
   // סוג הבקשה: כרטיס מזון ו/או בית החלמה. ברירת מחדל true לשניהם (בקשות ישנות).
   const wantsCard = opts.wantsCard !== false
@@ -1153,6 +1159,14 @@ export function birthApprovedEmail(
   const centersTable = centers.length
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:14px 0 0;border:1px solid #fcd34d;border-radius:10px;overflow:hidden;background:#ffffff;">${centerRows}</table>`
     : ''
+  // 🔴 תאריכי התוקף — מודגשים ובולטים, כדי שהיולדת תדע עד מתי לנצל
+  // (כרטיס: 6 שבועות מהלידה · בית החלמה: 5 שבועות), בלי לחשב בעצמה.
+  const untilLine = (label: string, until: string, color: string, bg: string, border: string) => `
+        <p style="margin:12px 0 0;background:${bg};border:2px solid ${border};border-radius:10px;padding:10px 14px;color:${color};font-size:15px;font-weight:900;line-height:1.6;">
+          📅 ${escapeHtml(label)} <span style="font-size:17px;white-space:nowrap;">${escapeHtml(until)}</span>
+        </p>`
+  const cardUntilLine = opts.cardUntil ? untilLine('הכרטיס בתוקף עד:', opts.cardUntil, '#78350f', '#fef3c7', '#f59e0b') : ''
+  const recoveryUntilLine = opts.recoveryUntil ? untilLine('יש לנצל את ימי ההבראה עד:', opts.recoveryUntil, '#1e3a8a', '#dbeafe', '#3b82f6') : ''
   // בלוק כרטיס המזון — רק כשיש מלאי. אחרת מציגים הודעת "אין כרגע מלאי".
   const foodCardBlock = !wantsCard ? '' : cardInStock ? `
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;">
@@ -1161,6 +1175,7 @@ export function birthApprovedEmail(
         <p style="margin:0;color:#92400e;font-size:14px;line-height:1.7;">
           ${t('card_text')}
         </p>
+        ${cardUntilLine}
         <p style="margin:12px 0 0;color:#92400e;font-size:14px;font-weight:800;line-height:1.7;">
           ${singleCenter ? 'המוקד שבחרתם לקבלת הכרטיס:' : 'תוכלו לבחור בכל מוקד לקבלת הכרטיס:'}
         </p>
@@ -1218,6 +1233,7 @@ export function birthApprovedEmail(
         <p style="margin:6px 0 0;color:#1e3a8a;font-size:14px;line-height:1.7;">
           ${t('next_text').replace(/\{בית_החלמה\}/g, birth.recovery_home ? ` — <strong>${birth.recovery_home}</strong>` : '')}
         </p>
+        ${recoveryUntilLine}
       </td></tr>
     </table>` : ''
   const body = `
@@ -1548,7 +1564,12 @@ export function lineageOrderFixEmail(opts: {
   link: string
   /** 🔴 (03.12) פחות משבעה דורות: לא "רישום שגוי" אלא סדר דורות שאינו מעודכן וחסרים בו דורות. */
   incomplete?: boolean
+  /** 🔴 (15.12) סדר הדורות עובר בדור 2–5 שאינו בקובץ המאושר (lib/outOfRefReason): נדחה עד לתיקון. */
+  invalid?: boolean
+  /** תזכורת — אותו קישור חדש, כותרת "תזכורת". */
+  reminder?: boolean
 }): { subject: string; html: string } {
+  const invalid = !!opts.invalid && !opts.incomplete
   // ⚠️ escapeHtml על שם הנמען: shell() אינו מנקה את body, ושם משפחה עם תו
   // מיוחד היה נשבר או נפתח להזרקה. (נתיב השיתוף הישן משרשר שם גולמי.)
   const body = `
@@ -1556,10 +1577,14 @@ export function lineageOrderFixEmail(opts: {
     <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">
       ${opts.incomplete
         ? 'סדר הדורות שלכם במערכת <strong>אינו מעודכן</strong>: חסרים בו דורות. כדי שנוכל לטפל ברישום, חובה לעדכן ולהשלים את סדר הדורות המלא.'
-        : 'המערכת האוטומטית שלנו זיהתה רישום שגוי ב<strong>סדר הדורות</strong> שלכם.'}
+        : invalid
+          ? 'רישום <strong>סדר הדורות</strong> שלכם במערכת <strong>אינו תקין</strong>. עליכם לתקן מחדש את סדר הדורות, דור אחר דור עד לרבינו החתם סופר.'
+          : 'המערכת האוטומטית שלנו זיהתה רישום שגוי ב<strong>סדר הדורות</strong> שלכם.'}
     </p>
     <p style="margin:0 0 16px;color:#0f172a;font-size:15px;line-height:1.8;font-weight:700;">
-      שימו לב: עד לתיקון סדר הדורות הנכון, דור אחר דור עד לרבינו החתם סופר, לא נוכל לאשר את רישומכם באיגוד הצאצאים.
+      ${invalid
+        ? 'שימו לב: כל עוד סדר הדורות לא יתוקן, לא תוכלו להיכנס למערכת ולקבל הטבות.'
+        : 'שימו לב: עד לתיקון סדר הדורות הנכון, דור אחר דור עד לרבינו החתם סופר, לא נוכל לאשר את רישומכם באיגוד הצאצאים.'}
     </p>
     <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">
       בקישור שלהלן יופיעו פרטיכם ושרשרת הדורות כפי שהיא במערכת, ובו יש לתקן את הסדר.
@@ -1577,12 +1602,17 @@ export function lineageOrderFixEmail(opts: {
          כבר קיים. במייל אישי לצאצא הבלוק ההוא היה צורם, ודי בשורה אחת. -->
     <p style="margin:10px 0 0;color:#cbd5e1;font-size:11px;">אין להשיב למייל זה. לפניות: <a href="mailto:igud@chasamsofer.info" style="color:#a5b4fc;text-decoration:none;">igud@chasamsofer.info</a></p>
   `
+  const subject = opts.incomplete ? 'עדכון סדר הדורות — חובה להשלים'
+    : invalid ? 'סדר הדורות אינו תקין — חובה לתקן'
+    : 'תיקון סדר הדורות — איגוד צאצאי החתם סופר'
   return {
-    subject: opts.incomplete ? 'עדכון סדר הדורות — חובה להשלים' : 'תיקון סדר הדורות — איגוד צאצאי החתם סופר',
+    subject: opts.reminder ? `תזכורת: ${subject}` : subject,
     html: shell({
       preheader: opts.incomplete
         ? 'סדר הדורות שלכם אינו מעודכן. עד להשלמתו לא נוכל לאשר את הרישום באיגוד'
-        : 'זוהה רישום שגוי בסדר הדורות. עד לתיקון לא נוכל לאשר את הרישום באיגוד',
+        : invalid
+          ? 'רישום סדר הדורות שלכם אינו תקין. עד לתיקון לא תוכלו להיכנס למערכת ולקבל הטבות'
+          : 'זוהה רישום שגוי בסדר הדורות. עד לתיקון לא נוכל לאשר את הרישום באיגוד',
       accent: '#4f46e5',
       title: 'תיקון סדר הדורות',
       subtitle: 'איגוד צאצאי החתם סופר',
@@ -2811,6 +2841,10 @@ export interface AidManagerMailData {
   secretaryNote?: string | null
   /** פרטי חשבון הבנק לתשלום, בשורה אחת */
   bankLine?: string | null
+  /** נכד החת"ס לפי התשובה בטופס. בלי ערך: לפי sourceLabel */
+  grandchild?: boolean
+  /** סדר הדורות מהחתם סופר ועד ההורה (lib/aidLineage) */
+  lineage?: string[] | null
   /** שורה אישית שהמזכירות הוסיפה למנהל לפני השליחה (מתחת לקו) */
   personalNote?: string | null
   reminder?: boolean
@@ -2821,17 +2855,25 @@ export const AID_FROM = 'מחלקת סיוע - היכל החתם סופר'
 const aidMoney = (n: number | null | undefined, c?: unknown) => aidMoneyFmt(n, c)
 
 // 🔴 13.12.2026 (בקשת המשתמש): מייל רגיל לחלוטין — בלי shell, לוגו, צבעים או טבלאות.
-// נראה כמו מכתב בקשה של אדם פרטי ממייל פרטי, עם המסמכים מצורפים. אחרי קו מפריד
-// שורת הסבר קצרה למנהל איך עונים — בלעדיה פענוח התשובה ("מאושר 6000") לא יעבוד.
+// נראה כמו מכתב בקשה של אדם פרטי ממייל פרטי, עם המסמכים מצורפים.
+// 🔴 14.12.2026 (בקשת שמרלר): נכד/לא נכד מודגש בגוף המכתב + סדר הדורות ממוספר,
+// פרטי הבנק אחרי החתימה והת"ז, ובלי שורת ההוראות "לתשובה משיבים..." בסוף.
 export function financialAidManagerEmail(d: AidManagerMailData): BuiltEmail {
   const subject = `${d.reminder ? 'תזכורת: ' : ''}בקשת סיוע - ${d.name}`
   const e = (t: string) => escapeHtml(t)
+  const grandchild = d.grandchild ?? d.sourceLabel === 'נכד החת"ס'
   const lines: string[] = []
   if (d.reminder) lines.push('תזכורת: הבקשה עדיין ממתינה לתשובתך.', '')
   lines.push('שלום רב,', '')
   lines.push(`שמי ${e(d.name)}${d.age != null ? `, בן ${d.age}` : ''}.`)
   if (d.address) lines.push(`כתובת: ${e(d.address)}`)
-  lines.push(`אני פונה בבקשת סיוע (${e(d.reasonLabel)})${d.requested ? ` בסך ${aidMoney(d.requested)}` : ''}.`)
+  if (grandchild) {
+    lines.push('', '<b>אני נכד החתם סופר.</b>')
+    if (d.lineage?.length) lines.push('להלן סדר הדורות שלנו עד החתם סופר:', ...d.lineage.map((n, i) => `${i + 1}. ${e(n)}`))
+  } else {
+    lines.push('', '<b>הננו להדגיש: אנחנו לא צאצאים של החתם סופר.</b>')
+  }
+  lines.push('', `אני פונה בבקשת סיוע (${e(d.reasonLabel)})${d.requested ? ` בסך ${aidMoney(d.requested)}` : ''}.`)
   if (d.story) lines.push('', ...e(d.story).split('\n'))
   const fam = [d.wife ? `אשתי: ${e(d.wife)}` : '', d.kidsLine ? `ילדים: ${e(d.kidsLine)}` : ''].filter(Boolean)
   if (fam.length) lines.push('', ...fam)
@@ -2839,14 +2881,16 @@ export function financialAidManagerEmail(d: AidManagerMailData): BuiltEmail {
   if (d.perCapitaLine) inc.push(`לנפש: ${e(d.perCapitaLine)}`)
   if (inc.length) lines.push('', 'הכנסות בחודש:', ...inc)
   if (d.referrer) lines.push('', `הרב הממליץ: ${e(d.referrer)}`)
-  if (d.bankLine) lines.push('', `פרטי חשבון לתשלום: ${e(d.bankLine)}`)
   lines.push('', d.docNames.length ? `מצורפים: ${d.docNames.map(e).join(', ')}` : 'אין מסמכים מצורפים.')
   lines.push('', 'בתודה,', e(d.name), `ת.ז. <span dir="ltr">${e(d.idMasked)}</span>`)
-  lines.push('', '--')
-  lines.push(e(d.sourceLabel) + (d.previous ? ` · הגיש בעבר: ${e(d.previous)}` : ''))
-  if (d.secretaryNote) lines.push(`הערת המזכירות: ${e(d.secretaryNote)}`)
-  if (d.personalNote?.trim()) lines.push(...e(d.personalNote.trim()).replace(/\r/g, '').split('\n'))
-  lines.push('לתשובה משיבים למייל הזה: "מאושר" והסכום (למשל מאושר 6000), או "לא מאושר".')
+  lines.push(`פרטי חשבון הבנק: ${d.bankLine ? e(d.bankLine) : 'לא נמסרו בבקשה'}`)
+  // מתחת לקו: רק מה שהמזכירות צריכה למסור (נכד/לא נכד כבר מודגש בגוף המכתב)
+  const foot = [
+    [d.sourceLabel === 'הוזנה במשרד' ? 'הוזנה במשרד' : '', d.previous ? `הגיש בעבר: ${e(d.previous)}` : ''].filter(Boolean).join(' · '),
+    d.secretaryNote ? `הערת המזכירות: ${e(d.secretaryNote)}` : '',
+    ...(d.personalNote?.trim() ? e(d.personalNote.trim()).replace(/\r/g, '').split('\n') : []),
+  ].filter(Boolean)
+  if (foot.length) lines.push('', '--', ...foot)
   return { subject, html: `<div dir="rtl">${lines.join('<br>\n')}</div>` }
 }
 

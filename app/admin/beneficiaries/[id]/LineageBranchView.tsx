@@ -532,7 +532,7 @@ export default function LineageBranchView({ nodeId, self }: {
                 {mergeMode ? 'סיום מיזוג' : '⚯ מזג ידנית'}
               </button>
             )}
-            <button type="button" onClick={() => window.open(`/admin/lineage?focus=${branchRoot.id}`, '_blank', 'noopener')}
+            <button type="button" onClick={() => window.open(`/admin/lineage/new-tree?focus=${branchRoot.id}`, '_blank', 'noopener')}
               style={{ display: 'flex', alignItems: 'center', gap: 5, height: 28, padding: '0 10px', borderRadius: 9, border: '1.5px solid #BAE6FD', background: '#fff', color: '#0369A1', fontSize: 12, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
               <ExternalLink size={12} /> פתיחה במסך הייחוס
             </button>
@@ -842,7 +842,7 @@ export default function LineageBranchView({ nodeId, self }: {
                         </div>
                       )}
 
-                      <button type="button" onClick={() => window.open(`/admin/lineage?focus=${node.id}`, '_blank', 'noopener')}
+                      <button type="button" onClick={() => window.open(`/admin/lineage/new-tree?focus=${node.id}`, '_blank', 'noopener')}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, width: '100%', padding: '6px 10px', borderRadius: 10, background: '#fff', color: '#475569', border: '1.5px solid #E2E8F0', cursor: 'pointer', fontSize: 11, fontWeight: 800, fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
                         <ExternalLink size={11} /> פתיחה במסך הייחוס המלא
                       </button>

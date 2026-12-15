@@ -76,11 +76,14 @@ export async function GET() {
   const admin = getServiceClient()
   if (!admin) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
 
-  const [nodes, notDup, logRes] = await Promise.all([
+  const [nodes, notDup, logRes, bens] = await Promise.all([
     loadNodes(admin),
     loadNotDup(admin),
     admin.from('activity_log').select('action, user_id, created_at, details')
       .in('action', [ACTION_APPROVED, ACTION_UNDONE]).order('created_at', { ascending: false }).limit(200),
+    // 🌳 (15.12) כמה משפחות מחוברות לכל אדם (מדד "משפחות" בכרטיס). כשל כאן לא מפיל את המסך.
+    fetchAllRows<{ lineage_node_id: string }>((f, t) =>
+      admin.from('beneficiaries').select('lineage_node_id').not('lineage_node_id', 'is', null).order('id').range(f, t)),
   ])
   if (nodes.error || notDup.error || logRes.error) {
     return NextResponse.json({ error: 'שגיאה בטעינת הנתונים' }, { status: 500 })
@@ -105,6 +108,9 @@ export async function GET() {
   }
   const rejectBatches = batches.map(b => ({ ...b, by: (b.created_by && staff.get(b.created_by)) || 'מישהו מהצוות' }))
 
+  const fam: Record<string, number> = {}
+  if (!bens.error) for (const b of bens.rows) fam[b.lineage_node_id] = (fam[b.lineage_node_id] ?? 0) + 1
+
   const now = new Date()
   const isAdmin = auth.role === 'admin'
   const log = buildLog(rows, staff).slice(0, 30)
@@ -120,6 +126,7 @@ export async function GET() {
     nodes: nodes.rows.map(n => ({ id: n.id, name: n.name, parent_id: n.parent_id, generation: n.generation, status: n.status, relation: n.relation, rejection_reason: n.rejection_reason ?? null })),
     generations: generationStats(nodes.rows),
     notDup: [...notDup.set],
+    fam,
     log,
     rejectBatches,
     isAdmin,
@@ -302,7 +309,8 @@ export async function POST(req: NextRequest) {
     const regIds = registrantsToReject(regs, ids)
     for (let i = 0; i < regIds.length; i += CHUNK) {
       const { error } = await admin.from('beneficiaries').update({
-        eligibility_status: 'rejected', rejection_reason: reason, rejected_at: at, rejected_by: staff.userId,
+        // deep_review_reason נמחקת: דחייה ידנית ננעלת לעריכת המשפחה (lib/familyLineageEdit)
+        eligibility_status: 'rejected', rejection_reason: reason, rejected_at: at, rejected_by: staff.userId, deep_review_reason: null,
       }).in('id', regIds.slice(i, i + CHUNK))
       if (error) return NextResponse.json({ error: error.message, changed }, { status: 500 })
     }

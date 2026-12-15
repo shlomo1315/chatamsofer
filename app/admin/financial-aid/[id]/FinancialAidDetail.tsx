@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Send, Check, X, Clock, Loader2, AlertTriangle, Trash2 } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
 import type { FinancialAidRequest } from '@/types'
 import { finalMessageDraft } from '@/lib/medicalRequest'
 import { needsFamilyApproval } from '@/lib/aidDepartmentV2'
@@ -21,7 +20,6 @@ const ELIGIBILITY_LBL: Record<string, string> = {
 
 export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }) {
   const router = useRouter()
-  const supabase = createClient()
   const { confirm, confirmDialog } = useConfirm()
   const canEdit = useCan('financial_aid', 'edit')
   const [busy, setBusy] = useState<string | null>(null)
@@ -56,8 +54,10 @@ export default function FinancialAidDetail({ req }: { req: FinancialAidRequest }
     if (!(await confirm({ title: 'מחיקת בקשת סיוע', message: 'למחוק בקשת סיוע זו? הפעולה אינה הפיכה.', confirmLabel: 'מחיקה', danger: true }))) return
     setBusy('delete'); setErr('')
     try {
-      const { error } = await supabase.from('financial_aid_requests').delete().eq('id', req.id)
-      if (error) throw error
+      // דרך השרת: מוחק גם את ההתכתבות בכרטסת, כתובות התשובה וקבצי הטופס, ורושם ביומן
+      const r = await fetch('/api/admin/financial-aid/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: req.id }) })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.error || 'שגיאה במחיקה')
       router.push('/admin/financial-aid')
     } catch (e) { setErr(e instanceof Error ? e.message : 'שגיאה'); setBusy(null) }
   }

@@ -56,7 +56,9 @@ export function renderAutoReply(dept: DepartmentKey, settings: AutoReplySettings
   return {
     subject: active.subject,
     html: shell({
-      preheader: active.message.replace(/\s+/g, ' ').slice(0, 90),
+      // ⚠️ בלי סימוני ההדגשה (**): טקסט התצוגה המקדימה הוא טקסט גולמי,
+      // והכוכביות הופיעו כפי שהן בתיבת הדואר ליד הנושא.
+      preheader: active.message.replace(/\*\*/g, '').replace(/\s+/g, ' ').slice(0, 90),
       accent: d.color,
       // ⚠️ ניתן לעריכה פר-תיבה; ריק נופל לברירת המחדל במקום להישמר משוכפל.
       title: (settings.title ?? '').trim() || AUTO_REPLY_DEFAULT_TITLE,

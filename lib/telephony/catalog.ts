@@ -40,7 +40,7 @@ const INFO: Omit<ExtInfo, 'name'>[] = [
     keys: [['1', 'הזמנה חדשה'], ['2', 'הזמנה קיימת'], ['3', 'שירות לקוחות']] },
   { sys: 'yerid', ext: 'credits', how: 'שלוחה ישירה', what: 'זיכויים', keys: [] },
   { sys: 'distributors', ext: 'menu', how: 'כל שיחה נכנסת', what: 'מפיץ מזוהה: תפריט של 8 מקשים. לא מזוהה: הודעה מוקלטת למנהל', keys: [] },
-  { sys: 'matchmakers', ext: 'menu', how: 'כל שיחה נכנסת', what: 'רישום לכנס השדכנים: נייד, שם, עיר, והקראת תקנון עם אישור בהקשה על 1. הנרשמים נשמרים בלשונית "רישום לכנס" במלגות שדכנים', keys: [] },
+  { sys: 'matchmakers', ext: 'menu', how: 'כל שיחה נכנסת', what: 'רישום לכנס השדכנים: כניסה בהקשה על 1, נייד, שם, עיר, הקראת תקנון ואישור צינתוקים בהקשה על 1. הנרשמים נשמרים בלשונית "רישום לכנס" במלגות שדכנים', keys: [] },
 ]
 
 export const EXTS: ExtInfo[] = INFO.map((i) => ({
@@ -81,10 +81,12 @@ export const MAP: Record<TelephonySystemId, { root: MapNode; direct: string[] }>
   },
   matchmakers: {
     root: { nm: 'רישום לכנס שדכנים', tp: 'כל שיחה נכנסת', ext: 'matchmakers/menu', kids: [
+      { nm: 'כניסה לרישום ב-1', tp: 'הקשה', step: true },
       { nm: 'נייד (או סולמית לנייד המתקשר)', tp: 'הקשה', step: true },
       { nm: 'שם משפחה ופרטי', tp: 'הקלטה', step: true },
       { nm: 'עיר מגורים', tp: 'הקלטה', step: true },
       { nm: 'הקראת תקנון ואישור ב-1', tp: 'הקשה', step: true },
+      { nm: 'אישור צינתוקים ב-1', tp: 'הקשה', step: true },
     ] },
     direct: [],
   },

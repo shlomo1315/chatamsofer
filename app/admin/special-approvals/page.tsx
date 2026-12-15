@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react'
 import PageHeader from '@/components/ui/PageHeader'
 import Button from '@/components/ui/Button'
 import BeneficiariesTable from '@/app/admin/beneficiaries/BeneficiariesTable'
+import LiveRecordCount from '@/app/admin/beneficiaries/LiveRecordCount'
 import { readListParams } from '@/lib/listParams'
 import { getBeneficiaries } from '@/lib/beneficiariesList'
 import AddToDistributionPanel from './AddToDistributionPanel'
@@ -29,7 +30,7 @@ export default async function SpecialApprovalsPage({ searchParams }: { searchPar
     <div className="flex flex-col gap-6">
       <PageHeader
         title="אישורים חריגים"
-        subtitle={`${(counts.all ?? total).toLocaleString('he-IL')} רשומות · אנשים שאושרו ידנית (אינם צאצאים)`}
+        subtitle={<LiveRecordCount initial={counts.all ?? total} suffix=" · אנשים שאושרו ידנית (אינם צאצאים)" />}
       />
 
       {/* ייבוא מאקסל — מעל הטבלה, פותח את עצמו בלחיצה כדי לא לתפוס מקום
@@ -71,6 +72,7 @@ export default async function SpecialApprovalsPage({ searchParams }: { searchPar
         sort={p.sort}
         marital={p.marital}
         cardKeys={['all', 'pending', 'approved']}
+        special
         headerAction={
           <Link href="/admin/beneficiaries/new?special=1">
             <Button>

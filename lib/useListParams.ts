@@ -19,6 +19,13 @@ export function useListParams(opts?: {
   defaultSort?: string
   /** 🔴 העמודות שמותר למיין/לסנן לפיהן — fail-closed. ראו readListParams. */
   sortCols?: readonly string[]
+  /**
+   * 🔴 חיפוש חי: כשמועבר, ההקלדה *אינה* מנווטת. הפונקציה נקראת עם הטקסט
+   * (debounce קצר) ומביאה תוצאות בעצמה, והכתובת מתעדכנת בשקט
+   * (history.replaceState, בלי טעינה מהשרת) רק ב-commitSearch — ביציאה מהתיבה.
+   * בלעדיו: כל עצירה בהקלדה טענה את כל הדף מחדש, ותשובה ישנה דרסה אותיות.
+   */
+  liveSearch?: (q: string) => void
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -30,13 +37,22 @@ export function useListParams(opts?: {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (debounceRef.current) clearTimeout(debounceRef.current) }, [])
 
-  // מסנכרן את תיבת החיפוש אם ה-URL השתנה חיצונית (למשל ניווט אחורה).
+  // הטקסט העדכני בתיבה (trim) — מקור האמת לחיפוש. כל שינוי אחר (סטטוס,
+  // עמוד, מיון) לוקח את q מכאן ולא מה-URL, שאולי עוד לא עודכן.
+  const qRef = useRef(current.q)
+
+  // מסנכרן את תיבת החיפוש אם ה-URL השתנה *חיצונית* (למשל ניווט אחורה).
+  // 🔴 ערך שאנחנו עצמנו כתבנו לכתובת לעולם אינו דורס את התיבה: תשובה
+  // ישנה ("שמר") שהגיעה אחרי שכבר הוקלד "שמרל" מחקה אותיות ("שמרר").
   const lastUrlQ = useRef(current.q)
+  const ownQs = useRef(new Set<string>())
   useEffect(() => {
-    if (current.q !== lastUrlQ.current) {
-      lastUrlQ.current = current.q
-      setQInput(current.q)
-    }
+    if (current.q === lastUrlQ.current) return
+    lastUrlQ.current = current.q
+    if (ownQs.current.has(current.q)) return
+    ownQs.current.clear()
+    qRef.current = current.q
+    setQInput(current.q)
   }, [current.q])
 
   const pushParams = useCallback((next: Partial<ListParams>, resetPage = true) => {
@@ -45,7 +61,9 @@ export function useListParams(opts?: {
       if (val === undefined || val === '' || val === def) sp.delete(key)
       else sp.set(key, String(val))
     }
-    if ('q' in next) apply('q', next.q, '')
+    const q = 'q' in next ? (next.q ?? '') : qRef.current
+    ownQs.current.add(q)
+    apply('q', q, '')
     if ('status' in next) apply('status', next.status, opts?.defaultStatus ?? 'all')
     if ('sort' in next) apply('sort', next.sort, opts?.defaultSort ?? 'newest')
     if ('marital' in next) apply('marital', next.marital, 'all')
@@ -76,6 +94,9 @@ export function useListParams(opts?: {
   const pushAdv = useCallback((adv: AdvFilters) => {
     const sp = new URLSearchParams(searchParams.toString())
     for (const k of ADV_KEYS) sp.delete(k)
+    // הטקסט העדכני מהתיבה — ראו qRef
+    ownQs.current.add(qRef.current)
+    if (qRef.current) sp.set('q', qRef.current); else sp.delete('q')
     const put = (k: string, v: string | number | undefined) => {
       if (v === undefined || v === '' || v === null) return
       sp.set(k, String(v))
@@ -94,17 +115,40 @@ export function useListParams(opts?: {
     router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
   }, [router, pathname, searchParams])
 
+  const liveSearch = opts?.liveSearch
   const setSearch = useCallback((value: string) => {
     setQInput(value)
-    lastUrlQ.current = value.trim()
+    const q = value.trim()
+    qRef.current = q
     if (debounceRef.current) clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => pushParams({ q: value.trim() }), 300)
-  }, [pushParams])
+    if (liveSearch) {
+      debounceRef.current = setTimeout(() => liveSearch(q), 120)
+      return
+    }
+    debounceRef.current = setTimeout(() => pushParams({ q }), 300)
+  }, [pushParams, liveSearch])
+
+  /**
+   * כתיבת החיפוש לכתובת בשקט — בלי טעינה מהשרת ובלי רשומה בהיסטוריה.
+   * נקרא ביציאה מהתיבה, כדי שחזרה מכרטיס משפחה תחזיר את אותו חיפוש.
+   */
+  const commitSearch = useCallback(() => {
+    if (!liveSearch || typeof window === 'undefined') return
+    const sp = new URLSearchParams(window.location.search)
+    const q = qRef.current
+    if ((sp.get('q') ?? '') === q) return
+    if (q) sp.set('q', q); else sp.delete('q')
+    sp.delete('page')
+    ownQs.current.add(q)
+    const qs = sp.toString()
+    window.history.replaceState(null, '', qs ? `${pathname}?${qs}` : pathname)
+  }, [liveSearch, pathname])
 
   return {
     params: current,
     qInput,
     setSearch,
+    commitSearch,
     setStatus: (status: string) => pushParams({ status }),
     setSort: (sort: string) => pushParams({ sort }),
     setMarital: (marital: string) => pushParams({ marital }),

@@ -7,7 +7,7 @@ import { fetchAllRows } from '@/lib/fetchAllRows'
 import { logActivity } from '@/lib/activityLog'
 import {
   diffChains, extractProposedChain, extractChainBefore, extractRequesterNote, extractRequesterName,
-  normalizeName, matchChild, type ChainRow,
+  normalizeName, matchChild, AmbiguousChainError, type ChainRow,
 } from '@/lib/lineageChainDiff'
 
 export const dynamic = 'force-dynamic'
@@ -284,7 +284,8 @@ export async function applyChain(
   admin: SupabaseClient,
   beneficiaryId: string,
   chain: ChainRow[],
-): Promise<{ createdNodes: number; movedTo: string | null }> {
+  opts?: { dryRun?: boolean },
+): Promise<{ createdNodes: number; movedTo: string | null; plan?: { generation: number; name: string; existingId: string | null }[] }> {
   const { rows: nodes } = await fetchAllRows<TreeNodeRow>((from, to) =>
     admin.from('lineage_nodes').select(NODE_SELECT).range(from, to),
   )
@@ -295,6 +296,22 @@ export async function applyChain(
 
   const sorted = [...chain].sort((a, b) => a.generation - b.generation)
   const byParent = new Map<string, TreeNodeRow[]>()
+
+  // 🔴 15.12: המסלול שהמשפחה כבר מחוברת אליו בעץ. כששני צמתים
+  // כפולים מתאימים לאותו דור, וזה שעל המסלול הנוכחי שלה הוא אחד מהם — זו לא
+  // הכרעה ולא ניחוש: זה הצומת שלה. קודם התיקון נעצר ("יש להכריע ידנית בעץ")
+  // גם כשהמשפחה רק הוסיפה שמות נשים בדורות 6–8.
+  const { data: curBen } = await admin.from('beneficiaries')
+    .select('lineage_node_id').eq('id', beneficiaryId).maybeSingle()
+  const onPath = new Set<string>()
+  {
+    const byIdAll = new Map(nodes.map(n => [n.id, n]))
+    let cur = (curBen as { lineage_node_id?: string | null } | null)?.lineage_node_id
+    for (let i = 0; cur && i < 60 && !onPath.has(cur); i++) {
+      onPath.add(cur)
+      cur = byIdAll.get(cur)?.parent_id ?? null
+    }
+  }
   for (const n of nodes) {
     if (!n.parent_id) continue
     const l = byParent.get(n.parent_id)
@@ -317,15 +334,20 @@ export async function applyChain(
     // 🔴 התאמה מדורגת (מלאה → שם הבעל), ולעולם לא ניחוש. 79% מהצמתים
     // כתובים "רבי X ומרת Y", ומשפחה שכותבת את שם האישה מתכוונת לאותו אדם
     // שרשום אצלנו בלי האישה — השוואה מילולית הייתה יוצרת כפילות.
-    const match = matchChild(byParent.get(cursor) ?? [], step.name)
+    let match = matchChild(byParent.get(cursor) ?? [], step.name)
+    if (match.how === 'ambiguous') {
+      const mine = match.candidates.filter(c => onPath.has(c.id))
+      if (mine.length === 1) match = { node: mine[0], how: 'exact', candidates: match.candidates }
+    }
 
     // ⚠️ מעורפל = עצירה מוחלטת. שני מועמדים תחת אותו אב פירושם שאיננו
     // יודעים לאיזה מהם המשפחה שייכת, ובחירה שגויה מצמידה אותה לענף לא
     // לה — בדיוק הטעות שהיא ביקשה לתקן.
     if (match.how === 'ambiguous') {
-      throw new Error(
+      throw new AmbiguousChainError(
         `לא ניתן להחיל אוטומטית: בדור ${step.generation} קיימים ${match.candidates.length} צמתים מתאימים ל"${step.name}" ` +
         `(${match.candidates.map(c => c.name).join(' · ')}). יש להכריע ידנית בעץ ואז לאשר.`,
+        step.generation, match.candidates.map(c => ({ id: c.id, name: c.name, parent_id: c.parent_id })),
       )
     }
 
@@ -348,6 +370,13 @@ export async function applyChain(
     plan.push({ step, existingId: null })
   }
   plan.sort((a, b) => a.step.generation - b.step.generation)
+  // בדיקה יבשה: מה יוחל, בלי לכתוב דבר (existingId=null ⇒ צומת חדש ייווצר).
+  if (opts?.dryRun) {
+    return {
+      createdNodes: plan.filter(p => !p.existingId).length, movedTo: null,
+      plan: plan.map(p => ({ generation: p.step.generation, name: p.step.name, existingId: p.existingId })),
+    }
+  }
 
   // ── שלב ב': כתיבה ──
   //

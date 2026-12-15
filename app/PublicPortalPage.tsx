@@ -44,6 +44,7 @@ import {
 } from 'lucide-react'
 import NameChangeRequest from '@/components/portal/NameChangeRequest'
 import { LineageCheckCard } from '@/components/portal/LineageCheckCard'
+import { familyChainSelfName } from '@/lib/familyLineageEdit'
 import { useFailedGeneration } from '@/components/portal/useFailedGeneration'
 import { RequestShell,RequestSection, UploadBox, CenterAlert, ChoiceTile, type FamilyInfo, type SummaryRow } from '@/components/portal/RequestShell'
 import { displayPurpose } from '@/lib/emailRequestForms'
@@ -3537,14 +3538,8 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
   const failedLineageGen = useFailedGeneration(lineageFixNeeded, JSON.stringify(beneficiary?.lineage_chain ?? null))
 
   // שם הצאצא לדור האחרון בשרשרת — כמו בהרשמה: "שלמה ושרה ניימאן"
-  const fixSelfName = (() => {
-    if (!beneficiary) return ''
-    const married = (beneficiary.marital_status ?? '').startsWith('נשו')
-    const given = married && beneficiary.spouse_name
-      ? `${beneficiary.full_name} ו${beneficiary.spouse_name}`.trim()
-      : (beneficiary.full_name || '')
-    return [given, beneficiary.family_name].filter(Boolean).join(' ').trim()
-  })()
+  // ⚠️ אותה פונקציה בדיוק כמו בקישור התיקון (lib/familyLineageEdit)
+  const fixSelfName = familyChainSelfName(beneficiary)
 
   // 🔴 הטעינה מראש של בורר התיקון: השרשרת הממוינת (displayChain, כמו בכל המסכים) בלי
   // הנרשם עצמו — כמו בקישור התיקון (prefillForBuilder). ⚠️ השרשרת השמורה מסתיימת בנרשם,

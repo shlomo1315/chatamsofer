@@ -20,6 +20,8 @@ export interface InstructionsSheetInput {
   babyName?: string       // שם התינוק
   babyGender?: string     // 'male' / 'female' / 'זכר' / 'נקבה' — לבחירת "הבן"/"הבת"
   recoveryDays?: number   // ימי הבראה שאושרו — משולב בסעיף פרטי הזכאות
+  /** תאריך סוף התוקף לבית ההחלמה ("י״ז שבט תשפ״ז · 25/01/2027") — מודגש בסעיף תוקף ההבראה. */
+  recoveryUntil?: string | null
 }
 
 // "הבן" / "הבת" לפי מגדר התינוק (ברירת מחדל: ניסוח ניטרלי)
@@ -30,8 +32,17 @@ function babyLabel(gender?: string): string {
   return 'הבן/בת'
 }
 
+// 🔴 התאריך נכנס לכותרת הסעיף (החלק שלפני ":"), שמודגשת — כך הוא בולט
+// בלי לשנות את הנוסח הערוך. בלי ":" (נוסח שנערך אחרת) — נוסף בסוף.
+function withUntil(clause: string, until?: string | null): string {
+  if (!until) return clause
+  const ci = clause.indexOf(':')
+  if (ci < 0) return `${clause} (עד לתאריך ${until})`
+  return `${clause.slice(0, ci)} עד ${until}${clause.slice(ci)}`
+}
+
 // תשעת סעיפי ההנחיות. סעיף פרטי הזכאות מקבל את מספר ימי ההבראה בפועל.
-function buildClauses(recoveryDays?: number): string[] {
+function buildClauses(recoveryDays?: number, recoveryUntil?: string | null): string[] {
   const daysText = typeof recoveryDays === 'number' && recoveryDays > 0
     ? `מימון של ${recoveryDays} ימי הבראה מלאים בחדר בסיסי בבית ההחלמה שנבחר.`
     : 'מימון ימי הבראה מלאים בחדר בסיסי בבית ההחלמה שנבחר.'
@@ -40,7 +51,7 @@ function buildClauses(recoveryDays?: number): string[] {
     `פרטי הזכאות: ${daysText}`,
     'כרטיס מזון: במידה והוגשה בקשה לכרטיס מזון (600 ש"ח), תישלח הודעה נפרדת בהמשך.',
     vtext('instructions.clause4', 'ביצוע ההזמנה: מיוזמתכם, יש ליצור קשר ישיר מול בית ההחלמה המוזכר בטופס ולהזמין מקום.'),
-    vtext('instructions.clause5', 'תוקף הבראה: את ימי ההבראה יש לנצל בתוך 5 שבועות מיום הלידה.'),
+    withUntil(vtext('instructions.clause5', 'תוקף הבראה: את ימי ההבראה יש לנצל בתוך 5 שבועות מיום הלידה.'), recoveryUntil),
     vtext('instructions.clause6', 'חובת דיווח: בעת ההגעה לבית ההחלמה יש לדווח מיד בקבלה על הגעה דרך "היכל החתם סופר" ולמסור שם ומספר זהות/דרכון.'),
     'אין החזר על תשלום שכבר שילמתם: התשלום שלנו מועבר ישירות לבית ההחלמה; אין לשלם באופן עצמאי ולא ניתן לקבל החזר רטרואקטיבי על תשלום אישי.',
     'מניעת כפל תמיכה: הסיוע תקף ללילות שאינם ממומנים במקביל מגורם אחר (כמו בית החולים), למעט החזר מקופות החולים שזה אפשרי.',
@@ -90,7 +101,7 @@ export async function buildInstructionsSheet(input: InstructionsSheetInput): Pro
   y -= 10
 
   // תשעת הסעיפים הממוספרים — הכותרת שלפני ":" מודגשת בכל סעיף
-  const clauses = buildClauses(input.recoveryDays)
+  const clauses = buildClauses(input.recoveryDays, input.recoveryUntil)
   const numW = 18  // רוחב שמור למספר הסעיף
   clauses.forEach((clause, i) => {
     const num = `${i + 1}.`

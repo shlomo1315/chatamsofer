@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AidIcon from '@/components/admin/AidIcon'
 import CityStreetPicker from '@/components/ui/CityStreetPicker'
@@ -137,7 +138,8 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
 }
 
 
-export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: string; prefill?: AidPrefill; variant?: 'widows'; skipLogin?: boolean }) {
+// office: הזנה במשרד בשם המבקש (/medical/new?office=1, צוות בלבד) — בלי מעבר לכניסה, בלי אימות קוד ובלי חתימה.
+export default function AidWizard({ who, prefill, variant, skipLogin, office }: { who?: string; prefill?: AidPrefill; variant?: 'widows'; skipLogin?: boolean; office?: boolean }) {
   // סוג הבקשה נבחר בטופס עצמו. הקישור /aid/widows רק בוחר מראש "אלמנות"
   const [kind, setKind] = useState<'medical' | 'widows'>(variant === 'widows' ? 'widows' : 'medical')
   const widows = kind === 'widows'
@@ -147,7 +149,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const [lineage, setLineage] = useState<FamilyChain>(() => (prefill?.lineage ?? []).map(g => ({ generation: g.generation, name: g.name, relation: g.relation === 'son' || g.relation === 'son_in_law' ? g.relation : null })))
   const keys: StepKey[] = ['personal', 'request', 'send']
   // intro: הודעת "שימו לב" וכפתור המשך. skipLogin: חזרו מהכניסה הראשית ב"אין לי כניסה" — ענו "כן" על שאלת הפתיחה, ממשיכים ישר לטופס
-  const [gate, setGate] = useState<'intro' | 'ask' | 'form'>(registered || skipLogin ? 'form' : 'intro')
+  const [gate, setGate] = useState<'intro' | 'ask' | 'form'>(registered || skipLogin ? 'form' : office ? 'ask' : 'intro')
   const [claimed, setClaimed] = useState(registered || !!skipLogin)
   const [deceased, setDeceased] = useState('')
   const [noCommit, setNoCommit] = useState(false)
@@ -221,10 +223,10 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
   const blur = (f: PersonalField) => () => setTouched(t => ({ ...t, [f]: true }))
   const inv = (f: PersonalField) => ({ onBlur: blur(f), 'aria-invalid': !!err(f) || undefined })
 
-  const inSystem = !own && foundKey !== '' && foundKey === `${idType}:${me.id.trim()}`
+  const inSystem = !own && !office && foundKey !== '' && foundKey === `${idType}:${me.id.trim()}`
   // מספר תקין שכבר רשום באיגוד: הודעה, ואחרי רגע מעבר אוטומטי לכניסה בקוד בטלפון או במייל
   useEffect(() => {
-    if (own || docNumberError(me.id, idType)) return
+    if (own || office || docNumberError(me.id, idType)) return
     const q = idType === 'passport' ? `passport=${encodeURIComponent(me.id.trim())}` : `id=${me.id.replace(/\D/g, '')}`
     const key = `${idType}:${me.id.trim()}`
     let live = true
@@ -235,7 +237,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
       } catch { /* בלי חיבור: ממשיכים כלא רשום, והשרת בודק שוב */ }
     }, 500)
     return () => { live = false; clearTimeout(t) }
-  }, [me.id, idType, own])
+  }, [me.id, idType, own, office])
   useEffect(() => {
     if (!inSystem) return
     const t = setTimeout(() => window.location.assign(portalLoginHref(widows ? '/aid/widows' : '/medical')), 4000)
@@ -251,9 +253,9 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
 
   // כללי הקישור (מצב משפחתי, פטירה, יתומים). השרת בודק שוב.
   const extrasError = (final: boolean) => validateWidowExtras({
-    maritalStatus: me.marital, deceasedDate: deceased, childrenCount: kidCount, consent: final ? noCommit : true,
+    maritalStatus: me.marital, deceasedDate: deceased, childrenCount: kidCount, consent: final ? (noCommit || !!office) : true,
     forOther: false, recipientId: me.id,
-    declaration: final ? decl : true,
+    declaration: final ? (decl || !!office) : true,
   })
 
   function pickFile(label: string, f: File | undefined) {
@@ -276,8 +278,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
         setTouched(t => ({ ...t, ...Object.fromEntries(keys.map(k => [k, true])) }))
         return 'יש לתקן את השדות המסומנים באדום.'
       }
-      if (!own && !phoneTok) return 'יש לאמת את מספר הטלפון בקוד שנשלח אליו.'
-      if (!own && !emailTok) return 'יש לאמת את כתובת המייל בקוד שנשלח אליו.'
+      if (!own && !office && !phoneTok) return 'יש לאמת את מספר הטלפון בקוד שנשלח אליו.'
+      if (!own && !office && !emailTok) return 'יש לאמת את כתובת המייל בקוד שנשלח אליו.'
       if (intOf(kidsHome) + intOf(kidsMarried) > intOf(kidsTotal)) return 'מספר הילדים בבית ושל הנשואים יחד גדול ממספר הילדים.'
       const abad = answerErrors(answers, { isOther, text: otherText }, qKind)
       const ak = Object.keys(abad) as AnswerField[]
@@ -308,6 +310,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
         return BANK_REQUIRED_MSG
       }
       if (p?.lineage?.length && !lineageOk) return 'יש לאשר שעברתם על סדר הדורות ושהוא מעודכן.'
+      if (office) return ''
       if (!decl) return 'יש לסמן את ההצהרה ולאשר את מדיניות הפרטיות.'
       if (!signed) return 'יש לחתום במסגרת החתימה.'
     }
@@ -332,7 +335,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
       if (e) { if (s !== step) setStep(s); setError(e); return }
     }
     const sig = await new Promise<Blob | null>(r => (sigRef.current ? sigRef.current.toBlob(r, 'image/png') : r(null)))
-    if (!sig) { setError('יש לחתום במסגרת החתימה.'); return }
+    if (!sig && !office) { setError('יש לחתום במסגרת החתימה.'); return }
     setBusy(true)
     setError('')
     const fd = new FormData()
@@ -359,8 +362,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     if (widows) {
       put('for_who', 'me')
       put('deceased_date', isDeceased ? deceased : '')
-      put('no_commitment', noCommit ? '1' : '0')
-      put('declaration', decl ? '1' : '0')
+      put('no_commitment', noCommit || office ? '1' : '0')
+      put('declaration', decl || office ? '1' : '0')
     }
     put('referrer', referrerName(contacts))
     put('contacts', JSON.stringify(contacts))
@@ -375,7 +378,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
       counts: kidCount > 0 ? { total: kidCount, home: intOf(kidsHome), married: intOf(kidsMarried) } : null,
     }))
     put('privacy_consent', '1')
-    fd.append('signature', sig, 'signature.png')
+    if (sig && signed) fd.append('signature', sig, 'signature.png')
     let i = 0
     for (const label of [...docs, EXTRA_DOC]) {
       const f = files[label]
@@ -388,6 +391,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
       const qs = new URLSearchParams(widows ? { variant: 'widows' } : {})
       const pv = new URLSearchParams(window.location.search).get('preview')
       if (pv) qs.set('preview', pv)
+      if (office) qs.set('office', '1')
       const r = await fetch(`/api/medical/submit${qs.size ? `?${qs}` : ''}`, { method: 'POST', body: fd })
       const j = await r.json().catch(() => ({}))
       if (j?.yearBlock) { setYearBlock(j.yearBlock as AidYearBlock); return }
@@ -411,12 +415,13 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
     <div className="aidui plainform" dir="rtl" style={{ minHeight: '100vh' }}>
       <main className="pub">
         <p className="pf-org">
-          איגוד צאצאי החתם סופר · מחלקת הסיוע{registered ? ` · מחובר: ${who ?? ''}` : ''}
+          איגוד צאצאי החתם סופר · מחלקת הסיוע{registered ? ` · מחובר: ${who ?? ''}` : ''}{office ? ' · הזנה במשרד בשם המבקש' : ''}
         </p>
         {done ? (
           <div className="formcard thanks">
-            <h2>הבקשה התקבלה.</h2>
-            <p className="sub" style={{ margin: 0 }}>{RECEIVED}</p>
+            <h2>{office ? `הבקשה נקלטה${done.no ? ` (מס׳ ${done.no})` : ''}.` : 'הבקשה התקבלה.'}</h2>
+            <p className="sub" style={{ margin: 0 }}>{office ? 'הבקשה מופיעה ברשימת הבקשות במסך הסיוע, מסומנת "הוזנה במשרד".' : RECEIVED}</p>
+            {office && <p style={{ marginTop: 12 }}><Link className="btn pri" href="/admin/financial-aid">חזרה למסך הסיוע</Link> <a className="btn" href="/medical/new?office=1">הזנת בקשה נוספת</a></p>}
           </div>
         ) : (
           <>
@@ -448,8 +453,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                       <h2>האם אתם נכדי החתם סופר?</h2>
                       <p className="sub">צאצא רשום באיגוד נכנס, והפרטים שלו ימולאו מהכרטיס.</p>
                       <div className="reasons gate">
-                        <button type="button" className="reason" onClick={() => window.location.assign(portalLoginHref(widows ? '/aid/widows' : '/medical'))}>
-                          <b>כן</b><span>כניסה עם תעודת זהות או דרכון, בסיסמה או בקוד</span>
+                        <button type="button" className="reason" onClick={() => (office ? (setClaimed(true), setGate('form')) : window.location.assign(portalLoginHref(widows ? '/aid/widows' : '/medical')))}>
+                          <b>כן</b><span>{office ? 'המבקש נכד החתם סופר' : 'כניסה עם תעודת זהות או דרכון, בסיסמה או בקוד'}</span>
                         </button>
                         <button type="button" className="reason" onClick={() => { setClaimed(false); setGate('form') }}>
                           <b>לא</b>
@@ -649,14 +654,14 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           <div className="sect">פרטי קשר</div>
                           <div className="g2">
                             <F label="טלפון נייד" req err={err('phone')}><input className="inp ltr" type="tel" value={me.phone} onChange={setM('phone')} {...inv('phone')} /></F>
-                            {!own && (
+                            {!own && !office && (
                               <div className="field" style={{ gridColumn: '1/-1' }}>
                                 <VerifyControl channel="phone" value={me.phone} valid={!fieldError('phone', pin)} onToken={setPhoneTok} />
                               </div>
                             )}
                             <F label="טלפון נוסף (לא חובה)" err={err('phone2')}><input className="inp ltr" type="tel" value={me.phone2} onChange={setM('phone2')} {...inv('phone2')} /></F>
                             <F label="מייל" req hint="לכאן נשלח את התשובה לבקשה." err={err('email')}><EmailInput unstyled inputClassName="inp ltr" value={me.email} onChange={v => setMe(s => ({ ...s, email: v }))} {...inv('email')} /></F>
-                            {!own && (
+                            {!own && !office && (
                               <div className="field" style={{ gridColumn: '1/-1' }}>
                                 <VerifyControl channel="email" value={me.email} valid={!fieldError('email', pin)} onToken={setEmailTok} />
                               </div>
@@ -799,6 +804,11 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                               </label>
                             </>
                           )}
+                          {office ? (
+                            <div className="note" style={{ marginTop: 'var(--s4)' }}>
+                              <b>הזנה במשרד:</b> הבקשה נשמרת בשם המבקש, בלי הצהרה וחתימה בטופס, ומסומנת &quot;הוזנה במשרד&quot;.
+                            </div>
+                          ) : (<>
                           {widows && (
                             <label className="decl">
                               <input type="checkbox" checked={noCommit} onChange={e => setNoCommit(e.target.checked)} />
@@ -824,6 +834,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin }: { who?: 
                           <div className="sect req">חתימה</div>
                           <p className="sub" style={{ marginBottom: 'var(--s3)' }}>חתמו באצבע או בעכבר בתוך המסגרת.</p>
                           <SignPad canvasRef={sigRef} onInk={setSigned} />
+                          </>)}
                         </>
                       )}
 

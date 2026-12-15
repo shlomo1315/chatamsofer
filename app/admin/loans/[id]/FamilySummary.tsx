@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { Users, Loader2, ArrowLeft, GitBranch, Banknote, IdCard, ExternalLink } from 'lucide-react'
 import { registrationSourceLabel } from '@/lib/distributionSources'
-import LineageStairs from '@/components/lineage/LineageStairs'
+import BeneficiaryLineage from '@/components/lineage/BeneficiaryLineage'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // סיכום המשפחה שמאחורי הבקשה — כדי שההחלטה תתקבל עם כל התמונה, בלי לצאת
@@ -169,7 +169,7 @@ export default function FamilySummary({ loanId, section = 'all' }: { loanId: str
           <div className="px-4 pb-4">
             {/* 🔴 (02.12) אותה תצוגה כמו בכל המסכים — LineageStairs. כאן ישבה שורת טקסט עם חיצים. */}
             <p className="text-[11px] text-navy-dark font-semibold mb-2 flex items-center gap-1.5"><GitBranch size={14} className="text-navy" />סדר הדורות</p>
-            <LineageStairs gens={lineage.map((name, i) => ({ generation: i + 1, name }))} />
+            <BeneficiaryLineage beneficiaryId={b.id} fallback={lineage.map((name, i) => ({ generation: i + 1, name }))} />
           </div>
         )}
 

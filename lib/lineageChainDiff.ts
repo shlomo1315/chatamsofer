@@ -316,3 +316,28 @@ export function extractRequesterName(payload: unknown): string | null {
   const m = /—\s*(.+?)\s*:/.exec(text.split('\n')[0] ?? '')
   return m ? m[1].trim() : null
 }
+
+/**
+ * 🔴 15.12 — applyChain נעצר: באותו דור יש כמה צמתים מתאימים. המועמדים נשמרים
+ * בשגיאה, כדי שכלי המיזוג ידע בדיוק אילו צמתים כפולים (ולא יפענח את ההודעה).
+ */
+export class AmbiguousChainError extends Error {
+  constructor(message: string, public generation: number, public candidates: { id: string; name: string; parent_id?: string | null }[]) {
+    super(message)
+    this.name = 'AmbiguousChainError'
+  }
+}
+
+/**
+ * 🔴 15.12 — השם של המשפחה עצמה (הדור האחרון בבקשה) נלקח מהעץ, כשהבקשה
+ * והשרשרת הנוכחית מסתיימות באותו דור. בקישורים הישנים הוא נשלח בניסוח אחר
+ * ("משפחה שם"), ו-applyChain היה יוצר לה צומת כפול חדש.
+ */
+export function proposedWithSelfName<R extends { generation: number; name: string }>(proposed: R[], current: unknown): R[] {
+  const cur = (Array.isArray(current) ? current : []) as { generation?: unknown; name?: unknown }[]
+  const curTop = cur.reduce((m, r) => Math.max(m, Number(r?.generation) || 0), 0)
+  const propTop = proposed.reduce((m, r) => Math.max(m, Number(r.generation) || 0), 0)
+  const self = cur.find(r => Number(r?.generation) === curTop)
+  if (!curTop || curTop !== propTop || !self?.name) return proposed
+  return proposed.map(r => Number(r.generation) === propTop ? { ...r, name: String(self.name) } : r)
+}

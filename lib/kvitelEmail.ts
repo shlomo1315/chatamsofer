@@ -16,7 +16,8 @@ import type { KvitelAttachmentText, UnreadAttachment } from '@/lib/kvitelAttachm
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const KVITEL_MAILBOX = (process.env.KVITEL_MAILBOX || 'k@chasamsofer.info').toLowerCase()
-const MAX_TEXT = 6000
+// גוף המייל והקבצים יחד. קוויטל משפחתי ב-PDF עובר בקלות 6000 תווים.
+const MAX_TEXT = 20000
 // מייל עם יותר מ-MAX_LINES שמות מתפצל לכמה בקשות; מעל התקרה הזו נשארת הערה בבקשה.
 const EMAIL_MAX_LINES = 400
 // הערה שפותחת כל בקשה שהפענוח לא הבין: הלשונית סופרת ומסמנת לפיה.
@@ -202,29 +203,57 @@ export function parseKvitelEmailText(subject: string, text: string): ParsedKvite
 
 interface AiLine { name: string; relation: 'ben' | 'bat'; parentName: string; requestType: string; requestNote?: string | null; sure?: boolean }
 
-// פענוח AI למייל שלא פוענח לפי תבנית. כל שורה שה-AI לא בטוח בה מסומנת.
-export async function aiParseKvitelEmail(subject: string, text: string): Promise<{ lines: KvitelLineInput[]; flags: (string | null)[] } | null> {
-  const res = await askClaudeJson<{ lines: AiLine[] }>({
-    system: 'אתה מפענח מיילים שנשלחים לתיבת קוויטלאך (שמות לתפילה על ציון צדיק). חלץ כל אדם: שם פרטי, בן או בת, שם האם, וסוג הבקשה. אל תמציא שמות ואל תתקן כתיב. ענה JSON בלבד.',
-    prompt: `סוגי בקשה מותרים: refua (רפואה), parnasa (פרנסה), zivug (זיווג), zera (זרע של קיימא), hatzlacha (הצלחה), yeshua (ישועה וברכה), other (אחר, עם requestNote קצר).
+// מקטע אחד לפענוח AI. קוויטל ארוך (קובץ עם עשרות שמות) מתחלק לכמה מקטעים שמפוענחים במקביל:
+// בקריאה אחת עם תקרת 2000 טוקנים התשובה נקטעה באמצע, ה-JSON נזרק וכל המייל נשאר "ה-AI נכשל" (02.12).
+const AI_CHUNK_CHARS = 3500
+const AI_MAX_CHUNKS = 8
+// תחילת הטקסט נשלחת עם כל מקטע שאינו הראשון, כדי ש"בנם"/"בתם" במקטע מאוחר יידעו מי ההורים.
+const AI_CONTEXT_CHARS = 600
+
+export function splitForAi(text: string): string[] {
+  const chunks: string[] = []
+  let cur = ''
+  for (const line of text.split('\n')) {
+    if (cur && cur.length + line.length + 1 > AI_CHUNK_CHARS) { chunks.push(cur); cur = '' }
+    cur = cur ? `${cur}\n${line}` : line
+  }
+  if (cur.trim()) chunks.push(cur)
+  return chunks.slice(0, AI_MAX_CHUNKS)
+}
+
+const AI_SYSTEM = 'אתה מפענח מיילים וקבצים שנשלחים לתיבת קוויטלאך (שמות לתפילה על ציון צדיק). חלץ כל אדם: שם פרטי, בן או בת, שם האם, וסוג הבקשה. אל תמציא שמות ואל תתקן כתיב. ענה JSON בלבד.'
+const AI_RULES = `סוגי בקשה מותרים: refua (רפואה), parnasa (פרנסה), zivug (זיווג), zera (זרע של קיימא), hatzlacha (הצלחה), yeshua (ישועה וברכה), other (אחר, עם requestNote קצר).
 החזר {"lines":[{"name":"","relation":"ben|bat","parentName":"","requestType":"","requestNote":null,"sure":true}]}.
 requestType ריק ("") כשלא נאמרה בקשה, ואל תמציא בקשה. sure=false כשחסר שם האם או כשלא ברור אם בן או בת.
 בקשה שנכתבה פעם אחת ומתייחסת לכמה שמות (למשל אחרי רשימת שמות, או "לכולם"): שייך אותה לכל אחד מהשמות, במלואה ובאותו נוסח בדיוק, ולא רק לשם הראשון או האחרון.
+משפחה: "וזו'" או "וזוג'" היא האשה של האיש שלפניה (relation=bat, ושם האם שלה כפי שנכתב). "בנם X" או "בתם Y" הם ילדי הזוג: שם האם שלהם הוא שם האשה (למשל "יואל בן חנה וזו' טאבא בת שרה, בנם יעקב" ⇒ יעקב בן טאבא). ילד שאמו לא ידועה: sure=false.
+תואר (מרת, הרב, ר', א"מ, חמותי) אינו חלק מהשם. "הלוי"/"הכהן" נשארים בשם.`
+
+// פענוח AI למייל שלא פוענח לפי תבנית. כל שורה שה-AI לא בטוח בה מסומנת.
+// null = כל המקטעים נכשלו. partial = חלק מהמקטעים נכשלו (הבקשה עוברת לבדיקה עם הערה).
+export async function aiParseKvitelEmail(subject: string, text: string): Promise<{ lines: KvitelLineInput[]; flags: (string | null)[]; partial?: boolean } | null> {
+  const chunks = splitForAi(text)
+  if (!chunks.length) return null
+  const head = chunks.length > 1 ? chunks[0].slice(0, AI_CONTEXT_CHARS) : ''
+  const results = await Promise.all(chunks.map((chunk, i) => askClaudeJson<{ lines: AiLine[] }>({
+    system: AI_SYSTEM,
+    prompt: `${AI_RULES}
 
 נושא: ${subject}
-${text.slice(0, MAX_TEXT)}`,
-    maxTokens: 2000, timeoutMs: 20000,
-  })
-  if (!res || !Array.isArray(res.lines)) return null
+${i ? `[תחילת הקוויטל, להקשר בלבד. אל תחלץ ממנה שמות]\n${head}\n[סוף ההקשר]\n\n[חלק ${i + 1} מתוך ${chunks.length}: חלץ את השמות מכאן]\n` : ''}${chunk}`,
+    maxTokens: 8000, timeoutMs: 90_000,
+  })))
+  const ok = results.filter((r): r is { lines: AiLine[] } => !!r && Array.isArray(r.lines))
+  if (!ok.length) return null
   const lines: KvitelLineInput[] = []
   const flags: (string | null)[] = []
-  for (const l of res.lines.slice(0, EMAIL_MAX_LINES)) {
+  for (const l of ok.flatMap(r => r.lines).slice(0, EMAIL_MAX_LINES)) {
     const v = validateLine(l as unknown as Record<string, unknown>, lines.length, { optionalRequest: true })
     if (!v.ok) continue
     lines.push(v.line)
     flags.push(l.sure === false ? 'פענוח AI לא בטוח' : null)
   }
-  return { lines, flags }
+  return { lines, flags, ...(ok.length < chunks.length ? { partial: true } : {}) }
 }
 
 // נקרא מ-webhook של Resend לכל מייל קוויטל (ראו detectKvitelEmail). בטוח לקריאה חוזרת (sourceRef = message-id).
@@ -404,7 +433,11 @@ async function decodeKvitelEmail(m: KvitelEmailMessage): Promise<KvitelSubmissio
     const ai = await aiParseKvitelEmail(m.subject, fullText)
     // כשל AI (מפתח, זמן, תשובה לא תקינה) שונה מ"אין שמות": נרשם בנפרד, והמייל נקלט לבדיקה ידנית
     if (!ai) { aiFailed = true; console.error('[kvitel-email] ה-AI נכשל בפענוח:', m.messageId) }
-    else if (ai.lines.length >= parsed.lines.length) { parsed = ai; note = `פוענח ${from} ב-AI` }
+    else if (ai.lines.length >= parsed.lines.length) {
+      parsed = ai; note = `פוענח ${from} ב-AI`
+      // חלק מהמקטעים נכשל: 'נשארו' מעביר את הבקשה לבדיקה
+      if (ai.partial) note += ' · נשארו חלקים שה-AI לא פענח — יש לבדוק את המקור'
+    }
     else if (all.leftover.length) note = `נשארו ${all.leftover.length} שורות שלא פוענחו — יש לבדוק את המקור`
     if (!ai && all.leftover.length) note = `נשארו ${all.leftover.length} שורות שלא פוענחו (ה-AI נכשל) — יש לבדוק את המקור`
   }

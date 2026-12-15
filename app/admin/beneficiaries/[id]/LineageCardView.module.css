@@ -1,0 +1,130 @@
+/* 🌳 15.12 — "סדר הדורות" בכרטסת המשפחה, לפי המוקאפ שאושר (lineage-card-v2). */
+.lc{
+  --navy:#14213D;--gold:#C0912F;--gold2:#E2B755;--goldSoft:#F6EDD5;
+  --paper:#FFFDF8;--sand:#FBF8F1;--line:#E9E3D6;--line2:#DCD3C1;
+  --ink:#1B2338;--ink2:#5E5848;--ink3:#958C78;
+  --ok:#2E7048;--okBg:#E6F2EA;--wait:#B07800;--waitT:#946500;--waitBg:#FBF1DC;--no:#B0352B;--noBg:#F8E4E1;--law:#6E3F86;--lawBg:#F1E8F5;
+  --r1:10px;--r2:14px;--ease:cubic-bezier(.22,1,.36,1);
+  display:flex;flex-direction:column;gap:18px;color:var(--ink);font-family:Heebo,Arial,sans-serif
+}
+.lc *{box-sizing:border-box;min-width:0}
+.lc button{font:inherit;cursor:pointer;color:inherit}
+.lc :focus-visible{outline:2px solid #1F5FAD;outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.tok{color:var(--ok)}.twait{color:var(--waitT)}.tno{color:var(--no)}
+
+.card{background:var(--paper);border:1px solid var(--line);border-radius:var(--r2);box-shadow:0 1px 2px rgba(20,33,61,.06),0 1px 1px rgba(20,33,61,.04)}
+/* ⚠️ המשפט, המקרא, הסרגל והרשימה — ב-components/lineage/LineageChainView.module.css
+   (התצוגה האחת של סדר הדורות בכל המערכת). כאן רק העץ ומפת המשפחה. */
+.tagMe{display:inline-block;margin-top:5px;background:var(--navy);color:#fff;font-size:11px;font-weight:800;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.chip{font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.cok{background:var(--okBg);color:var(--ok)}.cwait{background:var(--waitBg);color:var(--waitT)}.cno{background:var(--noBg);color:var(--no)}
+.claw{background:var(--lawBg);color:var(--law)}
+
+.tree{padding:18px 20px 22px}
+.th{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.th h2{margin:0;font-size:20px;font-weight:900}
+.gtag{background:var(--navy);color:#fff;border-radius:999px;font-size:12px;font-weight:800;padding:2px 10px}
+.acts{margin-inline-start:auto;display:flex;gap:6px;flex-wrap:wrap}
+.ghost{background:#fff;border:1px solid var(--line2);border-radius:999px;padding:4px 12px;font-size:12.5px;font-weight:700;color:var(--navy)}
+.ghost:hover{border-color:var(--navy)}
+.ghost:disabled{opacity:.5;cursor:default}
+.okBtn{background:var(--ok);border:1px solid var(--ok);color:#fff!important;border-radius:999px;padding:4px 12px;font-size:12.5px;font-weight:800}
+.bc{display:flex;flex-wrap:wrap;gap:2px 4px;font-size:12px;color:var(--ink3);margin-bottom:14px}
+.bc button{background:none;border:0;padding:0;font-size:12px;font-weight:600}
+.bc button:hover{text-decoration:underline}
+.lvl{display:flex;gap:14px;align-items:flex-start}
+.lb{flex:0 0 74px;font-size:11.5px;font-weight:700;color:var(--ink3);padding-top:14px;letter-spacing:.04em}
+.bd{flex:1;display:flex;flex-direction:column;gap:8px}
+.arr{height:22px;margin-inline-start:118px;border-inline-start:2px dashed var(--line2)}
+.nd{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-inline-start:4px solid var(--line2);border-radius:var(--r1);padding:9px 12px;text-align:start;width:100%;max-width:520px}
+.nd.ok{border-inline-start-color:var(--ok)}.nd.wait{border-inline-start-color:var(--wait)}.nd.no{border-inline-start-color:var(--no)}
+.ndT{flex:1;min-width:0}
+.pathLine{display:block;margin-top:4px}
+/* ⚠️ .lc * נותן min-width:0 לכולם — בלי זה הצ'יפים נמעכו ויצאו מגבול הכרטיס */
+.chip,.path,.tagMe,.gtag,.okBtn,.ghost,.pl em,.pl i{flex:none}
+.ndN{font-weight:800;font-size:14.5px;line-height:1.35}
+/* שורת הפרטים בשורה משלה — באמצע השם היא נשברה ("· דור" / "8") */
+.ndX{display:block;font-size:12px;color:var(--ink3);margin-top:1px}
+.ndN{overflow-wrap:anywhere}
+.sp{flex:1}
+.nd:hover{border-color:var(--line2)}
+.nd.me{background:var(--navy);border-color:var(--navy);color:#fff;padding:13px 16px;box-shadow:0 10px 26px -12px rgba(20,33,61,.55)}
+.nd.me .ndN{font-size:17px;color:#fff}.nd.me .ndX{color:#b9c2d8}
+.nd.me.ok{border-inline-start-color:#5BC488}.nd.me.wait{border-inline-start-color:var(--gold2)}.nd.me.no{border-inline-start-color:#E07A70}
+.path{font-size:10.5px;font-weight:800;color:#6b4f12;background:var(--goldSoft);border:1px solid #E8D3A0;border-radius:999px;padding:1px 8px;white-space:nowrap}
+.nd.me .path{background:var(--gold2);border-color:var(--gold2);color:#1b130b}
+.tray{display:flex;flex-wrap:wrap;gap:6px;max-width:900px}
+.tl{font-size:11.5px;color:var(--ink3);width:100%}
+.tc{background:var(--sand);border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:12.5px;font-weight:600}
+.tc:hover{background:#fff;border-color:var(--line2)}
+.tc.op{border-color:#E8D3A0;background:var(--goldSoft)}
+.kids{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.kids .nd{max-width:none;padding:8px 10px}
+.kids .ndN{font-size:13.5px}
+.kids .nd.op{box-shadow:0 0 0 2px var(--gold2)}
+.more{background:none;border:1px dashed var(--line2);border-radius:var(--r1);font-size:12.5px;font-weight:700;color:var(--ink2);padding:8px}
+.empty{font-size:13px;color:var(--ink3);padding:8px 0}
+.loading{display:flex;align-items:center;gap:8px;color:var(--ink3);font-size:13px;padding:24px 4px}
+
+/* מפת המשפחה */
+.map{padding:22px 24px 24px}
+.mh{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.mh h2{margin:0;font-size:20px;font-weight:900}
+.mh p{margin:4px 0 0;font-size:13.5px;color:var(--ink2);max-width:640px}
+.sw{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink2);cursor:pointer;user-select:none;margin-inline-start:auto}
+.sw input{appearance:none;width:34px;height:20px;border-radius:999px;background:var(--line2);position:relative;margin:0;cursor:pointer;transition:background .2s}
+.sw input::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:inset-inline-start .2s var(--ease);box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw input:checked{background:var(--navy)}.sw input:checked::after{inset-inline-start:16px}
+.spine{list-style:none;margin:0;padding:0}
+.step{display:grid;grid-template-columns:70px 34px minmax(260px,330px) minmax(0,1fr);column-gap:14px;align-items:start;animation:rise .5s var(--ease) both}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+.slb{padding-top:14px;text-align:end}
+.slb b{display:block;font-size:14px;font-weight:900;color:var(--navy)}
+.slb small{font-size:11px;color:var(--ink3)}
+.rail{position:relative;align-self:stretch;display:flex;justify-content:center}
+.rail::before{content:"";position:absolute;top:0;bottom:0;width:3px;background:var(--gold2);border-radius:2px}
+.step:first-child .rail::before{top:22px}
+.step:last-child .rail::before{bottom:auto;height:22px}
+.rail i{position:relative;margin-top:12px;width:20px;height:20px;border-radius:50%;border:3px solid var(--paper);box-shadow:0 0 0 2px var(--gold2)}
+.rail i.ok{background:var(--ok)}.rail i.wait{background:var(--wait)}.rail i.no{background:var(--no)}
+.step.self .rail i{width:26px;height:26px;margin-top:9px;box-shadow:0 0 0 3px var(--navy)}
+.mc{display:block;width:100%;text-align:start;background:#fff;border:1px solid var(--line);border-inline-start:4px solid var(--line2);border-radius:var(--r1);padding:10px 12px;margin-bottom:14px;transition:border-color .15s,box-shadow .15s,transform .15s}
+.mc.ok{border-inline-start-color:var(--ok)}.mc.wait{border-inline-start-color:var(--wait)}.mc.no{border-inline-start-color:var(--no)}
+.mc:hover{box-shadow:0 8px 20px -12px rgba(20,33,61,.45);transform:translateY(-1px)}
+.mc:active{transform:scale(.985)}
+.mtop{display:flex;align-items:flex-start;gap:8px}
+.mn{flex:1;font-weight:800;font-size:14.5px;line-height:1.35}
+.mx{display:block;font-size:12px;color:var(--ink3);margin-top:2px}
+.mc.open{border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}
+.step.self .mc{background:#F4F6FB;border:2px solid var(--navy);box-shadow:0 0 0 3px var(--gold2)}
+.step.self .mn{font-size:16px;font-weight:900}
+.bar{display:flex;height:8px;border-radius:4px;overflow:hidden;margin-top:8px;background:var(--line);gap:1px}
+.bar span{display:block;min-width:2px;transition:opacity .15s}
+.bok{background:#BFD9C8}.bwait{background:#EBD29C}.bno{background:#E5B6B0}
+.bar span.bme{background:var(--navy)}
+.bar.hov span:not(.hl){opacity:.45}
+.bar span.hl{opacity:1;outline:2px solid var(--gold)}
+.sibs{padding-top:8px;padding-bottom:14px}
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+.pl{display:inline-flex;align-items:center;gap:7px;background:var(--sand);border:1px solid var(--line);border-radius:999px;padding:3px 4px 3px 10px;font-size:12.5px;font-weight:600;transition:background .15s,border-color .15s}
+.pl i{width:8px;height:8px;border-radius:50%;flex:none}
+.pl i.ok{background:var(--ok)}.pl i.wait{background:var(--wait)}.pl i.no{background:var(--no)}
+.pl em{font-style:normal;font-size:11px;font-weight:700;color:var(--ink2);background:#fff;border-radius:999px;padding:0 7px;border:1px solid var(--line)}
+.pl:hover,.pl.hl{background:#fff;border-color:var(--gold)}
+.pl.open{background:var(--navy);border-color:var(--navy);color:#fff}
+.pl.open span{color:#fff}
+.pl.open em{color:var(--navy)}
+.pl.morePl{padding:3px 10px;color:var(--navy);font-weight:700;border-style:dashed}
+.rootNote{font-size:12.5px;color:var(--ink2);padding-top:12px}
+.hideSibs .sibs{display:none}
+.hideSibs .step{grid-template-columns:70px 34px minmax(260px,420px)}
+
+@media (max-width:760px){
+  .lvl{flex-direction:column;gap:4px}.lb{flex:none;padding-top:0}
+  .arr{margin-inline-start:24px}
+  .map{padding:18px 14px}
+  .step,.hideSibs .step{grid-template-columns:52px 28px minmax(0,1fr)}
+  .step .sibs{grid-column:3}
+}
+@media (prefers-reduced-motion:reduce){.step{animation:none}.mc,.bar span{transition:none}}

@@ -12,18 +12,25 @@ export function SearchBar({
   placeholder = 'חיפוש חופשי…',
   children,
   card = false,
+  onBlur,
+  busy = false,
 }: {
   value: string
   onChange: (v: string) => void
   placeholder?: string
   children?: ReactNode
   card?: boolean
+  onBlur?: () => void
+  /** חיפוש חי בדרך — ספינר קטן בקצה התיבה, בלי לחסום הקלדה. */
+  busy?: boolean
 }) {
   const field = (
     <div className="relative w-full sm:w-64">
       <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
+      {busy && <span aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full border-2 border-line border-t-navy animate-spin" />}
       <input
         value={value}
+        onBlur={onBlur}
         // 🔴 סימני כיווניות נסתרים מהעתקה הכשילו חיפוש ת"ז בשקט — lib/searchText
         onChange={(e) => onChange(stripInvisible(e.target.value))}
         placeholder={placeholder}

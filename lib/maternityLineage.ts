@@ -184,3 +184,44 @@ export function buildMaternityGens(args: {
   }
   return gens
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🔴 15.12 — מקור אחד לסדר הדורות הצבוע של משפחה, לכל מסך שאינו כרטסת.
+// שלמה: "בכל מקום יהיה את סדר הדורות המעודכן והאחיד". אותו חישוב בדיוק כמו
+// בתיק היולדת (buildMaternityGens): השרשרת השמורה מול המסלול בעץ, סטטוס הצומת
+// בעץ, והצבע מול הקובץ המאושר. המסכים הקטנים (תיק הלוואה, שער האישור, התראת
+// שינוי שם, החלון המהיר) מקבלים אותו מ-/api/admin/lineage/chain-colors.
+// ─────────────────────────────────────────────────────────────────────────────
+export async function buildBeneficiaryGens(
+  ben: { lineage_node_id?: string | null; lineage_chain?: unknown; lineage_manual?: unknown },
+  approvedRef: ApprovedRefLookup,
+): Promise<MaternityGen[]> {
+  const typedChain = Array.isArray(ben.lineage_chain)
+    ? (ben.lineage_chain as { generation: number; name: string; relation?: string | null }[])
+    : []
+  const [lineagePath, genStatus] = await Promise.all([
+    getLineagePath(ben.lineage_node_id, typedChain),
+    computeGenStatus(typedChain, ben.lineage_node_id),
+  ])
+  const lineageManual = Array.isArray(ben.lineage_manual) ? (ben.lineage_manual as string[]) : []
+  return buildMaternityGens({ typedChain, lineagePath, lineageManual, genStatus, approvedRef })
+}
+
+/**
+ * 🔴 15.12 — צבע כל דור של משפחה, לפי מספר הדור, לתצוגה במסכים של המשפחה עצמה
+ * (האזור האישי, טפסי הבקשות, קישור התיקון). אותו חישוב בדיוק כמו בניהול
+ * (buildBeneficiaryGens), כדי שהמשפחה והמזכירות יראו את אותם צבעים.
+ * מחזיר רק מספר דור וצבע — בלי שמות ובלי פרטים נוספים.
+ */
+export async function lineageColorsByGen(
+  db: { from: (t: string) => any }, // eslint-disable-line @typescript-eslint/no-explicit-any
+  beneficiaryId: string,
+): Promise<Record<number, 'green' | 'orange' | 'red'>> {
+  const { data: ben } = await db.from('beneficiaries')
+    .select('lineage_node_id, lineage_chain, lineage_manual')
+    .eq('id', beneficiaryId).maybeSingle()
+  if (!ben) return {}
+  const { getApprovedRefLookup } = await import('@/lib/lineageApprovedRef')
+  const gens = await buildBeneficiaryGens(ben, await getApprovedRefLookup(db))
+  return Object.fromEntries(gens.map(g => [g.generation, g.color]))
+}

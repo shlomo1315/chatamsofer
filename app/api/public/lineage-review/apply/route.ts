@@ -1,16 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { NODE_SELECT, pathToRoot, invalidateLineageCache, type TreeNodeRow } from '@/lib/lineageSync'
+import { NODE_SELECT, pathToRoot, type TreeNodeRow } from '@/lib/lineageSync'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { rateLimit, clientIp } from '@/lib/rateLimit'
-import { logActivity } from '@/lib/activityLog'
-import { nodeIsSelf, beneficiaryNodeName, type BeneficiaryForNode } from '@/lib/beneficiaryNode'
 import { loadApprovedRefStrict } from '@/lib/earlyLineageGate'
-import { earlyGenerationsCheck, appendManualGenerations } from '@/lib/lineageFixApply'
-import { normalizeLineageNodeName, lineageIdentityKey } from '@/lib/lineageNameFormat'
+import { normalizeLineageNodeName } from '@/lib/lineageNameFormat'
 import { markMaternityInquiryAnswered } from '@/lib/maternityInquiry'
 import { markLineageInquiryReturned } from '@/lib/lineageInquiry'
-import { sanitizeEditedChain } from '@/lib/lineageChainEdit'
+import { sanitizeEditedChain, type ChainStep } from '@/lib/lineageChainEdit'
 import { saveChainFromLink } from '@/lib/lineageChainSave'
 import { lineageSaveDeps } from '@/lib/lineageChainSaveDeps'
 import { registrantGeneration, tooFewGenerations, tooFewMessage } from '@/lib/minGenerations'
@@ -98,16 +95,7 @@ export async function POST(request: NextRequest) {
     if (!clean.ok) return NextResponse.json({ error: clean.error }, { status: 400 })
     const few = tooFewResponse(clean.chain)
     if (few) return few
-    const res = await saveChainFromLink(admin, lineageSaveDeps, {
-      token: inv.token, root_node_id: inv.root_node_id, recipient_name: inv.recipient_name, beneficiary_id: inv.beneficiary_id,
-    }, clean.chain, await approvedRefOrDeny(admin))
-    if (!res.ok) return NextResponse.json({ error: res.error }, { status: 500 })
-    await markMaternityInquiryAnswered(admin, inv.beneficiary_id, res.applied
-      ? 'המשפחה תיקנה את סדר הדורות דרך הקישור'
-      : 'המשפחה שלחה תיקון לסדר הדורות דרך הקישור (ממתין לבדיקה)')
-    // "חזר מבירור" — מוצג רק אם נשאר בבדיקה מעמיקה (lib/lineageInquiry).
-    await markLineageInquiryReturned(admin, inv.beneficiary_id)
-    return NextResponse.json(res)
+    return saveAndAnswer(admin, inv, clean.chain)
   }
 
   const selfExisting = body.self_is_existing === true
@@ -150,122 +138,30 @@ export async function POST(request: NextRequest) {
   const few = tooFewResponse(proposed)
   if (few) return few
 
-  // ── הצומת הנוכחי של הנמען — אותה זיהוי כמו בדף (ת"ז או שם מחושב) ──
-  const cur = ben.lineage_node_id ? nodes.find(n => n.id === ben.lineage_node_id) : undefined
-  let oldSelf: TreeNodeRow | undefined
-  if (cur) {
-    const clean = (v: unknown) => String(v ?? '').replace(/\D/g, '')
-    if (nodeIsSelf(ben as BeneficiaryForNode, cur.name)) oldSelf = cur
-    else if (clean(ben.id_number) && clean(cur.id_number) === clean(ben.id_number)) oldSelf = cur
+  // 🔴 15.12: גם הבורר הישן נשמר באותה שמירה בדיוק (saveFamilyChain): עד היום
+  // הוא כתב לבד, ואף העביר משפחה *מאושרת* ל"ממתין לאישור ראשוני".
+  return saveAndAnswer(admin, inv, proposed as ChainStep[])
+}
+
+async function saveAndAnswer(
+  admin: SupabaseClient,
+  inv: { token: string; root_node_id: string | null; recipient_name: string | null; beneficiary_id: string },
+  chain: ChainStep[],
+) {
+  const res = await saveChainFromLink(admin, lineageSaveDeps, {
+    token: inv.token, root_node_id: inv.root_node_id, recipient_name: inv.recipient_name, beneficiary_id: inv.beneficiary_id,
+  }, chain, await approvedRefOrDeny(admin))
+  if (!res.ok) {
+    return NextResponse.json({ error: res.error, ...(res.locked ? { locked: true } : {}) }, { status: res.locked ? 403 : 500 })
   }
-  let oldSelfShared = false
-  if (oldSelf) {
-    const hasChildren = nodes.some(n => n.parent_id === oldSelf!.id)
-    const { count } = await admin.from('beneficiaries').select('id', { count: 'exact', head: true })
-      .eq('lineage_node_id', oldSelf.id).neq('id', ben.id)
-    oldSelfShared = hasChildren || (count ?? 0) > 0
-  }
-
-  // ⚠️ בחירת הצומת של הנמען עצמו (או צאצא שלו) כאב — לולאה בעץ.
-  if (!selfExisting && oldSelf && path.some(n => n.id === oldSelf!.id)) {
-    console.warn(`[lineage-review/apply] 400: לולאה בעץ (${inv.beneficiary_id})`)
-    return NextResponse.json({ error: 'לא ניתן לבחור את עצמכם כאחד מהאבות. אם זה אתם — לחצו "זה אני".' }, { status: 400 })
-  }
-
-  // ── שער: 5 הדורות הראשונים + צומת שאינו משותף ──
-  const early = earlyGenerationsCheck(path, await approvedRefOrDeny(admin))
-  const blockReason = !early.ok
-    ? `דור ${early.generation} אינו תואם את סדר הדורות המאושר`
-    : (oldSelfShared && oldSelf && !(selfExisting && oldSelf.id === anchor.id))
-      ? 'הרשומה שלכם בעץ נושאת צאצאים או משפחות נוספות'
-      : null
-
-  if (blockReason) {
-    const text = `בקשת תיקון סדר דורות (לא הוחלה אוטומטית — ${blockReason}):\n`
-      + proposed.map(c => `דור ${c.generation}: ${c.name}${c.relation ? ` (${c.relation === 'son' ? 'בן' : 'חתן'})` : ''}`).join('\n')
-    const { error } = await admin.from('lineage_review_suggestions').insert({
-      token: inv.token, root_node_id: inv.root_node_id, kind: 'note', node_id: anchor.id,
-      payload: { text, proposed_chain: proposed }, reviewer_name: inv.recipient_name, status: 'pending',
-    })
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    // 🔴 המשפחה השיבה דרך הקישור — התיק יוצא מ"ממתין לתשובת היולדת"
-    await markMaternityInquiryAnswered(admin, inv.beneficiary_id, 'המשפחה שלחה תיקון לסדר הדורות דרך הקישור (ממתין לבדיקה)')
-    await markLineageInquiryReturned(admin, inv.beneficiary_id)
-    return NextResponse.json({ ok: true, applied: false, reason: blockReason })
-  }
-
-  // ── החלה ──
-  let finalId: string
-  let removedOldSelf: TreeNodeRow | null = null
-  try {
-    if (selfExisting) {
-      finalId = anchor.id
-    } else {
-      const { lastId, lastGeneration } = await appendManualGenerations(admin, { id: anchor.id, generation: anchor.generation }, manual, MAX_NAME)
-      // הנמען: אם כבר קיים תחת האב החדש (לפי מפתח זהות) — זה הוא; אחרת הצומת
-      // הישן שלו עובר לשם (כשאינו משותף); ורק אם אין — נוצר צומת חדש.
-      // ⚠️ הצומת בניסוח האחיד של העץ ("רבי X ומרת Y משפחה") — כמו בהשלמה למפרע.
-      const selfNodeName = beneficiaryNodeName(ben as BeneficiaryForNode) || selfName
-      const key = lineageIdentityKey(selfNodeName)
-      const { data: siblings } = await admin.from('lineage_nodes').select('id, name, status').eq('parent_id', lastId)
-      const same = (siblings ?? []).find((s: { name: string }) => lineageIdentityKey(s.name) === key)
-      if (same && same.id !== oldSelf?.id) {
-        finalId = same.id
-      } else if (oldSelf) {
-        const { error } = await admin.from('lineage_nodes')
-          .update({ parent_id: lastId, generation: lastGeneration + 1, relation: selfRel })
-          .eq('id', oldSelf.id)
-        if (error) throw new Error(error.message)
-        finalId = oldSelf.id
-      } else {
-        const r = await appendManualGenerations(admin, { id: lastId, generation: lastGeneration }, [{ name: selfNodeName, relation: selfRel }], MAX_NAME)
-        finalId = r.lastId
-      }
-    }
-    // הצומת הישן נשאר יתום (המשפחה בחרה צומת אחר כ"זה אני", או נמצא עותק תחת
-    // האב החדש) — נמחק רק כשאינו משותף ואינו מאושר. תמונת מצב נשמרת ביומן.
-    if (oldSelf && finalId !== oldSelf.id && !oldSelfShared && oldSelf.status !== 'verified') {
-      const { error } = await admin.from('lineage_nodes').delete().eq('id', oldSelf.id)
-      if (!error) removedOldSelf = oldSelf
-    }
-  } catch (e) {
-    console.error('[lineage-review/apply] tree update failed:', e)
-    return NextResponse.json({ error: 'שגיאה בעדכון עץ הדורות. אנא נסו שוב.' }, { status: 500 })
-  }
-
-  const now = new Date().toISOString()
-  const { error: upErr } = await admin.from('beneficiaries').update({
-    ...(ben.lineage_chain_before_fix == null ? { lineage_chain_before_fix: ben.lineage_chain ?? [] } : {}),
-    lineage_chain: proposed,
-    lineage_node_id: finalId,
-    lineage_manual: manual.map(m => m.name),
-    lineage_fixed_at: now,
-    // 🔴 כמו רישום חדש — חוזר ל"ממתין לאישור ראשוני", גם אם היה מאושר.
-    eligibility_status: 'pending',
-    deep_review_reason: null,
-    updated_at: now,
-  }).eq('id', ben.id)
-  if (upErr) {
-    console.error('[lineage-review/apply] beneficiary update failed:', upErr.message)
-    return NextResponse.json({ error: 'שגיאה בשמירת התיקון. אנא נסו שוב.' }, { status: 500 })
-  }
-  invalidateLineageCache()
-
-  await logActivity(admin, {
-    action: 'lineage_review_applied',
-    entityType: 'beneficiary',
-    entityId: ben.id,
-    details: {
-      token: inv.token,
-      before: { chain: ben.lineage_chain ?? null, node_id: ben.lineage_node_id ?? null, eligibility_status: ben.eligibility_status ?? null },
-      after: { chain: proposed, node_id: finalId, eligibility_status: 'pending' },
-      moved_self_node: oldSelf && finalId === oldSelf.id ? { id: oldSelf.id, prev_parent_id: oldSelf.parent_id, prev_generation: oldSelf.generation } : null,
-      removed_self_node: removedOldSelf,
-    },
-  })
-
-  // 🔴 המשפחה השיבה דרך הקישור — התיק יוצא מ"ממתין לתשובת היולדת"
-  await markMaternityInquiryAnswered(admin, inv.beneficiary_id, 'המשפחה תיקנה את סדר הדורות דרך הקישור')
+  await markMaternityInquiryAnswered(admin, inv.beneficiary_id, res.applied
+    ? 'המשפחה תיקנה את סדר הדורות דרך הקישור'
+    : 'המשפחה שלחה תיקון לסדר הדורות דרך הקישור (ממתין לבדיקה)')
+  // "חזר מבירור" — מוצג רק אם נשאר בבדיקה מעמיקה (lib/lineageInquiry).
   await markLineageInquiryReturned(admin, inv.beneficiary_id)
-  return NextResponse.json({ ok: true, applied: true })
+  // השרשרת כפי שהעץ בנה אותה — כדי שהמסך יתעדכן מיד, כמו באזור האישי.
+  const { data: fresh } = await admin.from('beneficiaries')
+    .select('lineage_chain, eligibility_status').eq('id', inv.beneficiary_id).maybeSingle()
+  const f = fresh as { lineage_chain?: unknown; eligibility_status?: string } | null
+  return NextResponse.json({ ...res, ...(f?.eligibility_status ? { status: f.eligibility_status } : {}), lineage_chain: f?.lineage_chain ?? null })
 }

@@ -209,6 +209,7 @@ export function managerMailData(r: AidRowForMail, prev: PrevLike | null, docName
     requestNo: r.request_no ?? null,
     name: aidPersonName(r),
     sourceLabel: sourceLabel(r),
+    grandchild: isGrandchild(r),
     idMasked: maskId(b?.id_number || r.applicant_id_number),
     age: ageFrom(birth),
     requested: r.requested_amount ?? null,

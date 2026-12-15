@@ -408,7 +408,7 @@ export async function sendCardVoucher(
   try {
     const { data: aid } = await admin
       .from('maternity_aids')
-      .select('birth_date, recovery_home, recovery_eligibility_days, is_twins, voucher_serial, birth_type, wants_food_card, beneficiary:beneficiaries(full_name, family_name, spouse_name, id_number, spouse_id_number, address, city, email, phone, spouse_phone)')
+      .select('birth_date, six_weeks_end, eligibility_extended, recovery_end_override, recovery_home, recovery_eligibility_days, is_twins, voucher_serial, birth_type, wants_food_card, beneficiary:beneficiaries(full_name, family_name, spouse_name, id_number, spouse_id_number, address, city, email, phone, spouse_phone)')
       .eq('id', aidId)
       .maybeSingle()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -451,6 +451,7 @@ export async function sendCardVoucher(
         birthDate: a.birth_date, recoveryHome: a.recovery_home,
         recoveryDays: recoveryDaysOf({ recovery_eligibility_days: a.recovery_eligibility_days, is_twins: a.is_twins }),
         serial: a.voucher_serial ?? null,
+        sixWeeksEnd: a.six_weeks_end, eligibilityExtended: a.eligibility_extended, recoveryEndOverride: a.recovery_end_override,
         centers: centerName
           ? (ctrs ?? []).filter(c => c.name === centerName)
           : (ctrs ?? []),

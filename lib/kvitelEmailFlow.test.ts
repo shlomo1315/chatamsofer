@@ -3,8 +3,13 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 // זרימה מלאה של מייל ל-k@: פענוח → ingestKvitel → kvitel_requests + kvitel_request_lines.
 // ה-AI כבוי (מחזיר null), כך שנבדק הפענוח לפי תבנית בלבד.
-const ai = vi.hoisted(() => ({ result: null as unknown }))
-vi.mock('./kvitelAi', () => ({ askClaudeJson: async () => ai.result }))
+const ai = vi.hoisted(() => ({ result: null as unknown, fileText: null as string | null }))
+vi.mock('./kvitelAi', async (orig) => ({
+  ...(await orig<typeof import('./kvitelAi')>()),
+  askClaudeJson: async () => ai.result,
+  // קריאת קובץ ב-AI: ברירת מחדל נכשלת, כדי שה-PDF ייפול לחילוץ הרגיל (pdfjs) כמו בלי מפתח
+  claudeFileText: async () => ai.fileText,
+}))
 
 import { handleKvitelEmail, reingestKvitelEmail } from './kvitelEmail'
 import { audioAttachmentUrl, extractAttachmentTexts, storedAttachmentTexts, unreadAttachments, type KvitelAttachmentText, type UnreadAttachment } from './kvitelAttachments'
@@ -265,6 +270,40 @@ describe('קובץ מצורף במייל ל-k@', () => {
       { filename: 'bad.docx', mimeType: '', buffer: Buffer.from('not a zip') },
     ])
     expect(got).toEqual([{ filename: 'a.txt', text: 'רבקה בת שרה' }])
+  })
+
+  it('תמונה וסריקה: נקראות ב-AI; לוגו קטן לא נשלח', async () => {
+    const seen: string[] = []
+    const read = async (f: { filename: string }) => { seen.push(f.filename); return f.filename === 'kvitel.jpg' ? 'משה בן שרה - לרפואה' : null }
+    const got = await extractAttachmentTexts([
+      { filename: 'kvitel.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(40_000) },
+      { filename: 'image001.png', mimeType: 'image/png', buffer: Buffer.alloc(5_000) },
+    ], read)
+    expect(got).toEqual([{ filename: 'kvitel.jpg', text: 'משה בן שרה - לרפואה' }])
+    expect(seen).toEqual(['kvitel.jpg'])
+  })
+
+  it('PDF: הטקסט מה-AI קודם; כשה-AI נכשל נופלים ל-pdfjs', async () => {
+    const { PDFDocument, StandardFonts } = await import('pdf-lib')
+    const pdf = await PDFDocument.create()
+    pdf.addPage().drawText('from pdfjs', { x: 50, y: 700, font: await pdf.embedFont(StandardFonts.Helvetica) })
+    const buffer = Buffer.from(await pdf.save())
+    const [viaAi] = await extractAttachmentTexts([{ filename: 'a.pdf', mimeType: 'application/pdf', buffer }], async () => 'רחל בת לאה')
+    expect(viaAi.text).toBe('רחל בת לאה')
+    const [fallback] = await extractAttachmentTexts([{ filename: 'a.pdf', mimeType: 'application/pdf', buffer }], async () => null)
+    expect(fallback.text).toContain('from pdfjs')
+  })
+})
+
+describe('splitForAi', () => {
+  it('טקסט קצר = מקטע אחד; ארוך מתחלק בגבול שורה בלי לאבד שורות', async () => {
+    const { splitForAi } = await import('./kvitelEmail')
+    expect(splitForAi('משה בן שרה')).toEqual(['משה בן שרה'])
+    const lines = Array.from({ length: 300 }, (_, i) => `אדם${i} בן שרה - לרפואה שלמה`)
+    const chunks = splitForAi(lines.join('\n'))
+    expect(chunks.length).toBeGreaterThan(1)
+    expect(chunks.join('\n').split('\n')).toEqual(lines)
+    for (const c of chunks) expect(c.length).toBeLessThanOrEqual(3500)
   })
 })
 

@@ -1,0 +1,129 @@
+/* 🔴 15.12 — "סדר הדורות": התצוגה האחת בכל המערכת.
+   הערכים מועתקים כמו שהם מהחלק העליון של הכרטסת (מוקאפ lineage-card-v2 שאושר,
+   app/admin/beneficiaries/[id]/LineageCardView). הכרטסת עצמה מציגה דרך הרכיב הזה,
+   ולכן שינוי עיצוב נעשה כאן בלבד. */
+.lc{
+  --navy:#14213D;--gold:#C0912F;--gold2:#E2B755;--goldSoft:#F6EDD5;
+  --paper:#FFFDF8;--sand:#FBF8F1;--line:#E9E3D6;--line2:#DCD3C1;
+  --ink:#1B2338;--ink2:#5E5848;--ink3:#958C78;
+  --ok:#2E7048;--okBg:#E6F2EA;--wait:#B07800;--waitT:#946500;--waitBg:#FBF1DC;--no:#B0352B;--noBg:#F8E4E1;--law:#6E3F86;--lawBg:#F1E8F5;
+  --r1:10px;--r2:14px;--ease:cubic-bezier(.22,1,.36,1);
+  display:flex;flex-direction:column;gap:18px;color:var(--ink);font-family:Heebo,Arial,sans-serif;
+  /* מגיב לרוחב שלו ולא רק למסך — גם בחלונית צרה בניהול הסרגל מתקפל כמו בנייד */
+  container-type:inline-size;width:100%;text-align:start
+}
+.lc *{box-sizing:border-box;min-width:0}
+.lc :where(button){font:inherit;cursor:pointer;color:inherit}
+.lc :focus-visible{outline:2px solid #1F5FAD;outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.tok{color:var(--ok)}.twait{color:var(--waitT)}.tno{color:var(--no)}.tn{color:var(--navy)}
+
+.card{background:var(--paper);border:1px solid var(--line);border-radius:var(--r2);box-shadow:0 1px 2px rgba(20,33,61,.06),0 1px 1px rgba(20,33,61,.04)}
+.sec{padding:24px 26px}
+.head{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.headTxt{flex:1 1 260px}
+.act{flex:none;max-width:100%}
+.eyebrow{margin:0 0 6px;font-size:13px;letter-spacing:.06em;color:var(--ink3);font-weight:700}
+.lead{margin:0;font-size:21px;font-weight:500;line-height:1.45;text-wrap:balance}
+.lead b{font-weight:900;color:var(--navy)}
+.sub{margin:6px 0 0;font-size:16px;font-weight:700;color:var(--ink2)}
+.legend{display:flex;gap:16px;font-size:12.5px;color:var(--ink2);margin-top:12px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:6px;vertical-align:-1px}
+.hint{color:var(--ink3)}
+
+/* סרגל */
+.ruler{margin-top:22px;display:grid;position:relative}
+.rs{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 4px;background:none;border:0;text-align:center}
+.rs::before{content:"";position:absolute;top:17px;inset-inline-start:-50%;width:100%;height:3px;background:var(--line2);z-index:0}
+.rs:first-child::before{display:none}
+.rs.ok::before{background:var(--ok)}.rs.wait::before{background:var(--wait)}.rs.no::before{background:var(--no)}.rs.n::before{background:var(--navy)}
+.dot{position:relative;z-index:1;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:14px;color:#fff;transition:transform .2s var(--ease),box-shadow .2s}
+.rs.ok .dot{background:var(--ok)}.rs.wait .dot{background:var(--wait)}.rs.no .dot{background:var(--no)}.rs.n .dot{background:var(--navy)}
+.rnm{font-size:12px;line-height:1.3;font-weight:600;overflow-wrap:anywhere}
+button.rs:hover .dot{transform:scale(1.08)}
+.rs.sel .dot{box-shadow:0 0 0 3px var(--paper),0 0 0 6px var(--navy);transform:scale(1.1)}
+.rs.sel .rnm{font-weight:800;text-decoration:underline;text-underline-offset:4px}
+.rs.self .dot{box-shadow:0 0 0 3px var(--gold2)}
+.rs.self.sel .dot{box-shadow:0 0 0 3px var(--gold2),0 0 0 6px var(--navy)}
+.rs.self .rnm{font-weight:900}
+.tagMe{display:inline-block;margin-top:5px;background:var(--navy);color:#fff;font-size:11px;font-weight:800;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.rs .tagMe{margin-top:2px;font-size:10.5px;padding:1px 8px}
+
+/* רשימה (+ עמודה צדדית בכרטסת: העץ) */
+.duo{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:18px;align-items:start}
+.lst{padding:16px}
+.h3{margin:0 0 10px;font-size:13px;letter-spacing:.06em;color:var(--ink3);font-weight:700}
+.row{display:grid;grid-template-columns:30px 1fr auto;gap:10px;align-items:center;width:100%;text-align:start;background:none;border:1px solid transparent;border-radius:var(--r1);padding:8px 10px;position:relative}
+.row:not(:last-child)::after{content:"";position:absolute;inset-inline-start:24px;top:38px;height:calc(100% - 26px);width:2px;background:var(--line)}
+.gd{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:12.5px;font-weight:800;color:#fff;position:relative;z-index:1}
+.row.ok .gd{background:var(--ok)}.row.wait .gd{background:var(--wait)}.row.no .gd{background:var(--no)}.row.n .gd{background:var(--navy)}
+.rowNm{font-weight:700;font-size:14.5px;line-height:1.35}
+button.row:hover{background:var(--sand)}
+.row.sel{background:#fff;border-color:var(--navy);box-shadow:inset -3px 0 0 var(--navy)}
+.row.self{background:#F4F6FB;border:2px solid var(--navy);box-shadow:0 0 0 3px var(--gold2)}
+.row.self .rowNm{font-size:16px;font-weight:900}
+.row.self .gd{box-shadow:0 0 0 3px var(--gold2)}
+.chips{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.chip{font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.cok{background:var(--okBg);color:var(--ok)}.cwait{background:var(--waitBg);color:var(--waitT)}.cno{background:var(--noBg);color:var(--no)}
+.claw{background:var(--lawBg);color:var(--law)}
+.cbadge{background:var(--sand);color:var(--ink2);border:1px solid var(--line)}
+.chip,.tagMe,.chips,.act{flex:none}
+.empty{margin:0;font-size:13px;color:var(--ink3)}
+
+/* מצב עריכה (הבורר ועורך המזכירות): אותה שורה, עם שדות וכפתורים בתוכה */
+.ed .row{align-items:start}
+.ed .gd{margin-top:3px}
+.row.warn{background:var(--waitBg);border-color:var(--wait)}
+.below{grid-column:2/-1}
+.tbtn{min-height:34px;min-width:34px;display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  border:1.5px solid var(--line);border-radius:8px;background:#fff;
+  font-size:13px;font-weight:700;padding:0 10px;cursor:pointer;color:var(--ink2)}
+.tbtn:hover{border-color:var(--ink3);color:var(--ink)}
+.tbtn.del{color:var(--no);border-color:#E5A39B;background:var(--noBg);padding:0}
+.tbtn.del:hover{background:var(--no);color:#fff;border-color:var(--no)}
+.tbtn.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tbtn.need{border-color:var(--wait);box-shadow:0 0 0 3px var(--waitBg)}
+.nmin{width:100%;font:inherit;font-size:15px;font-weight:700;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--sand);color:var(--ink)}
+.nmin:focus{outline:2px solid var(--ink);outline-offset:0;background:#fff}
+.addhere{display:inline-flex;align-items:center;gap:4px;margin:2px 0 0;padding:2px 6px;border:0;background:none;border-radius:6px;
+  font-size:12px;font-weight:700;color:var(--ink3);cursor:pointer}
+.addhere:hover{background:var(--sand);color:var(--ink)}
+.addhere:disabled{opacity:.4;cursor:not-allowed}
+
+/* תיקון סדר הדורות אצל המשפחה (LineageSection): הכפתור בראש התצוגה, ומסך התיקון */
+/* ⚠️ .lc .fixcta ולא .fixcta לבד — אחרת "color:inherit" של הכפתורים גובר והטקסט כהה על כהה */
+.lc .fixcta{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 16px;border-radius:10px;
+  border:1.5px solid #14213D;background:#14213D;color:#fff;font-weight:700;font-size:14px;cursor:pointer;
+  animation:fixPulse 2.4s ease-in-out infinite}
+.lc .fixcta:hover{background:#1f2f55;animation-play-state:paused}
+@keyframes fixPulse{0%,100%{box-shadow:0 0 0 0 rgba(201,162,39,0)}50%{box-shadow:0 0 0 6px rgba(201,162,39,.35)}}
+.fixwrap{background:#fff;border:1px solid #e7e5e4;border-radius:20px;padding:24px;margin-bottom:16px}
+.fixhead h2{margin:0;font-size:22px;font-weight:800;color:#1c1917}
+.fixhead p{margin:4px 0 16px;color:#57534e;font-size:14px;line-height:1.6}
+.fixbar{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.fixsend{flex:1;min-height:46px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;
+  background:#14213D;color:#fff;font-weight:800;font-size:15px;cursor:pointer}
+.fixsend:disabled{opacity:.45;cursor:not-allowed}
+.fixcancel{min-height:46px;padding:0 20px;border-radius:12px;border:1.5px solid #e7e5e4;background:#fff;color:#57534e;font-weight:700;cursor:pointer}
+.fixerr{margin:12px 0 0;padding:10px 14px;border-radius:10px;background:#fef1f1;border:1px solid #f08a8a;color:#b91c1c;font-size:14px}
+.fixok{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:#ecfdf3;border:1px solid #86c99e;color:#15803d;font-size:14px;font-weight:600}
+.fixlock{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:10px;border:1.5px solid #86c99e;background:#ecfdf3;color:#15803d;font-weight:700;font-size:13.5px;line-height:1.4;max-width:420px}
+
+@media (max-width:1100px){.duo{grid-template-columns:1fr}}
+@container (max-width:760px){
+  .sec{padding:18px 16px}.lead{font-size:18px}
+  .rnm,.rs .tagMe{display:none}
+  .rs.sel .rnm{display:block;position:absolute;top:44px;width:160px;font-size:12px}
+  /* בקצוות התוויות נצמדות פנימה — במרכז הן יצאו מהמסך */
+  .rs:first-child .rnm{inset-inline-start:0;text-align:start}
+  .rs:last-child .rnm{inset-inline-end:0;text-align:end}
+  .rs.self .tagMe{display:inline-block;position:absolute;top:-22px;inset-inline-end:0}
+  .ruler{padding-bottom:40px;padding-top:22px}
+}
+@container (max-width:520px){
+  .lst{padding:12px 10px}
+  .ed .row{grid-template-columns:30px minmax(0,1fr)}
+  .ed .row .chips{grid-column:2/-1;justify-content:flex-start}
+}
+@media (prefers-reduced-motion:reduce){.dot{transition:none}.lc .fixcta{animation:none}}

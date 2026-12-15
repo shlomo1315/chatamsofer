@@ -2,7 +2,8 @@ import { ReactNode } from 'react'
 
 interface PageHeaderProps {
   title: string
-  subtitle?: string
+  /** טקסט, או רכיב חי (למשל LiveRecordCount — מונה שמתעדכן בחיפוש). */
+  subtitle?: ReactNode
   children?: ReactNode
 }
 

@@ -22,10 +22,29 @@ describe('המכתב לגורם המאשר', () => {
 
   it('המכתב כולל את פרטי הבנק ואת השורה האישית מתחת לקו', () => {
     const { html } = financialAidManagerEmail({ ...base, bankLine: 'בנק הפועלים (12), סניף 655, חשבון 123456', personalNote: 'משפחה מוכרת לנו' })
-    expect(html).toContain('פרטי חשבון לתשלום: בנק הפועלים (12), סניף 655, חשבון 123456')
+    // 🔴 14.12 (שמרלר): הבנק אחרי החתימה והת"ז
+    expect(html).toContain('ת.ז. <span dir="ltr">••••782</span><br>\nפרטי חשבון הבנק: בנק הפועלים (12), סניף 655, חשבון 123456')
     const [, after] = html.split('<br>\n--<br>\n')
     expect(after).toContain('משפחה מוכרת לנו')
     expect(html).not.toMatch(/<table|<img|style=/)
+  })
+
+  it('🔴 14.12: בלי שורת ההוראות "לתשובה משיבים" ובלי קו ריק', () => {
+    const { html } = financialAidManagerEmail({ ...base, bankLine: 'x' })
+    expect(html).not.toContain('לתשובה משיבים')
+    expect(html).not.toContain('--')
+  })
+
+  it('🔴 14.12: נכד — מודגש, עם סדר הדורות ממוספר', () => {
+    const { html } = financialAidManagerEmail({ ...base, grandchild: true, lineage: ['החתם סופר', 'רבי אברהם שמואל בנימין', 'רבי משה'] })
+    expect(html).toContain('<b>אני נכד החתם סופר.</b><br>\nלהלן סדר הדורות שלנו עד החתם סופר:<br>\n1. החתם סופר<br>\n2. רבי אברהם שמואל בנימין<br>\n3. רבי משה')
+  })
+
+  it('🔴 14.12: לא נכד — הדגשה מפורשת, בלי סדר דורות', () => {
+    const { html } = financialAidManagerEmail({ ...base, sourceLabel: 'לא נכד החת"ס', grandchild: false, lineage: ['החתם סופר', 'x'] })
+    expect(html).toContain('<b>הננו להדגיש: אנחנו לא צאצאים של החתם סופר.</b>')
+    expect(html).not.toContain('סדר הדורות')
+    expect(html).not.toContain('אני נכד')
   })
 
   it('הודעת המשך למנהל: טקסט רגיל בשם "מחלקת סיוע", מוגן מ-HTML', () => {

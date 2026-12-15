@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { lineageColorsByGen } from '@/lib/maternityLineage'
+import { familyCanEditLineage, familyEditLockedMessage, familyChainSelfName } from '@/lib/familyLineageEdit'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { NODE_SELECT, subtreeNodeIds, resyncSubtree, approveVerifiedBeneficiaries, cascadeRejectSubtree, invalidateLineageCache, pathToRoot, type TreeNodeRow } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
@@ -121,9 +123,13 @@ export async function GET(request: NextRequest) {
   let selfNodeId: string | null = null
   // השרשרת השמורה בכרטסת — נקודת המוצא של העורך כשהמשפחה לא משויכת לעץ.
   let savedChain: unknown[] = []
+  let canEdit = true
+  // 🔴 שם המשפחה לדור האחרון — אותה פונקציה כמו באזור האישי
+  let selfName: string | null = null
+  let lockedMessage: string | null = null
   if (inv.beneficiary_id) {
     const { data: ben } = await admin.from('beneficiaries')
-      .select('full_name, family_name, spouse_name, id_number, phone, address, city, gender, lineage_chain, lineage_node_id')
+      .select('full_name, family_name, spouse_name, marital_status, id_number, phone, address, city, gender, lineage_chain, lineage_node_id, eligibility_status, deep_review_reason')
       .eq('id', inv.beneficiary_id).maybeSingle()
     if (ben) {
       // ⚠️ ת"ז מוסתרת חלקית: הדף ציבורי ונפתח מקישור במייל, ואין סיבה לחשוף
@@ -136,6 +142,10 @@ export async function GET(request: NextRequest) {
         address: [ben.address, ben.city].filter(Boolean).join(', ') || null,
       }
       savedChain = Array.isArray(ben.lineage_chain) ? ben.lineage_chain : []
+      // 🔴 15.12 — אותו כלל כמו באזור האישי ובשמירה (lib/familyLineageEdit)
+      selfName = familyChainSelfName(ben as Parameters<typeof familyChainSelfName>[0])
+      canEdit = familyCanEditLineage(ben.eligibility_status as string | null, ben.deep_review_reason as string | null)
+      if (!canEdit) lockedMessage = familyEditLockedMessage(ben.eligibility_status as string | null)
       if (ben.lineage_node_id) {
         chain = pathToRoot(nodes, ben.lineage_node_id as string)
         // אותה בדיקת בעלות כמו בהשלמה למפרע: ת"ז זהה, או שם הצומת זהה לשם
@@ -170,12 +180,20 @@ export async function GET(request: NextRequest) {
     } catch { /* בלי סימון */ }
   }
 
+  // 🔴 15.12 (שלמה: "תצבע גם אצל המשפחות") — צבע כל דור, אותו חישוב כמו בניהול.
+  // נשלחים רק מספרי דורות וצבעים. כשל = בלי צבעים (לא מציגים סטטוס שלא חושב).
+  let genColors: Record<number, 'green' | 'orange' | 'red'> = {}
+  if (inv.beneficiary_id) {
+    try { genColors = await lineageColorsByGen(admin, inv.beneficiary_id) } catch { /* בלי צבעים */ }
+  }
+
   // ⚠️ fullTree (כל העץ, ~11,000 צמתים) נשלח כאן בעבר לבורר "החלף דור".
   // מאז 11.10 התיקון נעשה בבורר של הרישום (/api/lineage, דור אחר דור), ולכן
   // אין צורך לשלוח את כל העץ לכל פתיחת קישור.
   return NextResponse.json({
     rootNodeId: inv.root_node_id, recipientName: inv.recipient_name,
-    mode: inv.mode ?? 'full', recipient, chain, selfNodeId, savedChain, failedGeneration, nodes: subtree,
+    mode: inv.mode ?? 'full', recipient, chain, selfNodeId, savedChain, failedGeneration, genColors, nodes: subtree,
+    canEdit, lockedMessage, selfName,
   })
 }
 

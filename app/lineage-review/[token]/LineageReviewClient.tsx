@@ -16,9 +16,8 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   pending: { label: 'ממתין', cls: 'bg-amber-100 text-amber-700 border-amber-200' },
   rejected: { label: 'נדחה', cls: 'bg-red-100 text-red-700 border-red-200' },
 }
-import { LineageBuilder, type LineageResult } from '@/components/lineage/LineageBuilder'
-import { rel, type ChainStep } from '@/lib/lineageChainEdit'
-import { chainFromBuilder, prefillForBuilder } from '@/lib/lineageBuilderChain'
+import { LineageSection, type FamilyChain, type FamilySaveAnswer } from '@/components/lineage/LineageSection'
+import { rel } from '@/lib/lineageChainEdit'
 import LineageStairs from '@/components/lineage/LineageStairs'
 
 const NON_HEBREW = /[^֐-׿ ׳״'"-]/g
@@ -44,13 +43,17 @@ export default function LineageReviewClient({ token }: { token: string }) {
   // ההתנהגות הקודמת.
   const [selfNodeId, setSelfNodeId] = useState<string | null>(null)
   const [mode, setMode] = useState<'full' | 'order'>('full')
-  // ── עורך סדר הדורות (קישור order) — הבורר של הרישום ──
-  const [orderEditing, setOrderEditing] = useState(false)
+  // 🔴 15.12 — האם המשפחה רשאית לתקן (מאושרת = נעול). מהשרת, אותו כלל כמו באזור האישי.
+  const [canEdit, setCanEdit] = useState(true)
+  const [lockedMessage, setLockedMessage] = useState<string | null>(null)
+  // 🔴 שם המשפחה לדור האחרון — מהשרת, אותה פונקציה כמו באזור האישי (familyChainSelfName)
+  const [selfName, setSelfName] = useState<string | null>(null)
   // הדור שהבדיקה קבעה כשגוי: רק הוא באדום, כל השאר בלי צבע. null = לא מסמנים.
   const [failedGeneration, setFailedGeneration] = useState<number | null>(null)
+  // 🔴 15.12 — צבע כל דור (ירוק/כתום/אדום), אותו חישוב כמו בניהול
+  const [genColors, setGenColors] = useState<Record<number, 'green' | 'orange' | 'red'>>({})
   // 🔴 הסדר השמור בכרטסת — לבנייה מחדש כשהמשפחה לא משויכת לעץ (chain ריק).
   const [savedChain, setSavedChain] = useState<{ generation?: number; name?: string; relation?: unknown }[]>([])
-  const [applyResult, setApplyResult] = useState<{ applied: boolean; reason?: string } | null>(null)
   // ── קישור שפג תוקפו ──
   // 🔴 המצב הנפוץ ביותר בתלונות "לא עובד לי". מסך השגיאה היה מבוי סתום,
   // ולכן יש כאן מסלול לבקשת קישור חדש ישירות מהדף.
@@ -86,6 +89,10 @@ export default function LineageReviewClient({ token }: { token: string }) {
       setSavedChain(Array.isArray(data.savedChain) ? data.savedChain : [])
       setMode(data.mode === 'order' ? 'order' : 'full')
       setFailedGeneration(Number.isInteger(data.failedGeneration) ? data.failedGeneration : null)
+      setGenColors(data.genColors && typeof data.genColors === 'object' ? data.genColors : {})
+      setCanEdit(data.canEdit !== false)
+      setSelfName(typeof data.selfName === 'string' && data.selfName ? data.selfName : null)
+      setLockedMessage(typeof data.lockedMessage === 'string' ? data.lockedMessage : null)
     } catch { setError('שגיאת רשת') }
     finally { setLoading(false) }
   }, [token])
@@ -135,43 +142,29 @@ export default function LineageReviewClient({ token }: { token: string }) {
     finally { setBusy(null) }
   }
 
-  // שמירת הסדר המתוקן — נכנס מיד, או לתור הצוות (השרת מכריע ומחזיר למה).
-  // הסדר שנטען לעורך: מהעץ, ואם המשפחה לא משויכת — מהכרטסת. בקישורים ישנים
-  // (בלי selfNodeId) האחרון בעץ הוא האב, ולכן הנמען נוסף בסוף.
-  const editorInitial = useMemo(() => {
-    if (!chain.length) return savedChain
-    const base = chain.map(c => ({ generation: c.generation, name: c.name, relation: c.relation }))
-    if (selfNodeId || !recipient?.name) return base
-    return [...base, { generation: base[base.length - 1].generation + 1, name: recipient.name, relation: null }]
-  }, [chain, savedChain, selfNodeId, recipient])
+  // הסדר שמוצג ונטען לבורר: מהעץ, ואם המשפחה לא משויכת — מהכרטסת. בקישורים ישנים
+  // (בלי selfNodeId) האחרון בעץ הוא האב, ולכן הנמען נוסף בסוף — כמו באזור האישי,
+  // שבו האחרון בשרשרת הוא תמיד המשפחה עצמה.
+  const orderChain = useMemo<FamilyChain>(() => {
+    const src: { generation?: unknown; name?: unknown; relation?: unknown }[] = chain.length
+      ? [...chain, ...(selfNodeId || !(selfName || recipient?.name) ? [] : [{ generation: chain[chain.length - 1].generation + 1, name: selfName || recipient?.name, relation: null }])]
+      : savedChain
+    return src
+      .map(c => ({ generation: Number(c.generation), name: String(c.name ?? ''), relation: rel(c.relation) }))
+      .filter(c => Number.isInteger(c.generation) && c.name.trim())
+  }, [chain, savedChain, selfNodeId, recipient, selfName])
 
-  // הבורר של הרישום: רשימה מלאה של ילדי הדור הקודם בכל דור, טעינה מראש של הסדר הקיים.
-  // הוא מוסיף את הנמען בעצמו, ולכן הסדר נטען בלי האיבר האחרון.
-  const builderPrefill = useMemo(
-    () => prefillForBuilder(editorInitial).map(c => ({ generation: c.generation, name: String(c.name ?? ''), relation: rel(c.relation) })),
-    [editorInitial],
-  )
-  const [builderResult, setBuilderResult] = useState<LineageResult | null>(null)
-  const orderChain = useMemo(
-    () => (builderResult ? chainFromBuilder(builderResult, recipient?.name ?? '') : null),
-    [builderResult, recipient],
-  )
-
-  // 🔴 נשלח כל הסדר (chain) — השרת מאמת, מגביל לדורות של הנמען בלבד ומחיל דרך העץ.
-  const submitOrder = async (edited: ChainStep[]) => {
-    setBusy('apply'); setError('')
+  // 🔴 נשלח כל הסדר — השרת מאמת ומחיל דרך saveFamilyChain (אותה שמירה כמו באזור האישי).
+  const submitOrder = async (edited: FamilyChain): Promise<FamilySaveAnswer> => {
     try {
       const res = await fetch('/api/public/lineage-review/apply', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, chain: edited }),
       })
-      const data = await res.json()
-      if (!res.ok || data.ok === false) { setError(data.error || 'השמירה נכשלה'); return }
-      setApplyResult({ applied: !!data.applied, reason: data.reason })
-      setOrderEditing(false)
-      if (data.applied) await load()
-    } catch { setError('שגיאת רשת') }
-    finally { setBusy(null) }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data.ok === false) return { error: data.error || 'השמירה נכשלה', tooFew: !!data.tooFew, message: data.error, locked: !!data.locked }
+      return { lineage_chain: Array.isArray(data.lineage_chain) ? data.lineage_chain : null }
+    } catch { return { error: 'שגיאת רשת, נסו שוב' } }
   }
 
   const act = async (nodeId: string, action: 'verify' | 'reject' | 'rename', name?: string) => {
@@ -272,82 +265,37 @@ export default function LineageReviewClient({ token }: { token: string }) {
         )}
 
         {/* ── סדר הדורות — מהחתם סופר זי"ע ועד אליכם ──
-            🔴 בקישור תיקון הסדר (order) התיקון נעשה באותו בורר של הרישום, טעון
-            מראש בסדר הקיים: בוחרים דור, השורה מודגשת והבורר מתקדם מיד לדור הבא
-            (11.10, לבקשת המשתמש). כפתורי "החלף דור / דור חסר" לכל שורה הוסרו —
-            הם יצרו בקשות חלקיות שלא תמיד ניתן היה להחיל.
-            התיקון נכנס מיד (api/public/lineage-review/apply) והכרטסת חוזרת
-            ל"ממתין לאישור ראשוני" — אם 5 הדורות הראשונים תקינים. אחרת לתור הצוות. */}
-        {chain.length > 0 && !orderEditing && (
+            🔴 15.12 (שלמה: "אותו דבר בדיוק, גם בתיקון וגם בצפייה"): אותו רכיב בדיוק כמו
+            באזור האישי ובטפסי הבקשה (components/lineage/LineageSection) — תצוגה, צבעים,
+            הדור השגוי, הבורר, ונעילה למשפחה מאושרת. השמירה: apply → saveFamilyChain,
+            אותה פונקציה כמו באזור האישי. */}
+        {mode === 'order' && (
+          <div className="mb-4">
+            <LineageSection
+              title="סדר הדורות"
+              subtitle="סדר הדורות הרשום אצלנו במאגר. אם נפלה טעות, ניתן לתקן."
+              chain={orderChain}
+              selfName={selfName ?? recipient?.name ?? ''}
+              failedGen={failedGeneration}
+              colors={genColors}
+              canEdit={canEdit}
+              lockedMessage={lockedMessage}
+              onSubmit={submitOrder}
+              onChainUpdated={() => { void load() }}
+            />
+          </div>
+        )}
+
+        {/* קישור "אישור ענף" (full) — השרשרת לתצוגה בלבד */}
+        {mode !== 'order' && chain.length > 0 && (
           <div className="mb-4 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-400 mb-2.5">סדר הדורות הרשום</div>
-            {/* ⚠️ "האב שלכם" יושב על הדור שלפני הנמען, לא על האחרון.
-                כשהנרשם עצמו נמצא בשרשרת (selfNodeId), האחרון הוא הוא —
-                ותיוגו כאב הציג לנמען את שמו שלו כאביו. בקישורים ישנים
-                אין selfNodeId, ואז האחרון הוא באמת האב. */}
-            <LineageStairs gens={chain.map((g, i) => ({
+            {/* הנרשם מודגש כשהשרשרת מסתיימת בצומת שלו */}
+            <LineageStairs markSelf={!!selfNodeId && chain[chain.length - 1]?.id === selfNodeId} gens={chain.map((g, i) => ({
               generation: g.generation, name: g.name, relation: g.relation,
-              color: failedGeneration != null && g.generation === failedGeneration ? 'red' as const : undefined,
+              color: failedGeneration != null && g.generation === failedGeneration ? 'red' as const : (genColors[g.generation] ?? undefined),
               badge: g.id === selfNodeId ? 'זה אתם' : i === chain.length - (selfNodeId ? 2 : 1) ? 'האב שלכם' : undefined,
             }))} />
-            {mode === 'order' && !applyResult && (
-              <>
-                <button type="button" onClick={() => { setOrderEditing(true); setError('') }}
-                  className="mt-3 w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700">
-                  <Pencil size={15} /> תיקון סדר הדורות
-                </button>
-                <p className="mt-2 text-[11px] leading-relaxed text-indigo-500">
-                  נפלה טעות בסדר? לחצו על <strong>תיקון סדר הדורות</strong> — אפשר לתקן שם, להוסיף או למחוק דור ולשנות את הסדר.
-                  התיקון נכנס מיד, והכרטסת שלכם חוזרת לבדיקה ראשונית אצל הצוות.
-                </p>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* תוצאת התיקון — נכנס מיד, או הועבר לצוות (ונאמר למה) */}
-        {applyResult && (
-          <div className={`mb-4 rounded-2xl border px-4 py-3 text-sm flex items-start gap-2 ${applyResult.applied ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
-            <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
-            <span>
-              {applyResult.applied
-                ? <>סדר הדורות החדש התקבל במערכת והועבר לטיפול במזכירות</>
-                // ⚠️ אותו נוסח בשני המצבים (בקשת המשתמש 12.10). הנוסח הקודם ("נשלחה
-                // לאישור הצוות" + סיבה טכנית) נקרא כ"התיקון לא נקלט", והמשפחה ניסתה שוב
-                // ושוב. הסיבה נשמרת בבקשה שבתור — היא עניין למזכירות, לא למשפחה.
-                : <>סדר הדורות החדש התקבל במערכת והועבר לטיפול במזכירות</>}
-            </span>
-          </div>
-        )}
-
-        {/* משפחה שלא משויכת לעץ — אין סדר להציג, בונים אותו מחדש */}
-        {chain.length === 0 && mode === 'order' && !orderEditing && !applyResult && (
-          <div className="mb-4 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-400 mb-2.5">סדר הדורות</div>
-            <p className="text-sm text-indigo-700">סדר הדורות שלכם עדיין לא שויך במערכת. נא לבנות אותו מרבינו החתם סופר ועד אליכם.</p>
-            <button type="button" onClick={() => { setOrderEditing(true); setError('') }}
-              className="mt-3 w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700">
-              <Pencil size={15} /> בניית סדר הדורות
-            </button>
-          </div>
-        )}
-
-        {/* העורך — עריכה מלאה: שם, בן/חתן, הוספה, מחיקה וסידור */}
-        {orderEditing && (
-          <div className="mb-4 rounded-2xl border border-indigo-200 bg-white p-4 shadow-sm">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-400 mb-2.5">תיקון סדר הדורות</div>
-            <LineageBuilder selfName={recipient?.name ?? ''} onChange={setBuilderResult} prefillChain={builderPrefill.length ? builderPrefill : null} />
-            <div className="mt-3 flex gap-2">
-              <button type="button" disabled={!orderChain || busy === 'apply'}
-                onClick={() => { if (orderChain) void submitOrder(orderChain) }}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:bg-indigo-300">
-                {busy === 'apply' ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
-                שמירת הסדר המתוקן
-              </button>
-              <button type="button" onClick={() => { setOrderEditing(false); setError('') }}
-                className="px-4 text-sm text-slate-600 border border-slate-300 rounded-xl">ביטול</button>
-            </div>
-            <p className="mt-2 text-[11px] text-slate-500">בחרו בכל דור את השם מהרשימה, ואם הוא חסר הוסיפו אותו ידנית. הסדר נבדק לפני השמירה: סדר תקין עובר לאישור ראשוני, וסימון שונה בדור שמשותף גם למשפחות אחרות עובר לבדיקת המזכירות.</p>
           </div>
         )}
 
