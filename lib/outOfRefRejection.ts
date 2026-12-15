@@ -51,11 +51,13 @@ export interface OorPlan {
   skippedSpecialNodes: OorNode[]
 }
 
-export function planOutOfRef(nodes: OorNode[], bens: OorBen[], inRef: InRef): OorPlan {
+/** force — ids of nodes that Shlomo decided to reject even though they are marked approved (an explicit decision, 15.12). */
+export function planOutOfRef(nodes: OorNode[], bens: OorBen[], inRef: InRef, force: ReadonlySet<string> = new Set()): OorPlan {
   const byId = new Map(nodes.map(n => [n.id, n]))
   const parentName = (n: OorNode) => (n.parent_id ? byId.get(n.parent_id)?.name ?? null : null)
   const out = (n: OorNode) =>
-    n.generation >= 2 && n.generation <= EARLY_DEPTH && n.status !== 'verified' && !inRef(n.name, n.generation, parentName(n))
+    n.generation >= 2 && n.generation <= EARLY_DEPTH
+    && (force.has(n.id) || (n.status !== 'verified' && !inRef(n.name, n.generation, parentName(n))))
 
   // The topmost faulty node on a node's path (null = the whole path is valid).
   const firstOut = new Map<string, OorNode | null>()
@@ -124,9 +126,10 @@ export interface OorRunResult {
 const validEmail = (s: string | null | undefined) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((s ?? '').trim())
 const count = <T>(xs: T[], k: (x: T) => string) => xs.reduce<Record<string, number>>((a, x) => { a[k(x)] = (a[k(x)] ?? 0) + 1; return a }, {})
 
-export async function runOutOfRef(db: SupabaseClient, opts: { apply: boolean; userId?: string | null }): Promise<OorRunResult> {
+export async function runOutOfRef(db: SupabaseClient, opts: { apply: boolean; userId?: string | null; force?: string[] }): Promise<OorRunResult> {
   const { nodes, bens, inRef } = await load(db)
-  const plan = planOutOfRef(nodes, bens, inRef)
+  const force = new Set(opts.force ?? [])
+  const plan = planOutOfRef(nodes, bens, inRef, force)
   const res: OorRunResult = {
     apply: opts.apply,
     nodes: {
@@ -148,9 +151,11 @@ export async function runOutOfRef(db: SupabaseClient, opts: { apply: boolean; us
   let nodesRejected = 0, familiesRejected = 0, failed = 0, mailsSent = 0, mailsFailed = 0, mailSkipped = 0
 
   for (const n of plan.nodes) {
-    const { data, error } = await db.from('lineage_nodes')
+    let q = db.from('lineage_nodes')
       .update({ status: 'rejected', rejection_reason: OUT_OF_REF_NODE_REASON, rejected_at: now, rejected_by: opts.userId ?? null, updated_at: now })
-      .eq('id', n.id).neq('status', 'verified').select('id')
+      .eq('id', n.id)
+    if (!force.has(n.id)) q = q.neq('status', 'verified')
+    const { data, error } = await q.select('id')
     if (error) { failed++; continue }
     if (data?.length) nodesRejected++
   }
