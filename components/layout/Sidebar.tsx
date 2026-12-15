@@ -35,7 +35,7 @@ const navTop: NavItem[] = [
   { href: '/admin/dashboard',     label: 'לוח בקרה',   icon: LayoutDashboard },
   { href: '/admin/beneficiaries', label: 'צאצאים',      icon: Users,  section: 'beneficiaries' },
   // 🔴 (15.12) העץ הישן (/admin/lineage) הוסתר מהתפריט לבקשת שלמה. המסך עצמו
-  // לא נמחק: הוא נשאר נגיש מהקישור "המסך הקודם של עץ הדורות" שבתוך העץ החדש.
+  // לא נמחק, אבל אין אליו שום קישור במערכת: לוח הבקרה, הכרטסת והעץ החדש מפנים לעץ החדש.
   { href: '/admin/lineage/new-tree', label: 'עץ הדורות', icon: Trees, section: 'lineage' },
 ]
 

@@ -61,7 +61,11 @@ export default function NewTreePage() {
   const [dupGen, setDupGen] = useState(0)
   const [dupLimit, setDupLimit] = useState(FAMS_STEP)
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('view') === 'dups') void Promise.resolve().then(() => setView('dups'))
+    const sp = new URLSearchParams(window.location.search)
+    if (sp.get('view') === 'dups') void Promise.resolve().then(() => setView('dups'))
+    // 🔴 (15.12) "פתיחה במסך הייחוס" מהכרטסת נוחת כאן, על האדם שנבחר (העץ הישן הוסתר).
+    const focus = sp.get('focus')
+    if (focus) void Promise.resolve().then(() => setSelId(focus))
   }, [])
   const [gen, setGen] = useState(1)
   const [famLimit, setFamLimit] = useState(FAMS_STEP)
@@ -897,7 +901,7 @@ export default function NewTreePage() {
         <div>
           <h1>עץ הדורות</h1>
           <p>בוחרים אדם, רואים מי תחתיו, מאשרים וממזגים כפילויות.</p>
-          <div className="quick">עוד:<button className="link" onClick={() => setView('dups')}>כפילויות ומיזוגים ({fmt(allSugs.length)})</button><Link href="/admin/lineage">המסך הקודם של עץ הדורות</Link><Link href="/admin/lineage/new-tree/bulk">דחייה מרוכזת של משפחות</Link></div>
+          <div className="quick">עוד:<button className="link" onClick={() => setView('dups')}>כפילויות ומיזוגים ({fmt(allSugs.length)})</button><Link href="/admin/lineage/new-tree/bulk">דחייה מרוכזת של משפחות</Link></div>
         </div>
         <div className="search">
           <input ref={qRef} type="search" autoComplete="off" placeholder="חיפוש לפי שם, גם בכתיב אחר" aria-label="חיפוש אדם לפי שם"
