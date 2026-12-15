@@ -27,7 +27,9 @@ import SelfDuplicatesPanel from '../SelfDuplicatesPanel'
 interface SlimNode { id: string; name: string; parent_id: string | null; generation: number; status: string; relation: string | null; rejection_reason?: string | null }
 interface LogItem { batchId: string; selfId: string; selfName: string; count: number; at: string; by: string; undone: boolean; canUndo: boolean; merged?: number }
 interface Cand { id: string; name: string; tier: 'green' | 'yellow'; reason: string; wroteParent: string; wroteSelf: string; below: number }
-interface Payload { nodes: SlimNode[]; generations: GenerationStat[]; notDup: string[]; fam?: Record<string, number>; log: LogItem[]; isAdmin?: boolean }
+interface Payload { nodes: SlimNode[]; generations: GenerationStat[]; notDup: string[]; fam?: Record<string, number>; regs?: Record<string, Reg[]>; log: LogItem[]; isAdmin?: boolean }
+interface Reg { id: string; name: string }
+type OpenPref = 'new' | 'here'
 interface Sug { key: string; ids: string[]; pid: string; high: boolean; reason: string }
 type St = 'ok' | 'wait' | 'no'
 type Dlg =
@@ -71,6 +73,16 @@ const IC: Record<string, React.ReactNode> = {
 const Ico = ({ k }: { k: string }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{IC[k]}</svg>
 )
+// 🗂️ כרטסת / חלון חדש / אותו חלון (מוקאפ כפתור הכרטסת, כיוון ג).
+const CardIco = ({ k }: { k: 'card' | 'new' | 'here' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {k === 'card' ? <><rect x="3" y="5" width="18" height="14" rx="2.5" /><circle cx="9" cy="11" r="2" /><path d="M6 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14.5 10h3.5M14.5 13.5h3.5" /></>
+      : k === 'new' ? <path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />
+        : <><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M3 9h18M14 14.5H8M10.5 12l-2.5 2.5 2.5 2.5" /></>}
+  </svg>
+)
+const PREF_KEY = 'lt-card-open'
+const cardHref = (id: string) => `/admin/beneficiaries/${id}`
 
 function when(iso: string) {
   if (Date.now() - Date.parse(iso) < 60_000) return 'עכשיו'
@@ -104,6 +116,9 @@ export default function NewTreePage() {
   const [cands, setCands] = useState<{ forId: string; list: Cand[]; sel: Set<string>; loading: boolean; progress: string } | null>(null)
   const [q, setQ] = useState('')
   const [hitsOpen, setHitsOpen] = useState(false)
+  // 🗂️ (15.12) "לפתוח את הכרטסת בחלון חדש או כאן?" + בחירה זכורה.
+  const [cardAsk, setCardAsk] = useState<{ who: string; list: Reg[]; sel: string; remember: boolean } | null>(null)
+  const [openPref, setOpenPref] = useState<OpenPref | null>(null)
   const qRef = useRef<HTMLInputElement>(null)
   const stageRef = useRef<HTMLElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
@@ -116,10 +131,12 @@ export default function NewTreePage() {
     const focus = sp.get('focus')
     const t = Number(localStorage.getItem(todayKey()) ?? 0) || 0
     const a = localStorage.getItem('lt-auto') !== '0'
+    const op = localStorage.getItem(PREF_KEY)
     void Promise.resolve().then(() => {
       if (sp.get('view') === 'dups') setView('dups')
       if (focus) setSelId(focus)
       setToday(t); setAuto(a)
+      if (op === 'new' || op === 'here') setOpenPref(op)
     })
   }, [])
 
@@ -476,13 +493,14 @@ export default function NewTreePage() {
   useEffect(() => {
     keyRef.current = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (dlg) { if (!busy) setDlg(null) } else if (cands) setCands(null); else if (menu) setMenu(null); else if (merge) setMerge(null)
+        if (cardAsk) setCardAsk(null)
+        else if (dlg) { if (!busy) setDlg(null) } else if (cands) setCands(null); else if (menu) setMenu(null); else if (merge) setMerge(null)
         setHitsOpen(false)
         return
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const tag = (document.activeElement?.tagName ?? '').toUpperCase()
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || dlg || approveDlg || cands) return
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || dlg || approveDlg || cands || cardAsk) return
       if (e.key === '/') { e.preventDefault(); qRef.current?.focus(); return }
       if (!cur || view !== 'person' || busy) return
       const sibs = cur.parent_id ? kidsOf.get(cur.parent_id) ?? [cur] : [cur]
@@ -556,6 +574,42 @@ export default function NewTreePage() {
   // 🔴 15.12: ספירת ילדים = רק מי שלא נדחה. הנדחים נספרים בנפרד.
   const kidsN = (id: string) => (kidsOf.get(id) ?? []).filter(x => x.status !== 'rejected').length
   const ctxOpen = (e: React.MouseEvent, id: string) => { e.preventDefault(); setMenu({ id, x: e.clientX, y: e.clientY }) }
+
+  // ── 🗂️ כפתור הכרטסת (כיוון ג): רק ליד מי שיש לו משפחה רשומה עם כרטסת פעילה ──
+  const regsOf = (id: string) => data.regs?.[id] ?? []
+  const openCard = (benId: string, where: OpenPref) => {
+    if (where === 'new') window.open(cardHref(benId), '_blank', 'noopener')
+    else window.location.assign(cardHref(benId))
+  }
+  const kbClick = (e: React.MouseEvent<HTMLAnchorElement>, n: NewTreeNode) => {
+    e.stopPropagation()
+    // Ctrl/Shift/Cmd+לחיצה: הדפדפן פותח חלון חדש בעצמו, בלי השאלה.
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return
+    e.preventDefault()
+    const list = regsOf(n.id)
+    if (list.length === 1 && openPref) { openCard(list[0].id, openPref); return }
+    setCardAsk({ who: short(n.name), list, sel: list[0].id, remember: false })
+  }
+  const kb = (n: NewTreeNode, where: 'card' | 'me' | 'chip') => {
+    const list = regsOf(n.id)
+    if (!list.length) return null
+    const many = list.length > 1
+    const common = {
+      href: cardHref(list[0].id),
+      onClick: (e: React.MouseEvent<HTMLAnchorElement>) => kbClick(e, n),
+      onContextMenu: (e: React.MouseEvent) => e.stopPropagation(),
+      onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation(),
+      'aria-label': `פתיחת הכרטסת של ${short(n.name)}`,
+    }
+    if (where === 'chip') return <a className="kb kb-cc" {...common}>רשום{many ? ` · ${list.length}` : ''}</a>
+    return (
+      <a className="kb kb-c" {...common}>
+        <CardIco k="card" />
+        <span>{many ? `${list.length} משפחות רשומות` : 'משפחה רשומה'}{where === 'me' && !many ? ' · כרטסת פעילה' : ''}</span>
+        <span className="go">{where === 'me' ? 'פתיחה ←' : 'כרטסת ←'}</span>
+      </a>
+    )
+  }
   const card = (n: NewTreeNode, cls = '') => {
     const s = stOf(n.status)
     const law = isLaw(n.relation)
@@ -576,15 +630,20 @@ export default function NewTreePage() {
         <span className="nm"><bdi>{short(n.name)}</bdi></span>
         {w && <span className="wf"><bdi>{w}</bdi></span>}
         <span className="ft"><span><b className="num">{fmt(kidsN(n.id))}</b> ילדים</span>{pn > 0 && <i className="num">{fmt(pn)} ממתינים</i>}</span>
+        {kb(n, 'card')}
       </div>
     )
   }
-  const chipBtn = (n: NewTreeNode, cls = '') => (
-    <button key={n.id} className={[cls, merge?.ids.has(n.id) ? 'mk' : ''].filter(Boolean).join(' ')}
-      onClick={() => !busy && rowClick(n.id)} onContextMenu={e => ctxOpen(e, n.id)}>
-      <span className={`dot s-${stOf(n.status)}`} /><bdi className={`t-${stOf(n.status)}`}>{label(n.name)}</bdi>
-    </button>
-  )
+  const chipBtn = (n: NewTreeNode, cls = '') => {
+    const inner = (
+      <button key={n.id} className={[regsOf(n.id).length ? 'chp' : cls, merge?.ids.has(n.id) ? 'mk' : ''].filter(Boolean).join(' ')}
+        onClick={() => !busy && rowClick(n.id)} onContextMenu={e => ctxOpen(e, n.id)}>
+        <span className={`dot s-${stOf(n.status)}`} /><bdi className={`t-${stOf(n.status)}`}>{label(n.name)}</bdi>
+      </button>
+    )
+    if (!regsOf(n.id).length) return inner
+    return <span key={n.id} className={`cg${cls ? ` ${cls}` : ''}`}>{inner}{kb(n, 'chip')}</span>
+  }
 
   // שורת אדם (מסך הכפילויות)
   const row = (n: NewTreeNode) => {
@@ -828,6 +887,7 @@ export default function NewTreePage() {
                     : cur.status === 'pending' && plan.merges.length > 0 ? <div className="warn">יש כפילות פתוחה בשרשרת. באישור תופיע לבחירה.</div>
                       : cur.status === 'pending' && upWait > 0 ? <div className="warn soft">באישור יתאשרו גם {ancestorsWord(upWait)} שממתינים מעליו.</div>
                         : null}
+                {kb(cur, 'me')}
                 {flash.has(cur.id) && <span className="burst" />}
               </div>
               {nb(after[0], after.length, 'זה האחרון')}
@@ -1180,6 +1240,11 @@ export default function NewTreePage() {
             </div>
           )}
         </div>
+        {openPref && (
+          <span className="pref">כרטסות נפתחות ב<b>{openPref === 'new' ? 'חלון חדש' : 'אותו חלון'}</b> ·
+            <button type="button" onClick={() => { setOpenPref(null); try { localStorage.removeItem(PREF_KEY) } catch { /* */ } toast('מעכשיו נשאל שוב בכל פתיחה') }}>לשאול שוב</button>
+          </span>
+        )}
         <button className="ghost" aria-pressed={onlyPend} onClick={() => setOnlyPend(v => !v)}>רק ממתינים</button>
         <button className="ghost" aria-pressed={view === 'dups'} onClick={() => { setView(v => (v === 'dups' ? 'person' : 'dups')); setMore(STEP) }}>
           כפילויות <i className="num">{fmt(allSugs.length)}</i>
@@ -1215,6 +1280,50 @@ export default function NewTreePage() {
       {(dlgEl || candsEl) && (
         <div className="scrim" onClick={e => { if (e.target === e.currentTarget && !busy) { if (dlg) setDlg(null); else setCands(null) } }}>
           <div className="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t">{dlgEl || candsEl}</div>
+        </div>
+      )}
+
+      {cardAsk && (
+        <div className="scrim" onClick={e => { if (e.target === e.currentTarget) setCardAsk(null) }}>
+          <div className="dlg kq" role="dialog" aria-modal="true" aria-labelledby="kq-t">
+            <button type="button" className="x" aria-label="סגירה" onClick={() => setCardAsk(null)}>×</button>
+            <h2 id="kq-t">לפתוח את הכרטסת בחלון חדש או כאן?</h2>
+            {cardAsk.list.length === 1
+              ? <p className="sub">הכרטסת של <b><bdi>{cardAsk.list[0].name}</bdi></b></p>
+              : (
+                <>
+                  <p className="sub">{fmt(cardAsk.list.length)} משפחות רשומות על <b><bdi>{cardAsk.who}</bdi></b>. איזו כרטסת לפתוח?</p>
+                  <div className="opts">
+                    {cardAsk.list.map(r => (
+                      <label key={r.id} className={`opt kopt${cardAsk.sel === r.id ? ' on' : ''}`}>
+                        <input type="radio" name="kq-fam" checked={cardAsk.sel === r.id} onChange={() => setCardAsk({ ...cardAsk, sel: r.id })} />
+                        <bdi>{r.name}</bdi>
+                      </label>
+                    ))}
+                  </div>
+                </>
+              )}
+            <div className="wch">
+              {(['new', 'here'] as const).map(w => (
+                <button key={w} type="button" className={w === 'new' ? 'pri' : ''} autoFocus={w === 'new'}
+                  onClick={() => {
+                    if (cardAsk.remember) { setOpenPref(w); try { localStorage.setItem(PREF_KEY, w) } catch { /* */ } }
+                    const id = cardAsk.sel
+                    setCardAsk(null)
+                    openCard(id, w)
+                  }}>
+                  <CardIco k={w} />
+                  <b>{w === 'new' ? 'חלון חדש' : 'באותו חלון'}</b>
+                  <small>{w === 'new' ? 'העץ נשאר פתוח כאן, באותה נקודה' : 'חוזרים לעץ בכפתור "אחורה"'}</small>
+                </button>
+              ))}
+            </div>
+            <label className="rem">
+              <input type="checkbox" checked={cardAsk.remember} onChange={e => setCardAsk({ ...cardAsk, remember: e.target.checked })} />
+              זכור את הבחירה שלי<small>אפשר לבטל ליד החיפוש</small>
+            </label>
+            <p className="tip"><kbd>Ctrl</kbd>+לחיצה על הכפתור פותחת תמיד חלון חדש, בלי השאלה.</p>
+          </div>
         </div>
       )}
 

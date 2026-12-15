@@ -399,5 +399,49 @@ export const NEW_TREE_CSS = `
   .lt .row{grid-template-columns:18px minmax(0,1fr) 40px;gap:8px;padding-inline-start:8px}.lt .row>.chip{display:none}
   .lt .dlg{padding:18px}.lt .dlg h2{font-size:19px}.lt .dlg .foot .btn{flex:1}
 }
+/* ── 🗂️ כפתור הכרטסת · כיוון ג: פס "משפחה רשומה" בתחתית הכרטיס (15.12) ── */
+.lt .kb{text-decoration:none;flex:none;position:relative;cursor:pointer}
+.lt .kb svg{width:14px;height:14px;flex:none}
+.lt .kb-c{display:flex;align-items:center;gap:7px;margin:10px -14px -12px;padding:8px 14px;border-top:1px dashed #BFDCC9;border-radius:0 0 var(--r2) var(--r2);background:rgba(46,112,72,.06);color:var(--ok);font-size:12px;font-weight:700;min-height:36px;transition:background .15s}
+.lt .kb-c span{white-space:nowrap}
+.lt .kb-c .go{margin-inline-start:auto;color:var(--navy);font-weight:800}
+.lt .kb-c:hover{background:rgba(46,112,72,.13)}
+.lt .kb-c:focus-visible{outline:2px solid var(--navy);outline-offset:-2px}
+.lt .cd.me .kb-c{margin:14px -20px -18px;padding:10px 20px;border-top:1px solid rgba(255,255,255,.12);background:rgba(143,211,166,.1);color:#8fd3a6;font-size:13px;cursor:pointer}
+.lt .cd.me .kb-c .go{color:var(--gold-2)}
+.lt .cd.me .kb-c:hover{background:rgba(143,211,166,.18)}
+.lt .tray .cg{display:inline-flex;align-items:center;border:1px solid var(--line);background:var(--white);border-radius:999px;min-height:30px}
+.lt .tray .cg .chp{border:0;background:none;min-height:28px}
+.lt .tray .cg.cur{background:var(--navy);border-color:var(--navy)}
+.lt .tray .cg.cur .chp{background:none;color:#fff}
+.lt .tray .cg.cur bdi{color:#fff}
+.lt .tray .cg .kb-cc{display:inline-flex;align-items:center;height:20px;padding:0 8px;margin-inline-end:5px;border-radius:999px;background:var(--ok-bg);color:var(--ok);font-size:11px;font-weight:800;white-space:nowrap}
+.lt .tray .cg .kb-cc:hover{background:var(--ok);color:#fff}
+.lt .tray .cg.cur .kb-cc{background:rgba(143,211,166,.2);color:#8fd3a6}
+.lt .dlg.kq{position:relative}
+.lt .dlg.kq h2{padding-inline-end:36px;text-wrap:balance}
+.lt .dlg.kq .sub b{color:var(--ink);font-weight:800}
+.lt .dlg .x{position:absolute;top:16px;inset-inline-end:16px;width:36px;height:36px;border-radius:50%;border:0;background:none;color:var(--ink-2);font-size:20px;line-height:1}
+.lt .dlg .x:hover{background:var(--sand)}
+.lt .opt.kopt{grid-template-columns:22px minmax(0,1fr)}
+.lt .wch{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.lt .wch button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:start;border:1px solid var(--line-2);background:var(--white);border-radius:var(--r2);padding:14px 16px;min-height:96px;transition:border-color .15s,background .15s,transform .1s}
+.lt .wch button:hover{border-color:var(--navy);background:var(--sand)}
+.lt .wch button:active{transform:scale(.98)}
+.lt .wch button svg{width:22px;height:22px;color:var(--navy)}
+.lt .wch button b{font-weight:800;font-size:16px;color:var(--navy);line-height:1.2}
+.lt .wch button small{font-size:12.5px;color:var(--ink-2);line-height:1.4}
+.lt .wch button.pri{background:var(--navy);border-color:var(--navy)}
+.lt .wch button.pri svg,.lt .wch button.pri b{color:#fff}
+.lt .wch button.pri small{color:#c3cbdc}
+.lt .rem{display:flex;align-items:center;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);font-size:14px;font-weight:600;cursor:pointer;min-height:44px}
+.lt .rem input{width:18px;height:18px;accent-color:var(--navy);margin:0}
+.lt .rem small{margin-inline-start:auto;font-size:12px;color:var(--ink-3);font-weight:400}
+.lt .tip{margin:8px 0 0;font-size:12px;color:var(--ink-3)}
+.lt .tip kbd{font:700 11px Heebo;border:1px solid var(--line-2);border-radius:5px;padding:0 5px}
+.lt .pref{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2)}
+.lt .pref b{font-weight:800;color:var(--ink)}
+.lt .pref button{border:0;background:none;padding:0;color:var(--navy);text-decoration:underline;text-underline-offset:3px;font-weight:700;font-size:13px;min-height:28px}
+@media (max-width:600px){.lt .wch{grid-template-columns:1fr}.lt .wch button{min-height:0}.lt .rem small{display:none}.lt .pref{order:7;width:100%;justify-content:center}}
 @media (prefers-reduced-motion:reduce){.lt *,.lt *::before,.lt *::after{animation:none!important;transition:none!important}}
 `
