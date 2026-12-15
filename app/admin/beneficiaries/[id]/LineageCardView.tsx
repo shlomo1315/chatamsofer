@@ -197,7 +197,7 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
       <button key={x} type="button" onClick={() => go(x)} className={cx(s.nd, s[tone(x)], me && s.me, ONP.has(x) && s.op)}>
         <span className={s.ndT}>
           <span className={cx(s.ndN, !me && T[tone(x)])}>{fullName(NM[x])}</span>
-          <span className={s.ndX}> · דור {G[x]}{R[x] === 2 ? ' · חתן' : ''}{K[x].length ? ` · ${fmt(K[x].length)} ילדים` : ''}</span>
+          <span className={s.ndX}>דור {G[x]}{R[x] === 2 ? ' · חתן' : ''}{K[x].length ? ` · ${fmt(K[x].length)} ילדים` : ''}</span>
           {/* ⚠️ בכרטיס צר (ילדים) התווית יורדת לשורה משלה — לידה היא נחתכה */}
           {!me && ONP.has(x) && <span className={s.pathLine}><span className={s.path}>{isSelfNode(x) ? 'המשפחה הזאת' : 'בשרשרת המשפחה'}</span></span>}
         </span>
