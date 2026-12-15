@@ -163,7 +163,8 @@ export async function POST(request: NextRequest) {
   }
   // 🔴 15.12.2026 (שלמה): צילומי הזהות לפי המצב המשפחתי. נשואים — של הבעל ושל האישה, שניהם חובה.
   // קישור האלמנות שולח גם בלי מסמך חסר (מסומן לצוות), ולכן נבדק רק בטופס הרגיל.
-  if (!widows && wizard.length) {
+  // צילום יחיד (לא נשואים) נבדק כמו קודם ב-validateMedical. דף ישן ששולח id_card — לא נחסם.
+  if (!widows && idDocsFor(input.maritalStatus).length > 1 && !files(form, 'id_card').length) {
     const lack = idDocsFor(input.maritalStatus).filter(l => !presentLabels.has(l))
     if (lack.length) return NextResponse.json({ error: `חסר מסמך: ${lack.join(', ')}.` }, { status: 400 })
   }
