@@ -509,7 +509,7 @@ export default async function MaternityDetailPage(
                     const { gens, selfIsNode } = withSelfGen(base, {
                       id: ben.id, id_number: ben.id_number, full_name: ben.full_name, spouse_name: ben.spouse_name,
                       family_name: ben.family_name, lineage_chain: ben.lineage_chain,
-                    }, terminal ? { name: terminal.name, id_number: (terminal as { id_number?: string | null }).id_number ?? null } : null)
+                    }, terminal ? { name: terminal.name, id_number: (terminal as { id_number?: string | null }).id_number ?? null, generation: (terminal as { generation?: number | null }).generation ?? null } : null)
                     return (
                       <FamilyLineageBlock beneficiaryId={ben.id} nodeId={ben.lineage_node_id ? String(ben.lineage_node_id) : null}
                         gens={gens} selfIsNode={selfIsNode} eligibilityStatus={ben.eligibility_status} />
