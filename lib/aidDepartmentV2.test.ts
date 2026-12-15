@@ -159,3 +159,25 @@ describe('לשונית כללי', () => {
     expect(inAidTab(חדשה, 'approved')).toBe(false)
   })
 })
+
+describe('מסמכי חובה חסרים (תור הבקשות ודף הבקשה)', () => {
+  const doc = (label: string) => ({ label })
+  it('נשואים: חסר צילום האישה', async () => {
+    const { missingDocsOf, ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC } = await import('./aidDepartmentV2')
+    expect(missingDocsOf({ aid_type: 'other', beneficiary: { marital_status: 'נשואים' }, documents: [doc(ID_CARD_HUSBAND_DOC), doc('מסמך שמסביר את הצורך')] }))
+      .toEqual([ID_CARD_WIFE_DOC])
+  })
+  it('בקשה ישנה עם צילום ת"ז אחד אינה חסרה בצילומי הבעל/האישה; מסמך "לא חובה" לא נספר', async () => {
+    const { missingDocsOf, ID_CARD_DOC } = await import('./aidDepartmentV2')
+    expect(missingDocsOf({ aid_type: 'widow', applicant_details: { marital_status: 'נשואים' }, documents: [doc(ID_CARD_DOC), doc('תעודת פטירה')] })).toEqual([])
+  })
+  it('בלי מסמכים מתויגים או בלי סוג ⇒ אין רשימה', async () => {
+    const { missingDocsOf } = await import('./aidDepartmentV2')
+    expect(missingDocsOf({ aid_type: 'other', documents: [] })).toEqual([])
+    expect(missingDocsOf({ aid_type: null, documents: [doc('x')] })).toEqual([])
+  })
+  it('רווק: צילום ת"ז אחד ומסמך הצורך חסר', async () => {
+    const { missingDocsOf, ID_CARD_DOC } = await import('./aidDepartmentV2')
+    expect(missingDocsOf({ aid_type: 'other', beneficiary: { marital_status: 'רווק' }, documents: [doc(ID_CARD_DOC)] })).toEqual(['מסמך שמסביר את הצורך'])
+  })
+})

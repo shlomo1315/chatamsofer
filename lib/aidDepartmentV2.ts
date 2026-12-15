@@ -51,6 +51,24 @@ export const NEED: Record<AidReason, string[]> = {
 
 export const isOptionalDoc = (label: string) => label.includes('(לא חובה)')
 
+/**
+ * מסמכי החובה שחסרים בבקשה, לפי הסוג והמצב המשפחתי. בקשה בלי אף מסמך מתויג (ישנה) ⇒ אין רשימה.
+ * בקשה ישנה עם צילום ת"ז אחד (לפני 15.12.2026) אינה מסומנת כחסרה בצילום הבעל/האישה.
+ */
+export function missingDocsOf(r: {
+  aid_type?: string | null
+  applicant_details?: Record<string, unknown> | null
+  beneficiary?: { marital_status?: string | null } | null
+  documents?: { label?: string | null }[] | null
+}): string[] {
+  const have = new Set((r.documents ?? []).map(d => d.label).filter((l): l is string => !!l))
+  if (!have.size || !r.aid_type || !(r.aid_type in NEED)) return []
+  const marital = r.beneficiary?.marital_status || String(r.applicant_details?.marital_status ?? '')
+  return docsForRequest(r.aid_type as AidReason, marital)
+    .filter(l => !(have.has(ID_CARD_DOC) && ID_CARD_LABELS.includes(l)))
+    .filter(l => !isOptionalDoc(l) && !have.has(l))
+}
+
 // סטטוס לתצוגה: "אצל המנהל" מתפצל ל"חזר מהמנהל" כשהגיעה תשובה במייל.
 export type DisplayStatus = 'pending' | 'deep' | 'inquiry' | 'manager' | 'back' | 'approved' | 'rejected'
 export const ST_ORDER: DisplayStatus[] = ['pending', 'deep', 'inquiry', 'manager', 'back', 'approved', 'rejected']

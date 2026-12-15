@@ -17,7 +17,7 @@ import { aidMoney, currencySymbol, type AidCurrency } from '@/lib/aidCurrency'
 // השרת: lib/aidDecisionReply (מנהל), lib/aidInquiry (מבקש), resend-inbound (תשובות).
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Channel = 'manager' | 'applicant'
+export type Channel = 'manager' | 'applicant'
 interface StoredFile { filename: string; url: string; mimeType?: string }
 interface Msg {
   id: string
@@ -49,6 +49,10 @@ export interface AidThreadsProps {
   applicantName: string
   applicantEmail?: string | null
   docs: { url: string; label: string }[]
+  /** הלשונית שנפתחת ראשונה (ברירת מחדל: הגורם המאשר) */
+  initialTab?: Channel
+  /** טקסט מוכן בתיבת ההודעה למגיש (למשל בקשת מסמך חסר) */
+  initialText?: string
 }
 
 const MGR = '#8A5410', MGR_SOFT = '#F7EEDF', APP = '#0E6656', APP_SOFT = '#E3F1EC', NAVY = '#1B3256'
@@ -102,14 +106,14 @@ export default function AidThreads(p: AidThreadsProps) {
   const canEdit = useCan('financial_aid', 'edit')
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<Channel>('manager')
+  const [tab, setTab] = useState<Channel>(p.initialTab ?? 'manager')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [mgrText, setMgrText] = useState('')
   const [mgrDocs, setMgrDocs] = useState<string[]>([])
   const [showDocPick, setShowDocPick] = useState(false)
-  const [appText, setAppText] = useState('')
+  const [appText, setAppText] = useState(p.initialText ?? '')
   const [appFiles, setAppFiles] = useState<File[]>([])
   const [manual, setManual] = useState(false)
   const [manualAmount, setManualAmount] = useState('')

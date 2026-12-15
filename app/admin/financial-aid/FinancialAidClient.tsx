@@ -8,8 +8,7 @@ import AidIcon from '@/components/admin/AidIcon'
 import AidThreads from './[id]/AidThreads'
 import DataTable, { type Column } from '@/components/ui/DataTable'
 import {
-  ST, STH, ST_ORDER, DEFAULT_AID_TAB, inAidTab, type AidTab, REASONS, REASON_LABEL, NEED, isOptionalDoc, displayStatus,
-  docsForRequest, ID_CARD_DOC, ID_CARD_LABELS, pastAidOf,
+  ST, STH, ST_ORDER, DEFAULT_AID_TAB, inAidTab, type AidTab, REASONS, REASON_LABEL, displayStatus, missingDocsOf, pastAidOf,
   asFamily, asIncome, totalIncome, souls, perCapita, ageFrom, fmtMoney, fmtDate, fmtShort, fmtDateTime,
   sourceLabel, isGrandchild, grandchildLabel, findPrevious, prevText, aidPersonName,
   type AidRowForMail, type AidReason, type DisplayStatus,
@@ -360,8 +359,8 @@ const EDIT_FIELDS: { key: 'applicant_name' | 'applicant_id_number' | 'applicant_
 ]
 
 // פעולות ניהול על בקשה: דחייה (עם בחירת נוסח המייל), עריכת פרטי המבקש ומחיקה
-function ManageBar({ r, onDone, onClose }: { r: AidRow; onDone: () => void; onClose: () => void }) {
-  const [panel, setPanel] = useState<null | 'reject' | 'edit' | 'delete'>(null)
+export function ManageBar({ r, onDone, onClose, initial = null }: { r: AidRow; onDone: () => void; onClose: () => void; initial?: null | 'reject' | 'edit' | 'delete' }) {
+  const [panel, setPanel] = useState<null | 'reject' | 'edit' | 'delete'>(initial)
   const [text, setText] = useState(DEFAULT_REJECT_TEXT)
   const [sendMail, setSendMail] = useState(true)
   const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(EDIT_FIELDS.map(f => [f.key, String(r[f.key] ?? '')])))
@@ -494,14 +493,7 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
   const con = ((det.contacts ?? {}) as Record<string, string | undefined>)
   const kids = fam?.kids ?? []
   const docs = r.documents ?? []
-  const have = new Set(docs.map(d => d.label).filter(Boolean))
-  const marital = b?.marital_status || String(det.marital_status ?? '')
-  // בקשה ישנה עם צילום ת"ז אחד (לפני 15.12) לא מסומנת כחסרה בצילום הבעל/האישה
-  const missing = have.size && r.aid_type && r.aid_type in NEED
-    ? docsForRequest(r.aid_type as AidReason, marital)
-      .filter(l => !(have.has(ID_CARD_DOC) && ID_CARD_LABELS.includes(l)))
-      .filter(l => !isOptionalDoc(l) && !have.has(l))
-    : []
+  const missing = missingDocsOf(r)
   const docLabel = (d: { label?: string | null; kind?: string | null; file_name?: string | null }) =>
     d.label || (d.kind === 'id_card' ? 'צילום ת.ז.' : d.file_name || 'מסמך')
   const shown = docs.filter((d): d is typeof d & { file_url: string } => !!d.file_url)

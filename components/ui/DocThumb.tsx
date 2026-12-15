@@ -10,7 +10,7 @@ const isPdfRef = (u?: string | null) => !!u && /\.pdf(\?|#|$)/i.test(u)
 // תצוגה מקדימה קטנה של מסמך מצורף (תמונה או PDF) — קליק פותח בחלונית קופצת.
 // href = כתובת צפייה (signed); rawUrl/mimeType לעזרה בזיהוי סוג הקובץ.
 export default function DocThumb({
-  href, rawUrl, name, mimeType, size = 72, gallery, index,
+  href, rawUrl, name, mimeType, size = 72, gallery, index, fill,
 }: {
   href: string
   rawUrl?: string | null
@@ -20,6 +20,8 @@ export default function DocThumb({
   /** רשימת המסמכים לניווט בחצים בתוך המציג. */
   gallery?: { url: string; name?: string | null }[]
   index?: number
+  /** ממלא את המסגרת של ההורה (רוחב וגובה 100%) במקום ריבוע בגודל size */
+  fill?: boolean
 }) {
   const openDoc = useDocViewer()
   const ref = rawUrl ?? name ?? href
@@ -32,7 +34,7 @@ export default function DocThumb({
       onClick={e => { e.stopPropagation(); openDoc({ url: rawUrl ?? href, name, gallery, index }) }}
       title={name || 'פתח מסמך'}
       className="group relative block flex-shrink-0 rounded-lg border border-slate-200 overflow-hidden bg-slate-100 hover:border-indigo-400 hover:shadow-md transition-all cursor-pointer"
-      style={{ width: size, height: size }}
+      style={fill ? { width: '100%', height: '100%' } : { width: size, height: size }}
     >
       {isImg ? (
         // דרך ערוץ הנתונים — לא בקשת רשת לקובץ
