@@ -184,7 +184,8 @@ export default function AidWorkspace({ requests, initialId, initialLineage }: { 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return
-      if (document.querySelector('[aria-modal="true"]')) return
+      // רק חלון גלוי חוסם (תפריט הצד של הנייד נשאר בדף עם aria-modal גם כשהוא סגור)
+      if ([...document.querySelectorAll('[aria-modal="true"]')].some(el => el.getBoundingClientRect().width > 0)) return
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); go(e.key === 'ArrowDown' ? 1 : -1) }
       else if (/^[1-5]$/.test(e.key)) setTab(TABS[Number(e.key) - 1][0])
     }
@@ -329,7 +330,8 @@ export default function AidWorkspace({ requests, initialId, initialLineage }: { 
           <div className="ws-kv">
             {con?.rabbiName
               ? <><div><span className="k">הרב הממליץ</span><b>{[con.rabbiName, con.rabbiRole].filter(Boolean).join(', ')}</b></div><div><span className="k">טלפון הרב</span><b className="num">{con.rabbiPhone || '—'}</b></div></>
-              : cur.referrer
+              // בטופס החדש (יש contacts) שדה referrer הוא "רב או עסקן" — שם העסקן אינו רב ממליץ
+              : cur.referrer && !con
                 ? <div className="wide"><span className="k">הרב הממליץ</span><b>{cur.referrer}</b></div>
                 : <div className="wide"><div className="ws-flag inf"><span aria-hidden>⚠</span><span>בקשה ישנה: לא נמסר רב ממליץ (עכשיו זה חובה בטופס).</span></div></div>}
             {con?.askanName && <><div><span className="k">עסקן מלווה</span><b>{con.askanName}</b></div><div><span className="k">טלפון העסקן</span><b className="num">{con.askanPhone || '—'}</b></div></>}

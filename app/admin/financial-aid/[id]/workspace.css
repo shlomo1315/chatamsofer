@@ -16,6 +16,8 @@
 }
 .ws-page .num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
 .ws-page .ltr{direction:ltr;unicode-bidi:isolate}
+/* ערך שלם בכיוון LTR (ת"ז, טלפון, מייל, חשבון) נשאר מיושר לימין, מתחת לתווית שלו */
+.ws-page :is(b,small,time,div,td).num,.ws-page :is(b,small,time,div,td).ltr{text-align:right}
 .ws-muted{color:var(--w-mute)}
 
 /* ── מבנה: תור מימין + הבקשה ── */
