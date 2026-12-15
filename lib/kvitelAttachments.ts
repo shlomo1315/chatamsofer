@@ -1,10 +1,12 @@
 import JSZip from 'jszip'
 import { storagePath } from '@/lib/docUrl'
+import { claudeFileText, claudeImageType } from '@/lib/kvitelAi'
 
 // ─────────────────────────────────────────────────────────────────────────────
-// חילוץ טקסט מקבצים שמצורפים למייל קוויטל (Word, PDF, טקסט), כדי שהשמות שבהם
-// יעברו לאותו פענוח של גוף המייל (parseKvitelEmailText). קובץ מסוג אחר (תמונה,
-// doc ישן) מדולג: אין ממנו טקסט, והמייל נקלט רק אם יש שמות בגוף.
+// חילוץ טקסט מקבצים שמצורפים למייל קוויטל (Word, PDF, תמונה, טקסט), כדי שהשמות שבהם
+// יעברו לאותו פענוח של גוף המייל (parseKvitelEmailText).
+// PDF ותמונה (צילום או סריקה, גם בכתב יד) נקראים ב-Claude (claudeFileText). PDF נופל ל-pdfjs
+// כשה-AI נכשל. קובץ מסוג אחר (doc/xls ישן) מדולג ונרשם "לא נקרא".
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
@@ -32,7 +34,7 @@ export function unreadAttachments(
   }))
 }
 
-type Kind = 'docx' | 'pdf' | 'text'
+type Kind = 'docx' | 'pdf' | 'text' | 'image'
 
 export function attachmentKind(filename: string, mimeType: string): Kind | null {
   const ext = filename.toLowerCase().split('.').pop() ?? ''
@@ -40,8 +42,14 @@ export function attachmentKind(filename: string, mimeType: string): Kind | null 
   if (ext === 'docx' || mt.includes('wordprocessingml')) return 'docx'
   if (ext === 'pdf' || mt === 'application/pdf') return 'pdf'
   if (ext === 'txt' || mt.startsWith('text/plain')) return 'text'
+  if (claudeImageType(filename, mimeType)) return 'image'
   return null
 }
+
+// תמונה קטנה מזה היא כמעט תמיד לוגו או חתימה (image001.png), ולא נשלחת לקריאה.
+const MIN_IMAGE_BYTES = 15 * 1024
+// תקרה לקבצים שנקראים ב-AI במייל אחד, כדי שמייל עם עשרות תמונות לא יתקע את הקליטה.
+const MAX_AI_FILES = 6
 
 // הקלטה מצורפת (השאלון הטלפוני של ידע פון שולח WAV): הכתובת הציבורית שלה נשמרת בבקשה,
 // כדי שהצוות יאזין לשם מהמסך, כי התמלול האוטומטי שלהם שגוי או ריק לעיתים קרובות.
@@ -92,7 +100,9 @@ export async function storedAttachmentTexts(db: StorageReader, files: StoredFile
   const read: KvitelAttachmentFile[] = []
   for (const f of files) {
     const filename = f.filename ?? '', mimeType = f.mimeType ?? ''
-    if (!f.url || !attachmentKind(filename, mimeType) || (f.size ?? 0) > MAX_ATTACHMENT_BYTES) continue
+    const kind = attachmentKind(filename, mimeType)
+    if (!f.url || !kind || (f.size ?? 0) > MAX_ATTACHMENT_BYTES) continue
+    if (kind === 'image' && f.size != null && f.size < MIN_IMAGE_BYTES) continue
     const { data, error } = await db.storage.from('documents').download(storagePath(f.url))
     if (error || !data) { console.error('[kvitel-email] הורדת קובץ מצורף נכשלה:', filename); continue }
     read.push({ filename, mimeType, buffer: Buffer.from(await data.arrayBuffer()) })
@@ -101,19 +111,29 @@ export async function storedAttachmentTexts(db: StorageReader, files: StoredFile
 }
 
 /** טקסט מכל קובץ שאפשר לקרוא. קובץ שנכשל נרשם ביומן ומדולג, בלי להפיל את הקליטה. */
-export async function extractAttachmentTexts(files: KvitelAttachmentFile[]): Promise<KvitelAttachmentText[]> {
-  const out: KvitelAttachmentText[] = []
-  for (const f of files) {
+// הקבצים נקראים במקביל (קריאת AI לוקחת כמה שניות לקובץ), והסדר שלהם נשמר.
+export async function extractAttachmentTexts(files: KvitelAttachmentFile[], readFile = claudeFileText): Promise<KvitelAttachmentText[]> {
+  let aiBudget = MAX_AI_FILES
+  const jobs = files.map(f => {
     const kind = attachmentKind(f.filename, f.mimeType)
-    if (!kind || f.buffer.length > MAX_ATTACHMENT_BYTES) continue
-    try {
-      const text = kind === 'docx' ? await docxText(f.buffer)
-        : kind === 'pdf' ? await pdfText(f.buffer)
-          : f.buffer.toString('utf8')
-      if (text.trim()) out.push({ filename: f.filename, text })
-    } catch (e) {
-      console.error('[kvitel-email] קריאת קובץ מצורף נכשלה:', f.filename, e instanceof Error ? e.message : String(e))
-    }
-  }
-  return out
+    if (!kind || f.buffer.length > MAX_ATTACHMENT_BYTES) return null
+    if (kind === 'image' && f.buffer.length < MIN_IMAGE_BYTES) return null
+    const ai = (kind === 'pdf' || kind === 'image') && aiBudget-- > 0
+    return (async (): Promise<KvitelAttachmentText | null> => {
+      try {
+        let text = ai ? (await readFile(f)) ?? '' : ''
+        if (!text.trim()) {
+          text = kind === 'docx' ? await docxText(f.buffer)
+            : kind === 'pdf' ? await pdfText(f.buffer)
+              : kind === 'text' ? f.buffer.toString('utf8') : ''
+        }
+        return text.trim() ? { filename: f.filename, text } : null
+      } catch (e) {
+        console.error('[kvitel-email] קריאת קובץ מצורף נכשלה:', f.filename, e instanceof Error ? e.message : String(e))
+        return null
+      }
+    })()
+  })
+  const read = await Promise.all(jobs)
+  return read.filter((r): r is KvitelAttachmentText => !!r)
 }
