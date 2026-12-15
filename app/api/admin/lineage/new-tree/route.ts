@@ -82,8 +82,9 @@ export async function GET() {
     admin.from('activity_log').select('action, user_id, created_at, details')
       .in('action', [ACTION_APPROVED, ACTION_UNDONE]).order('created_at', { ascending: false }).limit(200),
     // 🌳 (15.12) כמה משפחות מחוברות לכל אדם (מדד "משפחות" בכרטיס). כשל כאן לא מפיל את המסך.
-    fetchAllRows<{ lineage_node_id: string }>((f, t) =>
-      admin.from('beneficiaries').select('lineage_node_id').not('lineage_node_id', 'is', null).order('id').range(f, t)),
+    // 🗂️ (15.12) גם מי מהן כרטסת פעילה — לפס "משפחה רשומה · כרטסת ←" בעץ.
+    fetchAllRows<{ id: string; lineage_node_id: string; family_name: string | null; full_name: string | null; is_active: boolean | null }>((f, t) =>
+      admin.from('beneficiaries').select('id, lineage_node_id, family_name, full_name, is_active').not('lineage_node_id', 'is', null).order('id').range(f, t)),
   ])
   if (nodes.error || notDup.error || logRes.error) {
     return NextResponse.json({ error: 'שגיאה בטעינת הנתונים' }, { status: 500 })
@@ -109,7 +110,13 @@ export async function GET() {
   const rejectBatches = batches.map(b => ({ ...b, by: (b.created_by && staff.get(b.created_by)) || 'מישהו מהצוות' }))
 
   const fam: Record<string, number> = {}
-  if (!bens.error) for (const b of bens.rows) fam[b.lineage_node_id] = (fam[b.lineage_node_id] ?? 0) + 1
+  const regs: Record<string, { id: string; name: string }[]> = {}
+  if (!bens.error) for (const b of bens.rows) {
+    fam[b.lineage_node_id] = (fam[b.lineage_node_id] ?? 0) + 1
+    if (b.is_active === false) continue
+    const name = [b.family_name, b.full_name].map(x => (x ?? '').trim()).filter(Boolean).join(' ') || 'משפחה רשומה'
+    ;(regs[b.lineage_node_id] ??= []).push({ id: b.id, name })
+  }
 
   const now = new Date()
   const isAdmin = auth.role === 'admin'
@@ -127,6 +134,7 @@ export async function GET() {
     generations: generationStats(nodes.rows),
     notDup: [...notDup.set],
     fam,
+    regs,
     log,
     rejectBatches,
     isAdmin,
