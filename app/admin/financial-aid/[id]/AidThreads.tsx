@@ -6,6 +6,7 @@ import { useToast } from '@/components/ui/Toast'
 import { useCan } from '@/components/StaffPermissions'
 import { parseManagerReply } from '@/lib/aidDepartmentV2'
 import { docViewUrl } from '@/lib/docUrl'
+import { useDocViewer } from '@/components/ui/DocViewer'
 import { aidMoney, currencySymbol, type AidCurrency } from '@/lib/aidCurrency'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -80,15 +81,19 @@ const toB64 = (f: File) => new Promise<string>((resolve, reject) => {
 })
 
 function FileChip({ f }: { f: { filename?: string; name?: string; url: string } }) {
+  const openDoc = useDocViewer()
   const name = f.filename || f.name || 'קובץ'
   const ext = (name.split('.').pop() ?? '').slice(0, 4).toUpperCase()
-  return (
-    <a href={fileHref(f.url)} target="_blank" rel="noreferrer"
-      className="inline-flex items-center gap-2 rounded-md border border-[#E2DDD2] bg-[#FFFDF9] px-2.5 py-1.5 text-[13px] text-slate-800 hover:bg-[#EFECE5]">
-      {ext && ext.length <= 4 && <i className="rounded-sm border border-red-200 px-1 text-[10px] font-extrabold not-italic text-red-700">{ext}</i>}
-      <span className="max-w-[220px] truncate">{name}</span>
-    </a>
-  )
+  const cls = 'inline-flex items-center gap-2 rounded-md border border-[#E2DDD2] bg-[#FFFDF9] px-2.5 py-1.5 text-[13px] text-slate-800 hover:bg-[#EFECE5]'
+  const body = <>
+    {ext && ext.length <= 4 && <i className="rounded-sm border border-red-200 px-1 text-[10px] font-extrabold not-italic text-red-700">{ext}</i>}
+    <span className="max-w-[220px] truncate">{name}</span>
+  </>
+  // 🔴 15.12.2026: קובץ מהאחסון שלנו נפתח בחלונית הצפייה (ערוץ הנתונים — לא נחסם בנטפרי), לא בלשונית חדשה
+  if (/\/documents\//.test(f.url)) {
+    return <button type="button" onClick={() => openDoc({ url: f.url, name })} className={cls}>{body}</button>
+  }
+  return <a href={fileHref(f.url)} target="_blank" rel="noreferrer" className={cls}>{body}</a>
 }
 
 export default function AidThreads(p: AidThreadsProps) {

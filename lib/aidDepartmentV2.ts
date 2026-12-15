@@ -22,6 +22,19 @@ export const PUBLIC_REASONS: [AidReason, string, string][] = [
 export const REASON_LABEL: Record<string, string> = Object.fromEntries(REASONS.map(([k, l]) => [k, l]))
 
 export const ID_CARD_DOC = 'צילום תעודת זהות עם ספח'
+// 🔴 15.12.2026 (שלמה): נשואים — חובה שני צילומים, של הבעל ושל האישה.
+// כל מצב אחר (אלמן/גרוש = הגבר, אלמנה/גרושה = האישה) — צילום אחד של המבקש/ת.
+export const ID_CARD_HUSBAND_DOC = 'צילום תעודת זהות עם ספח - הבעל'
+export const ID_CARD_WIFE_DOC = 'צילום תעודת זהות עם ספח - האישה'
+export const ID_CARD_LABELS = [ID_CARD_DOC, ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC]
+export const isIdCardLabel = (label: string) => ID_CARD_LABELS.includes(label)
+const marriedStatus = (m: string | null | undefined) => /^נשו/.test(String(m ?? '').trim())
+/** צילומי תעודת הזהות שנדרשים לפי המצב המשפחתי */
+export const idDocsFor = (marital: string | null | undefined): string[] =>
+  marriedStatus(marital) ? [ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC] : [ID_CARD_DOC]
+/** רשימת המסמכים של הסיבה, עם צילומי הזהות לפי המצב המשפחתי */
+export const docsForRequest = (reason: AidReason, marital: string | null | undefined): string[] =>
+  NEED[reason].flatMap(d => (d === ID_CARD_DOC ? idDocsFor(marital) : [d]))
 
 export const RABBI_RECOMMENDATION_DOC = 'המלצה מרב המכיר את המשפחה ואת המקרה (לא חובה)'
 
@@ -187,6 +200,15 @@ export function aidPersonName(r: AidRowForMail) {
   return (b ? [b.full_name, b.family_name].filter(Boolean).join(' ') : '') || r.applicant_name || ''
 }
 
+// הרב הממליץ בשורה אחת, עם הטלפון: "הרב פלוני, מו"ץ · טלפון 0501234567"
+function rabbiLine(raw: unknown): string | null {
+  const c = (raw && typeof raw === 'object' ? raw : null) as { rabbiName?: string; rabbiRole?: string; rabbiPhone?: string } | null
+  const name = String(c?.rabbiName ?? '').trim()
+  if (!name) return null
+  const phone = String(c?.rabbiPhone ?? '').trim()
+  return `${[name, String(c?.rabbiRole ?? '').trim()].filter(Boolean).join(', ')}${phone ? ` · טלפון ${phone}` : ''}`
+}
+
 export function managerMailData(r: AidRowForMail, prev: PrevLike | null, docNames: string[]) {
   const b = r.beneficiary
   const fam = asFamily(r.family)
@@ -210,12 +232,14 @@ export function managerMailData(r: AidRowForMail, prev: PrevLike | null, docName
     name: aidPersonName(r),
     sourceLabel: sourceLabel(r),
     grandchild: isGrandchild(r),
-    idMasked: maskId(b?.id_number || r.applicant_id_number),
+    // 🔴 15.12.2026 (שלמה): הגורם המאשר מקבל את מספר הזהות המלא, בלי מיסוך
+    idNumber: String(b?.id_number || r.applicant_id_number || '').trim(),
+    pastAid: pastAidOf(r.applicant_details),
     age: ageFrom(birth),
     requested: r.requested_amount ?? null,
     reasonLabel: REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע',
     story: String(r.reason ?? '').trim(),
-    referrer: r.referrer || null,
+    referrer: rabbiLine(r.applicant_details?.contacts) || r.referrer || null,
     previous: prev ? `בקשה ${prev.request_no ?? '—'} מ-${fmtDate(prev.created_at)}${prev.aid_type ? ` (${REASON_LABEL[prev.aid_type] ?? ''})` : ''} · ${prev.status === 'approved' ? `אושרה ${aidMoney(prev.amount, prev.amount_currency)}` : prev.status === 'rejected' ? 'לא אושרה' : ST[displayStatus(prev)]}` : null,
     wife: fam?.wife ? `${fam.wife.name}${wifeAge != null ? ` · בת ${wifeAge}` : ''}` : null,
     kidsLine: kids.length ? `${kids.length} ילדים${under18 ? `, ${under18} מהם מתחת לגיל 18` : ''}` : null,
@@ -225,6 +249,38 @@ export function managerMailData(r: AidRowForMail, prev: PrevLike | null, docName
     docNames,
     secretaryNote: r.notes || null,
     bankLine: aidBankLine(r.applicant_details?.bank),
+  }
+}
+
+// 🔴 15.12.2026 (שלמה): "האם נעזרתם בעבר בהיכל החתם סופר" + "סיוע נוסף דרכינו" מתשובות הטופס,
+// בתצוגה אחת למייל לגורם המאשר, לחלונית הבקשה ולדף הבקשה. בקשה ישנה בלי תשובות ⇒ null.
+export interface PastAid {
+  /** נעזר בעבר: true/false, או null כשלא נשאל */
+  helped: boolean | null
+  amount: string
+  date: string
+  reason: string
+  /** סיוע נוסף דרכינו: true/false/null */
+  extra: boolean | null
+  extraDetails: string
+}
+const yn = (v: unknown) => (v === 'yes' ? true : v === 'no' ? false : null)
+const txt = (v: unknown) => String(v ?? '').trim()
+export function pastAidOf(details: unknown): PastAid | null {
+  const a = (details && typeof details === 'object' ? (details as { answers?: unknown }).answers : null) as Record<string, unknown> | null
+  if (!a || typeof a !== 'object') return null
+  const helped = yn(a.hechal)
+  const extra = yn(a.extra)
+  if (helped === null && extra === null) return null
+  const raw = txt(a.hechalAmount)
+  const n = Number(raw.replace(/[,\s₪]/g, ''))
+  return {
+    helped,
+    amount: raw ? (n > 0 ? fmtMoney(n) : raw) : '',
+    date: txt(a.hechalDate),
+    reason: txt(a.hechalReason),
+    extra,
+    extraDetails: txt(a.extraDetails),
   }
 }
 

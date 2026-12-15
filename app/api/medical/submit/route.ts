@@ -8,7 +8,7 @@ import { getPortalBeneficiaryId } from '@/lib/portalSession'
 import { requirePermission } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
 import { verifyVerifyToken } from '@/lib/verifyToken'
-import { NEED, ID_CARD_DOC, TREATMENT_INVOICE_DOC, isOptionalDoc, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
+import { NEED, ID_CARD_DOC, ID_CARD_LABELS, TREATMENT_INVOICE_DOC, idDocsFor, isIdCardLabel, isOptionalDoc, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
 import {
   WIDOWS_VARIANT, WIDOW_MARITAL, DECEASED_MARITAL, widowAidType, validateWidowExtras, identityRecord, duplicateKeys,
   type SubmitterInput,
@@ -47,14 +47,14 @@ const MEDICAL_DOCS = ['סיכום רפואי או מכתב רופא', TREATMENT_
 
 // מסמכים מהאשף: doc_<i> עם doc_label_<i> מתוך רשימת המסמכים של הסיבה. התווית נבדקת בשרת.
 function labeledDocs(f: FormData, aidType: keyof typeof NEED) {
-  const allowed = [...NEED[aidType], EXTRA_DOC, WEDDING_DOC]
+  const allowed = [...NEED[aidType], ...ID_CARD_LABELS, EXTRA_DOC, WEDDING_DOC]
   const out: { f: File; kind: 'id_card' | 'medical' | 'other'; label: string }[] = []
   for (let i = 0; i < 12; i++) {
     const file = files(f, `doc_${i}`)[0]
     if (!file) continue
     const label = str(f, `doc_label_${i}`, 80)
     if (!allowed.includes(label)) return null
-    out.push({ f: file, label, kind: label === ID_CARD_DOC ? 'id_card' : MEDICAL_DOCS.includes(label) ? 'medical' : 'other' })
+    out.push({ f: file, label, kind: isIdCardLabel(label) ? 'id_card' : MEDICAL_DOCS.includes(label) ? 'medical' : 'other' })
   }
   return out
 }
@@ -158,8 +158,15 @@ export async function POST(request: NextRequest) {
   ]
   const idCount = all.filter(d => d.kind === 'id_card').length
   const medicalCount = all.filter(d => d.kind === 'medical').length
-  if (idCount > 1 || all.length > MEDICAL_MAX_DOCS + 5) {
+  if (idCount > 2 || all.length > MEDICAL_MAX_DOCS + 5) {
     return NextResponse.json({ error: 'יותר מדי מסמכים בבקשה אחת' }, { status: 400 })
+  }
+  // 🔴 15.12.2026 (שלמה): צילומי הזהות לפי המצב המשפחתי. נשואים — של הבעל ושל האישה, שניהם חובה.
+  // קישור האלמנות שולח גם בלי מסמך חסר (מסומן לצוות), ולכן נבדק רק בטופס הרגיל.
+  // צילום יחיד (לא נשואים) נבדק כמו קודם ב-validateMedical. דף ישן ששולח id_card — לא נחסם.
+  if (!widows && idDocsFor(input.maritalStatus).length > 1 && !files(form, 'id_card').length) {
+    const lack = idDocsFor(input.maritalStatus).filter(l => !presentLabels.has(l))
+    if (lack.length) return NextResponse.json({ error: `חסר מסמך: ${lack.join(', ')}.` }, { status: 400 })
   }
   if (!office && input.idNumber.length >= 5 && !rateLimit(`medical-submit-id:${input.idNumber}`, 3, 24 * 60 * 60 * 1000)) {
     return NextResponse.json({ error: 'כבר נשלחו בקשות עבור מספר זה. נסה שוב מחר.' }, { status: 429 })
@@ -206,13 +213,13 @@ export async function POST(request: NextRequest) {
     })
     if (xe) return NextResponse.json({ error: xe }, { status: 400 })
   }
-  const err = validateMedical(input, descendant, idCount === 1, medicalCount,
+  const err = validateMedical(input, descendant, idCount >= 1, medicalCount,
     // הסכום אינו נשאל בטופס הציבורי (הנדיב מחליט), ולכן אינו חובה בשום סוג בקשה
     widows ? { optionalAmount: true, optionalIdCard: true, maritalStatuses: WIDOW_MARITAL } : { optionalAmount: true })
   if (err) return NextResponse.json({ error: err }, { status: 400 })
   // חסר מסמך חובה בקישור האלמנות: מאפשרים שליחה ומסמנים לצוות
   const missingDocs = widows
-    ? NEED[input.aidType].filter(l => l !== ID_CARD_DOC && !isOptionalDoc(l) && !presentLabels.has(l)
+    ? NEED[input.aidType].filter(l => !isIdCardLabel(l) && !isOptionalDoc(l) && !presentLabels.has(l)
       && (l !== 'תעודת פטירה' || DECEASED_MARITAL.includes(input.maritalStatus)))
     : []
 

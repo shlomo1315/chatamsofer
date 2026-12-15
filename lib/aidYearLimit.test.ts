@@ -36,7 +36,7 @@ describe('בקשת סיוע אחת בשנה', () => {
         calls.table = t
         const q = {
           select() { return q },
-          eq(c: string, v: string) { calls.eq = [c, v]; return q },
+          in(c: string, v: string[]) { calls.in = [c, v]; return q },
           gt(c: string, v: string) { calls.gt = [c, v]; return q },
           order() { return q },
           limit() { return Promise.resolve({ data: [{ created_at: '2026-06-01T08:00:00Z', request_no: 900 }], error: null }) },
@@ -44,9 +44,9 @@ describe('בקשת סיוע אחת בשנה', () => {
         return q
       },
     } as never
-    const b = await findAidYearBlock(db, '123456782', now)
+    const b = await findAidYearBlock(db, '012345482', now)
     expect(calls.table).toBe('financial_aid_requests')
-    expect(calls.eq).toEqual(['applicant_id_number', '123456782'])
+    expect(calls.in).toEqual(['applicant_id_number', ['012345482', '12345482']])
     expect(String((calls.gt as string[])[1]).slice(0, 10)).toBe('2025-12-13')
     expect(b?.requestNo).toBe(900)
   })

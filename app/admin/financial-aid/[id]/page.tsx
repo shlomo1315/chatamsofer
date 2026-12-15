@@ -14,6 +14,7 @@ import { FINANCIAL_AID_STATUS_LABELS } from '@/types'
 import { registrationSourceLabel } from '@/lib/distributionSources'
 import AidThreads from './AidThreads'
 import { AID_TYPE_LABELS, AID_TYPE_PILL, AID_AFFILIATION_LABELS, aidAffiliation } from '@/components/admin/AidTypeLabels'
+import { pastAidOf } from '@/lib/aidDepartmentV2'
 
 async function getReq(id: string): Promise<FinancialAidRequest | null> {
   if (!isSupabaseConfigured()) return null
@@ -152,10 +153,7 @@ export default async function FinancialAidDetailPage({ params }: { params: Promi
             const d = (req as { applicant_details?: { other_text?: string; answers?: Record<string, string> } | null }).applicant_details
             const a = d?.answers
             const rows: [string, string | undefined][] = [['פירוט סוג הבקשה', d?.other_text]]
-            if (a?.hechal === 'yes') rows.push(['נעזר בעבר בהיכל החתם סופר', `כן · סכום ${a.hechalAmount} · תאריך ${a.hechalDate} · סיבה: ${a.hechalReason}`])
-            else if (a?.hechal === 'no') rows.push(['נעזר בעבר בהיכל החתם סופר', 'לא'])
-            if (a?.extra === 'yes') rows.push(['קיבל סיוע נוסף דרכינו', `כן · ${a.extraDetails}`])
-            else if (a?.extra === 'no') rows.push(['קיבל סיוע נוסף דרכינו', 'לא'])
+            // הסיוע שקיבל מאיתנו בעבר — בכרטיס נפרד למטה (15.12.2026)
             if (a?.medKind === 'ongoing') rows.push(['בקשה רפואית עבור', `צריכה שוטפת בתקופת המחלה · ${a.medDetails}`])
             else if (a?.medKind === 'treatment') rows.push(['בקשה רפואית עבור', `תשלום טיפול רפואי · עלות ${a.treatCost} · משולם ע"י קופ"ח/ביטוח/קרנות/אחר: ${a.treatCovered}`])
             if (a?.widKind === 'ongoing') rows.push(['אלמנות ויתומים עבור', 'צריכה שוטפת'])
@@ -179,19 +177,42 @@ export default async function FinancialAidDetailPage({ params }: { params: Promi
         </div>
       </Card>
 
+      {/* 🔴 15.12.2026 (שלמה): הסיוע שהמבקש כתב בטופס שקיבל מאיתנו — מסודר ובולט */}
+      {(() => {
+        const past = pastAidOf((req as { applicant_details?: unknown }).applicant_details)
+        if (!past) return null
+        const row = (l: string, v: React.ReactNode) => <p key={l}><span className="text-slate-500">{l}: </span>{v}</p>
+        return (
+          <Card>
+            <h2 className="text-xs font-semibold text-slate-500 uppercase mb-3">סיוע שקיבל מאיתנו בעבר (לפי הטופס)</h2>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+              {row('נעזר בעבר בהיכל', <b className={past.helped ? 'text-red-700' : ''}>{past.helped === true ? 'כן' : past.helped === false ? 'לא' : '—'}</b>)}
+              {past.helped && row('סכום', <b className="ltr-num">{past.amount || '—'}</b>)}
+              {past.helped && row('תאריך', past.date || '—')}
+              {past.helped && <p className="col-span-2"><span className="text-slate-500">סיבת התמיכה: </span>{past.reason || '—'}</p>}
+              <p className="col-span-2"><span className="text-slate-500">סיוע נוסף דרכינו: </span>{past.extra === true ? `כן · ${past.extraDetails}` : past.extra === false ? 'לא' : '—'}</p>
+            </div>
+          </Card>
+        )
+      })()}
+
       {/* נימוק + מסמך */}
       <Card>
         <h2 className="text-xs font-semibold text-slate-500 uppercase mb-2">סיבת הבקשה</h2>
         <p className="text-sm text-slate-700 whitespace-pre-wrap">{req.reason ?? '—'}</p>
         {docs.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-3">
-            {docs.map(d => (
-              <div key={d.file_url} className="flex w-28 flex-col gap-1">
-                <DocThumb href={docViewUrl(d.file_url)} rawUrl={d.file_url} name={d.file_name || 'מסמך'} size={112} />
-                <span className="truncate text-[11px] text-slate-600" title={d.file_name || ''}>{d.kind === 'id_card' ? 'צילום ת.ז.' : (d.file_name || 'מסמך רפואי')}</span>
-                <DownloadDocButton url={d.file_url} docType={d.kind === 'id_card' ? 'צילום ת.ז.' : 'מסמך רפואי'} person={name} name={d.file_name || d.file_url} variant="icon" className="self-start" />
-              </div>
-            ))}
+            {docs.map((d, i) => {
+              const label = d.label || (d.kind === 'id_card' ? 'צילום ת.ז.' : (d.file_name || 'מסמך'))
+              return (
+                <div key={d.file_url} className="flex w-28 flex-col gap-1">
+                  <DocThumb href={docViewUrl(d.file_url)} rawUrl={d.file_url} name={label} size={112}
+                    gallery={docs.map(x => ({ url: x.file_url, name: x.label || x.file_name || 'מסמך' }))} index={i} />
+                  <span className="text-[11px] leading-snug text-slate-700" title={label}>{label}</span>
+                  <DownloadDocButton url={d.file_url} docType={label} person={name} name={d.file_name || d.file_url} variant="icon" className="self-start" />
+                </div>
+              )
+            })}
           </div>
         )}
         {docs.length === 0 && req.document_url && (

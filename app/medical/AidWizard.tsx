@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AidIcon from '@/components/admin/AidIcon'
 import CityStreetPicker from '@/components/ui/CityStreetPicker'
-import { REASONS, PUBLIC_REASONS, NEED, KID_STATUSES, isOptionalDoc, type AidReason, type FamilyKid, type KidStatus } from '@/lib/aidDepartmentV2'
+import { REASONS, PUBLIC_REASONS, docsForRequest, KID_STATUSES, isOptionalDoc, type AidReason, type FamilyKid, type KidStatus } from '@/lib/aidDepartmentV2'
 import { MARITAL_STATUSES, MEDICAL_FILE_TYPES, MEDICAL_MAX_FILE } from '@/lib/medicalRequest'
 import { fieldError, isMarried, personalErrors, type PersonalField, type PersonalInput } from '@/lib/aidApplyValidation'
 import {
@@ -206,8 +206,9 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
   const reasonKey: AidReason = widows ? widowAidType(me.marital) : reason
   const isDeceased = DECEASED_MARITAL.includes(me.marital)
   const docs = useMemo(
-    () => [...NEED[reasonKey].filter(d => !widows || d !== DEATH_CERT || isDeceased), ...(wedding ? [WEDDING_DOC] : [])],
-    [reasonKey, widows, isDeceased, wedding],
+    // נשואים: צילום ת"ז של הבעל ושל האישה (שניהם חובה). אחרת: צילום אחד של המבקש/ת
+    () => [...docsForRequest(reasonKey, me.marital).filter(d => !widows || d !== DEATH_CERT || isDeceased), ...(wedding ? [WEDDING_DOC] : [])],
+    [reasonKey, me.marital, widows, isDeceased, wedding],
   )
   const married = isMarried(me.marital)
   const pin: PersonalInput = {
@@ -730,13 +731,13 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
                             <F label="סיבת הבקשה" req wide hint="כאן יש לכתוב בקיצור את המקרה והבקשה, בהמשך תוכלו לצרף מכתב ארוך המפרט את המקרה שלכם."><textarea className="inp" maxLength={3000} value={story} onChange={e => setStory(e.target.value)} /></F>
                           </div>
                           <div className="sect">רב או עסקן שמכיר ומלווה את המקרה</div>
-                          <p className="sub">חובה למלא פרטים של רב או של עסקן. מספיק אחד מהם.</p>
+                          <p className="sub">חובה למלא את שם הרב הממליץ ואת מספר הטלפון שלו. פרטי עסקן אינם חובה.</p>
                           <div className="g2">
-                            <F label="שם הרב" err={cerr('rabbiName')}><input className="inp" maxLength={120} value={contacts.rabbiName} onChange={setC('rabbiName')} {...cinv('rabbiName')} /></F>
+                            <F label="שם הרב" req err={cerr('rabbiName')}><input className="inp" maxLength={120} value={contacts.rabbiName} onChange={setC('rabbiName')} {...cinv('rabbiName')} /></F>
                             <F label="תפקידו (לא חובה)"><input className="inp" maxLength={120} value={contacts.rabbiRole} onChange={setC('rabbiRole')} /></F>
-                            <F label="מספר טלפון ליצירת קשר לרב" err={cerr('rabbiPhone')}><input className="inp ltr" type="tel" value={contacts.rabbiPhone} onChange={setC('rabbiPhone')} {...cinv('rabbiPhone')} /></F>
+                            <F label="מספר טלפון ליצירת קשר לרב" req err={cerr('rabbiPhone')}><input className="inp ltr" type="tel" value={contacts.rabbiPhone} onChange={setC('rabbiPhone')} {...cinv('rabbiPhone')} /></F>
                           </div>
-                          <p className="sub" style={{ margin: 0 }}>או:</p>
+                          <p className="sub" style={{ margin: 0 }}>עסקן המלווה את המשפחה (לא חובה):</p>
                           <div className="g2">
                             <F label="שם עסקן המלווה את המשפחה או את המקרה" err={cerr('askanName')}><input className="inp" maxLength={120} value={contacts.askanName} onChange={setC('askanName')} {...cinv('askanName')} /></F>
                             <F label="מספר הטלפון שלו לבירורים" err={cerr('askanPhone')}><input className="inp ltr" type="tel" value={contacts.askanPhone} onChange={setC('askanPhone')} {...cinv('askanPhone')} /></F>

@@ -111,12 +111,39 @@ describe('מייל למנהל', () => {
       reason: 'ניתוח', source: 'public', beneficiary_id: 'b', beneficiary: { full_name: 'מרדכי', family_name: 'לנגר', id_number: '012345482', birth_date: '1985-03-14' },
       family: { wife: { name: 'שרה לנגר', birth: '1987-09-02' }, kids: [{ name: 'א', birth: '2017-01-01' }] },
       income: { husband: 3200, husbandJob: 'אברך', rent: 4300 },
+      applicant_details: {
+        answers: { hechal: 'yes', hechalAmount: '2500', hechalDate: 'אדר תשפ"ו', hechalReason: 'ניתוח', extra: 'no' },
+        contacts: { rabbiName: 'הרב דוגמה', rabbiRole: 'מו"ץ', rabbiPhone: '0501234567' },
+      },
     }, { id: 'p', request_no: 982, created_at: '2026-06-03T10:00:00Z', status: 'approved', amount: 4000, aid_type: 'medical' }, ['a.pdf'])
     expect(d.name).toBe('מרדכי לנגר')
-    expect(d.idMasked).toBe('0•••••482')
+    // 🔴 15.12.2026: מספר זהות מלא לגורם המאשר
+    expect(d.idNumber).toBe('012345482')
+    expect(d.pastAid).toEqual({ helped: true, amount: '2,500 ₪', date: 'אדר תשפ"ו', reason: 'ניתוח', extra: false, extraDetails: '' })
+    expect(d.referrer).toBe('הרב דוגמה, מו"ץ · טלפון 0501234567')
     expect(d.previous).toBe('בקשה 982 מ-3.6.2026 (סיוע רפואי) · אושרה 4,000 ₪')
     expect(d.kidsLine).toBe('1 ילדים, 1 מהם מתחת לגיל 18')
     expect(d.income.map(i => i.label)).toEqual(['הבעל', 'שכר דירה'])
+  })
+})
+
+describe('צילומי תעודת זהות לפי מצב משפחתי', () => {
+  it('נשואים: הבעל והאישה, שניהם חובה. אחרת: צילום אחד', async () => {
+    const { idDocsFor, docsForRequest, ID_CARD_DOC, ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC } = await import('./aidDepartmentV2')
+    expect(idDocsFor('נשואים')).toEqual([ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC])
+    for (const m of ['אלמן', 'אלמנה', 'גרוש', 'גרושה', 'גרוש/ה', '']) expect(idDocsFor(m)).toEqual([ID_CARD_DOC])
+    expect(docsForRequest('other', 'נשואים')).toEqual([ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC, 'מסמך שמסביר את הצורך'])
+    expect(docsForRequest('other', 'אלמנה')).toEqual([ID_CARD_DOC, 'מסמך שמסביר את הצורך'])
+  })
+})
+
+describe('סיוע קודם מאיתנו', () => {
+  it('בקשה ישנה בלי תשובות ⇒ null; "לא" נשמר', async () => {
+    const { pastAidOf } = await import('./aidDepartmentV2')
+    expect(pastAidOf(null)).toBeNull()
+    expect(pastAidOf({ answers: {} })).toBeNull()
+    expect(pastAidOf({ answers: { hechal: 'no', extra: 'yes', extraDetails: 'סל חנוכה' } }))
+      .toMatchObject({ helped: false, extra: true, extraDetails: 'סל חנוכה' })
   })
 })
 

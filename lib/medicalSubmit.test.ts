@@ -174,27 +174,42 @@ describe('הגשת בקשה ציבורית', () => {
     return f
   }
 
-  it('בלי רב ובלי עסקן הבקשה נדחית, בכל סוג בקשה', async () => {
+  // 🔴 15.12.2026: הרב הממליץ (שם + טלפון) חובה תמיד. עסקן לא חובה ולא מחליף את הרב
+  it('בלי רב הבקשה נדחית בכל סוג בקשה — גם כשיש עסקן', async () => {
     let n = 0
     for (const [type, extra, answers] of KINDS) {
       const res = await post(withKind(type, extra, answers, contactsJson()), `5.5.1.${++n}`)
       expect(res.status, type).toBe(400)
-      expect((await res.json()).error, type).toMatch(/רב או של עסקן/)
+      expect((await res.json()).error, type).toMatch(/הרב הממליץ/)
+      expect((await post(withKind(type, extra, answers, contactsJson(ASKAN)), `5.5.5.${n}`)).status, `${type} עסקן בלבד`).toBe(400)
     }
   })
 
-  it('עם רב בלבד או עם עסקן בלבד הבקשה עוברת, בכל סוג בקשה', async () => {
+  it('עם רב (עם או בלי עסקן) הבקשה עוברת, בכל סוג בקשה', async () => {
     let n = 0
     for (const [type, extra, answers] of KINDS) {
       expect((await post(withKind(type, extra, answers, contactsJson(RABBI)), `5.5.2.${++n}`)).status, `${type} רב`).toBe(500)
-      expect((await post(withKind(type, extra, answers, contactsJson(ASKAN)), `5.5.3.${n}`)).status, `${type} עסקן`).toBe(500)
+      expect((await post(withKind(type, extra, answers, contactsJson({ ...RABBI, ...ASKAN })), `5.5.3.${n}`)).status, `${type} רב ועסקן`).toBe(500)
     }
   })
 
-  it('רב חלקי בלי עסקן נדחה, וחלקי לצד שלם לא חוסם', async () => {
+  it('רב בלי טלפון נדחה, גם לצד עסקן שלם', async () => {
     const [type, extra, answers] = KINDS[0]
     expect((await post(withKind(type, extra, answers, contactsJson({ rabbiName: 'הרב דוגמה' })), '5.5.4.1')).status).toBe(400)
-    expect((await post(withKind(type, extra, answers, contactsJson({ rabbiName: 'הרב דוגמה', ...ASKAN })), '5.5.4.2')).status).toBe(500)
+    expect((await post(withKind(type, extra, answers, contactsJson({ rabbiName: 'הרב דוגמה', ...ASKAN })), '5.5.4.2')).status).toBe(400)
+  })
+
+  it('נשואים: חובה צילום ת"ז של הבעל ושל האישה', async () => {
+    const married = (labels: string[], ip: string) => {
+      const f = full({ hechal: 'no', extra: 'no', ...MED }, { marital_status: 'נשואים' })
+      labels.forEach((l, i) => { f.append(`doc_${i + 5}`, new File([PDF_BYTES], `id${i}.pdf`)); f.set(`doc_label_${i + 5}`, l) })
+      return post(f, ip)
+    }
+    const H = 'צילום תעודת זהות עם ספח - הבעל', W = 'צילום תעודת זהות עם ספח - האישה'
+    const res = await married([H], '5.6.1.1')
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain(W)
+    expect((await married([H, W], '5.6.1.2')).status).toBe(500)
   })
 
   const med = (a: Record<string, string>, ip: string) => post(full({ hechal: 'no', extra: 'no', ...a }), ip)

@@ -8,7 +8,7 @@ import { AID_DEPT_EMAIL, departmentByEmail } from './departments'
 // 🔴 13.12.2026: שני שרשורי מייל בכרטסת סיוע, help@ ומענה ראשון.
 
 const base = {
-  requestNo: 1005, name: 'יעקב לוי', sourceLabel: 'נכד החת"ס', idMasked: '••••782', age: 41, requested: 8000,
+  requestNo: 1005, name: 'יעקב לוי', sourceLabel: 'נכד החת"ס', idNumber: '123456782', age: 41, requested: 8000,
   reasonLabel: 'הוצאות רפואיות', story: 'סיפור', docNames: ['תעודת זהות'],
 }
 
@@ -23,10 +23,19 @@ describe('המכתב לגורם המאשר', () => {
   it('המכתב כולל את פרטי הבנק ואת השורה האישית מתחת לקו', () => {
     const { html } = financialAidManagerEmail({ ...base, bankLine: 'בנק הפועלים (12), סניף 655, חשבון 123456', personalNote: 'משפחה מוכרת לנו' })
     // 🔴 14.12 (שמרלר): הבנק אחרי החתימה והת"ז
-    expect(html).toContain('ת.ז. <span dir="ltr">••••782</span><br>\nפרטי חשבון הבנק: בנק הפועלים (12), סניף 655, חשבון 123456')
+    // 🔴 15.12.2026: מספר זהות מלא
+    expect(html).toContain('ת.ז. <span dir="ltr">123456782</span><br>\nפרטי חשבון הבנק: בנק הפועלים (12), סניף 655, חשבון 123456')
     const [, after] = html.split('<br>\n--<br>\n')
     expect(after).toContain('משפחה מוכרת לנו')
     expect(html).not.toMatch(/<table|<img|style=/)
+  })
+
+  it('הסיוע שקיבל מאיתנו בעבר מופיע מסודר במכתב', () => {
+    const { html } = financialAidManagerEmail({ ...base, pastAid: { helped: true, amount: '2,500 ₪', date: 'אדר תשפ"ו', reason: 'ניתוח', extra: true, extraDetails: 'סל חנוכה' } })
+    expect(html).toContain('<b>סיוע שקיבלתי מכם בעבר:</b><br>\nסכום: 2,500 ₪<br>\nתאריך: אדר תשפ&quot;ו<br>\nסיבה: ניתוח')
+    expect(html).toContain('<b>סיוע נוסף שקיבלתי דרככם:</b> סל חנוכה')
+    expect(financialAidManagerEmail({ ...base, pastAid: { helped: false, amount: '', date: '', reason: '', extra: false, extraDetails: '' } }).html)
+      .toContain('<b>לא קיבלתי מכם סיוע בעבר.</b>')
   })
 
   it('🔴 14.12: בלי שורת ההוראות "לתשובה משיבים" ובלי קו ריק', () => {
