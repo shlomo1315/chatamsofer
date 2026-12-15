@@ -51,6 +51,25 @@ export interface ReviewGroup {
 
 const isLaw = (r: string | null | undefined) => r === 'son_in_law' || r === 'חתן'
 
+const HONORIFIC = /שליט["״]?א|שיחי(ו|')|נ["״]י|הי["״]ו/
+/**
+ * הנוסח שנשאר אחרי מיזוג של שמות זהים: "רבי X ומרת Y משפחה".
+ * בלי תוספות כבוד (שליט"א, שיחיו), ובלי ו' תועה בשם הבעל ("ראובן ויצחק ומרת…").
+ * בשוויון — שם השורד, ואחריו הארוך.
+ */
+export function bestName(names: string[], keepName: string): string {
+  const score = (raw: string) => {
+    const s = raw.trim()
+    const at = s.indexOf(' ומרת ')
+    const husband = at > 0 ? s.slice(0, at).split(' ').slice(1) : []
+    return (/^(רבי|מרת) /.test(s) ? 2 : 0) + (at > 0 ? 1 : 0)
+      - (HONORIFIC.test(s) ? 4 : 0)
+      - (husband.some(w => w.length > 2 && w.startsWith('ו')) ? 3 : 0)
+  }
+  return names.map(n => n.trim()).filter(Boolean)
+    .sort((a, b) => score(b) - score(a) || Number(b === keepName.trim()) - Number(a === keepName.trim()) || b.length - a.length || a.localeCompare(b, 'he'))[0] ?? keepName
+}
+
 export function planSiblingSweep(
   nodes: SweepNode[],
   notDup: Set<string>,
@@ -105,7 +124,7 @@ export function planSiblingSweep(
         const keep = sorted[0]
         const name = keep.status === 'verified' && keep.generation <= EARLY_DEPTH
           ? keep.name
-          : live.map(m => m.name.trim()).sort((a, b) => b.length - a.length || a.localeCompare(b, 'he'))[0]
+          : bestName(live.map(m => m.name), keep.name)
         const rest = sorted.slice(1)
         merges.push({
           keepId: keep.id, keepName: keep.name, name, generation: keep.generation, parentName: par.name,
