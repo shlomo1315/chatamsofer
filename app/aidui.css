@@ -11,7 +11,7 @@
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --s8:64px;}
 .aidui *{box-sizing:border-box}
 .aidui{margin:0}
-.aidui{font-family:Heebo,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:var(--t-md);line-height:1.5;-webkit-font-smoothing:antialiased}
+.aidui{font-family:var(--font-heebo),Heebo,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:var(--t-md);line-height:1.5;-webkit-font-smoothing:antialiased}
 /* 🔴 13.12.2026: בשכבת base — מחוץ לשכבה הכלל גבר על כל מחלקת Tailwind (v4 = שכבות),
    והכפתורים בכרטסת (AidThreads) קיבלו טקסט כהה על רקע כהה ואיבדו גודל ומשקל. */
 @layer base{.aidui button,.aidui input,.aidui select,.aidui textarea{font:inherit;color:inherit}}
@@ -31,6 +31,7 @@
 .aidui .pill{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-xs);font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap}
 .aidui .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .aidui .st-pending{color:var(--wait);background:var(--wait-bg)}
+.aidui .st-deep{color:#2B4C7E;background:#E7EDF6}
 .aidui .st-inquiry{color:var(--ask);background:var(--ask-bg)}
 .aidui .st-manager{color:var(--mgr);background:var(--mgr-bg)}
 .aidui .st-back{color:var(--back);background:var(--back-bg)}
@@ -46,12 +47,12 @@
 .aidui .req::after{content:" *";color:var(--gold)}
 .aidui .pub-head{background:var(--navy);color:#fff}
 .aidui .pub-head .in{max-width:1120px;margin:auto;padding:var(--s4) var(--s5);display:flex;align-items:center;gap:var(--s3)}
-.aidui .mark{width:40px;height:40px;border-radius:50%;border:1.5px solid var(--gold);display:grid;place-items:center;font-family:Heebo,system-ui,sans-serif;font-weight:900;color:var(--gold);font-size:20px}
+.aidui .mark{width:40px;height:40px;border-radius:50%;border:1.5px solid var(--gold);display:grid;place-items:center;font-family:var(--font-heebo),Heebo,system-ui,sans-serif;font-weight:900;color:var(--gold);font-size:20px}
 .aidui .pub-head .t1{font-weight:700}
 .aidui .pub-head .t2{font-size:var(--t-xs);opacity:.7}
 .aidui .pub-head .who{margin-inline-start:auto;font-size:var(--t-sm);display:flex;align-items:center;gap:var(--s2);opacity:.9}
 .aidui .pub{max-width:1120px;margin:auto;padding:var(--s7) var(--s5) var(--s8)}
-.aidui .pub h1{font-family:Heebo,system-ui,sans-serif;font-weight:900;font-size:var(--t-3xl);line-height:1.1;margin:0 0 var(--s3);text-wrap:balance;letter-spacing:-.01em}
+.aidui .pub h1{font-family:var(--font-heebo),Heebo,system-ui,sans-serif;font-weight:900;font-size:var(--t-3xl);line-height:1.1;margin:0 0 var(--s3);text-wrap:balance;letter-spacing:-.01em}
 .aidui .pub h1 em{font-style:normal;color:var(--gold)}
 .aidui .lead{color:var(--muted);max-width:60ch;margin:0 0 var(--s6)}
 .aidui .entry{display:flex;gap:var(--s2);margin-bottom:var(--s6);flex-wrap:wrap}
@@ -106,7 +107,7 @@
 .aidui .sumlist div{display:flex;justify-content:space-between;border-bottom:1px solid var(--line-2);padding-bottom:6px}
 .aidui .sumlist span{color:var(--muted)}
 .aidui .thanks{text-align:center;padding:var(--s7) var(--s4)}
-.aidui .thanks .big{font-family:Heebo,system-ui,sans-serif;font-size:72px;font-weight:900;color:var(--gold);line-height:1}
+.aidui .thanks .big{font-family:var(--font-heebo),Heebo,system-ui,sans-serif;font-size:72px;font-weight:900;color:var(--gold);line-height:1}
 .aidui .ph{display:flex;align-items:end;gap:var(--s4);margin-bottom:var(--s5)}
 .aidui .ph h1{margin:0;font-size:var(--t-2xl);font-weight:900;line-height:1.1;border-inline-start:3px solid var(--gold);padding-inline-start:var(--s3)}
 .aidui .ph p{margin:4px 0 0;color:var(--muted);font-size:var(--t-sm);padding-inline-start:calc(var(--s3) + 3px)}
@@ -235,7 +236,7 @@
 .aidui .flow{display:flex;gap:var(--s2);align-items:center;justify-content:center;margin:var(--s5) 0;font-size:var(--t-sm);color:var(--muted);flex-wrap:wrap}
 .aidui .flow span{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:4px 12px}
 .aidui .flow i{font-style:normal;color:var(--gold)}
-.aidui .res{font-family:Heebo,system-ui,sans-serif;font-size:var(--t-2xl);font-weight:900;margin:0 0 var(--s3);line-height:1.2}
+.aidui .res{font-family:var(--font-heebo),Heebo,system-ui,sans-serif;font-size:var(--t-2xl);font-weight:900;margin:0 0 var(--s3);line-height:1.2}
 .aidui .res.ok{color:var(--ok)}
 .aidui .amountbox{display:inline-flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--r2);padding:var(--s3) var(--s5);margin:var(--s2) 0 var(--s4)}
 .aidui .amountbox small{font-size:var(--t-xs);color:var(--muted)}
@@ -273,7 +274,7 @@
 .aidui .mailwrap{padding:var(--s5) var(--s3)}
 .aidui .tl li{grid-template-columns:80px 1fr}
 }
-.aidui{--hqh:0px;font-family:Heebo,var(--font-heebo),system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:var(--t-md);line-height:1.5;-webkit-font-smoothing:antialiased}
+.aidui{--hqh:0px;font-family:var(--font-heebo),Heebo,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:var(--t-md);line-height:1.5;-webkit-font-smoothing:antialiased}
 .aidui svg.i{display:inline-block}
 .aidui .scrim{display:block}
 .aidui .drawer{display:flex}
