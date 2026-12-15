@@ -39,6 +39,12 @@ export function yearBlockMessage(b: AidYearBlock): string {
 
 export function formatAidDate(iso: string): string { return fmt(iso) }
 
+function idVariants(id: string): string[] {
+  if (!/^\d+$/.test(id)) return [id]
+  const bare = id.replace(/^0+/, '')
+  return [...new Set([id, bare, bare.padStart(9, '0')])].filter(Boolean)
+}
+
 /** הבקשה האחרונה של מספר הזהות (כמבקש) בשנה האחרונה. כשל בבדיקה ⇒ לא חוסם. */
 export async function findAidYearBlock(db: SupabaseClient, idNumber: string, now = new Date()): Promise<AidYearBlock | null> {
   const id = String(idNumber ?? '').trim()
@@ -48,7 +54,8 @@ export async function findAidYearBlock(db: SupabaseClient, idNumber: string, now
   try {
     const { data, error } = await db.from('financial_aid_requests')
       .select('created_at, request_no')
-      .eq('applicant_id_number', id)
+      // אותו מספר עם או בלי אפס מוביל (012345678 / 12345678) — אותו אדם
+      .in('applicant_id_number', idVariants(id))
       .gt('created_at', since.toISOString())
       .order('created_at', { ascending: false })
       .limit(1)

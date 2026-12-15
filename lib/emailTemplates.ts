@@ -6,6 +6,7 @@
 // התבניות נשארות סינכרוניות ואין צורך לשנות את כל מקומות הקריאה.
 // ─────────────────────────────────────────────────────────────────────────────
 import { aidMoney as aidMoneyFmt } from './aidCurrency'
+import type { PastAid } from './aidDepartmentV2'
 import { textFor } from './emailTextsStore'
 import { fmtLoanAmount } from './loanCurrency'
 import { fmtAgorot } from './bookFairPricing'
@@ -2825,7 +2826,10 @@ export interface AidManagerMailData {
   requestNo: number | string | null
   name: string
   sourceLabel: string
-  idMasked: string
+  /** מספר הזהות המלא (15.12.2026: בלי מיסוך) */
+  idNumber: string
+  /** "נעזרתם בעבר בהיכל החתם סופר" + "סיוע נוסף דרכינו" מתשובות הטופס */
+  pastAid?: PastAid | null
   age: number | null
   requested: number | null
   reasonLabel: string
@@ -2880,9 +2884,22 @@ export function financialAidManagerEmail(d: AidManagerMailData): BuiltEmail {
   const inc = (d.income ?? []).map(r => `${e(r.label)}: ${e(r.value)}`)
   if (d.perCapitaLine) inc.push(`לנפש: ${e(d.perCapitaLine)}`)
   if (inc.length) lines.push('', 'הכנסות בחודש:', ...inc)
+  const pa = d.pastAid
+  if (pa) {
+    // 🔴 15.12.2026 (שלמה): הסיוע שהמבקש קיבל מאיתנו בעבר — בולט ומסודר
+    if (pa.helped === true) {
+      lines.push('', '<b>סיוע שקיבלתי מכם בעבר:</b>')
+      if (pa.amount) lines.push(`סכום: ${e(pa.amount)}`)
+      if (pa.date) lines.push(`תאריך: ${e(pa.date)}`)
+      if (pa.reason) lines.push(`סיבה: ${e(pa.reason)}`)
+    } else if (pa.helped === false) {
+      lines.push('', '<b>לא קיבלתי מכם סיוע בעבר.</b>')
+    }
+    if (pa.extra === true) lines.push('', `<b>סיוע נוסף שקיבלתי דרככם:</b> ${e(pa.extraDetails || 'כן')}`)
+  }
   if (d.referrer) lines.push('', `הרב הממליץ: ${e(d.referrer)}`)
   lines.push('', d.docNames.length ? `מצורפים: ${d.docNames.map(e).join(', ')}` : 'אין מסמכים מצורפים.')
-  lines.push('', 'בתודה,', e(d.name), `ת.ז. <span dir="ltr">${e(d.idMasked)}</span>`)
+  lines.push('', 'בתודה,', e(d.name), `ת.ז. <span dir="ltr">${e(d.idNumber)}</span>`)
   lines.push(`פרטי חשבון הבנק: ${d.bankLine ? e(d.bankLine) : 'לא נמסרו בבקשה'}`)
   // מתחת לקו: רק מה שהמזכירות צריכה למסור (נכד/לא נכד כבר מודגש בגוף המכתב)
   const foot = [

@@ -9,6 +9,7 @@ import AidThreads from './[id]/AidThreads'
 import DataTable, { type Column } from '@/components/ui/DataTable'
 import {
   ST, STH, ST_ORDER, DEFAULT_AID_TAB, inAidTab, type AidTab, REASONS, REASON_LABEL, NEED, isOptionalDoc, displayStatus,
+  docsForRequest, ID_CARD_DOC, ID_CARD_LABELS, pastAidOf,
   asFamily, asIncome, totalIncome, souls, perCapita, ageFrom, fmtMoney, fmtDate, fmtShort, fmtDateTime,
   sourceLabel, isGrandchild, grandchildLabel, findPrevious, prevText, aidPersonName,
   type AidRowForMail, type AidReason, type DisplayStatus,
@@ -16,6 +17,8 @@ import {
 import { identityFlag, IDENTITY_FLAG_LABEL } from '@/lib/aidWidows'
 import { downloadXlsx, todayStamp } from '@/lib/downloadXlsx'
 import BankAccountFields from '@/components/ui/BankAccountFields'
+import DocThumb from '@/components/ui/DocThumb'
+import { docViewUrl } from '@/lib/docUrl'
 import { BANK_REQUIRED_MSG, EMPTY_BANK, bankErrors, type AidBank, type BankField } from '@/lib/aidBank'
 
 export type AidRow = AidRowForMail & {
@@ -492,9 +495,18 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
   const kids = fam?.kids ?? []
   const docs = r.documents ?? []
   const have = new Set(docs.map(d => d.label).filter(Boolean))
+  const marital = b?.marital_status || String(det.marital_status ?? '')
+  // בקשה ישנה עם צילום ת"ז אחד (לפני 15.12) לא מסומנת כחסרה בצילום הבעל/האישה
   const missing = have.size && r.aid_type && r.aid_type in NEED
-    ? NEED[r.aid_type as AidReason].filter(l => !isOptionalDoc(l) && !have.has(l))
+    ? docsForRequest(r.aid_type as AidReason, marital)
+      .filter(l => !(have.has(ID_CARD_DOC) && ID_CARD_LABELS.includes(l)))
+      .filter(l => !isOptionalDoc(l) && !have.has(l))
     : []
+  const docLabel = (d: { label?: string | null; kind?: string | null; file_name?: string | null }) =>
+    d.label || (d.kind === 'id_card' ? 'צילום ת.ז.' : d.file_name || 'מסמך')
+  const shown = docs.filter((d): d is typeof d & { file_url: string } => !!d.file_url)
+  const gallery = shown.map(d => ({ url: d.file_url, name: docLabel(d) }))
+  const past = pastAidOf(det)
   const fromLink = !r.beneficiary_id
   // סימונים פנימיים לצוות בלבד (המגיש לא רואה אותם)
   const idFlag = identityFlag(r)
@@ -612,6 +624,17 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
             {personal.map(([l, v, c]) => <div key={l}><span>{l}</span><b className={c} dir={c === 'ltr' ? 'ltr' : undefined}>{v || '—'}</b></div>)}
           </div></div>
 
+          {/* 🔴 15.12.2026 (שלמה): מה שהמבקש כתב בטופס על סיוע שקיבל מאיתנו */}
+          {past && (
+            <div className="blk"><h5>סיוע שקיבל מאיתנו בעבר (לפי הטופס)</h5><div className="kv">
+              <div><span>נעזר בעבר בהיכל</span><b style={{ color: past.helped ? '#A3341F' : undefined }}>{past.helped === true ? 'כן' : past.helped === false ? 'לא' : '—'}</b></div>
+              {past.helped && <div><span>סכום</span><b className="num">{past.amount || '—'}</b></div>}
+              {past.helped && <div><span>תאריך</span><b>{past.date || '—'}</b></div>}
+              {past.helped && <div><span>סיבת התמיכה</span><b>{past.reason || '—'}</b></div>}
+              <div><span>סיוע נוסף דרכינו</span><b>{past.extra === true ? `כן · ${past.extraDetails || ''}` : past.extra === false ? 'לא' : '—'}</b></div>
+            </div></div>
+          )}
+
           {fam?.wife?.name && (
             <div className="blk"><h5>האישה</h5><div className="kv">
               <div><span>שם</span><b>{fam.wife.name}</b></div>
@@ -640,11 +663,23 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
 
           {r.reason && <div className="blk"><h5>הסיבה</h5><p style={{ margin: 0, fontSize: 'var(--t-sm)', whiteSpace: 'pre-wrap' }}>&quot;{r.reason}&quot;</p></div>}
 
-          <div className="blk"><h5>מסמכים · {docs.length}</h5><div className="files">
-            {docs.map((d, i) => <a key={i} className="file" href={d.file_url ?? '#'} target="_blank" rel="noreferrer"><AidIcon name="file" />{d.label || d.file_name || 'מסמך'}</a>)}
-            {missing.map(l => <span key={l} className="file miss"><AidIcon name="x" />{l} · חסר</span>)}
-            {docs.length === 0 && missing.length === 0 && <span style={{ color: 'var(--faint)', fontSize: 'var(--t-sm)' }}>לא צורפו מסמכים</span>}
-          </div></div>
+          {/* 🔴 15.12.2026 (שלמה): כל המסמכים מיד בתצוגה, קליק פותח בחלונית (בלי לשונית חדשה — לא נחסם בנטפרי) */}
+          <div className="blk"><h5>מסמכים · {shown.length}</h5>
+            {shown.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: missing.length ? 10 : 0 }}>
+                {shown.map((d, i) => (
+                  <div key={d.file_url} style={{ width: 120, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <DocThumb href={docViewUrl(d.file_url)} rawUrl={d.file_url} name={docLabel(d)} size={120} gallery={gallery} index={i} />
+                    <span title={docLabel(d)} style={{ fontSize: 12, lineHeight: 1.35, color: 'var(--ink)' }}>{docLabel(d)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="files">
+              {missing.map(l => <span key={l} className="file miss"><AidIcon name="x" />{l} · חסר</span>)}
+              {shown.length === 0 && missing.length === 0 && <span style={{ color: 'var(--faint)', fontSize: 'var(--t-sm)' }}>לא צורפו מסמכים</span>}
+            </div>
+          </div>
 
           <div className="blk"><h5>הערה פנימית</h5>
             <textarea className="inp" rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="רק הצוות רואה את זה" style={{ width: '100%', resize: 'vertical' }} />

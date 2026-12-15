@@ -1,6 +1,6 @@
 import { validatePhoneOrLandline } from '@/lib/validation'
 
-// אנשי קשר בטופס הסיוע: רב או עסקן שמכיר ומלווה את המקרה. חובה לפחות אחד מהם, עם שם וטלפון תקין.
+// אנשי קשר בטופס הסיוע: הרב הממליץ (חובה, שם וטלפון תקין) ועסקן מלווה (לא חובה).
 // נשמרים בתוך applicant_details.contacts, בלי עמודות חדשות.
 export interface AidContacts {
   rabbiName: string
@@ -22,30 +22,17 @@ const MSG: Record<ContactField, string> = {
   askanPhone: 'יש להזין מספר טלפון תקין של העסקן.',
 }
 
-export const CONTACT_REQUIRED_MSG = 'יש למלא פרטים של רב או של עסקן שמכיר ומלווה את המקרה (שם וטלפון). מספיק אחד מהם.'
+// 🔴 15.12.2026 (שלמה): שם הרב הממליץ ומספר הטלפון שלו — חובה תמיד. עסקן — לא חובה.
+export const CONTACT_REQUIRED_MSG = 'יש למלא את שם הרב הממליץ ומספר טלפון תקין שלו.'
 
 const filled = (v: string) => v.trim().length > 0
 
-const rabbiDone = (c: AidContacts) => filled(c.rabbiName) && !!validatePhoneOrLandline(c.rabbiPhone)
-const askanDone = (c: AidContacts) => filled(c.askanName) && !!validatePhoneOrLandline(c.askanPhone)
-
 export function contactErrors(c: AidContacts): Partial<Record<ContactField, string>> {
-  // לפחות אחד שלם: אם יש כזה, מה שחלקי בצד השני לא חוסם
-  if (rabbiDone(c) || askanDone(c)) return {}
-  const rabbiTouched = filled(c.rabbiName) || filled(c.rabbiPhone)
-  const askanTouched = filled(c.askanName) || filled(c.askanPhone)
   const bad: Partial<Record<ContactField, string>> = {}
-  // לא התחילו אף אחד: מסמנים את הרב; התחילו רק אחד: מסמנים את מה שחסר בו
-  const markRabbi = rabbiTouched || !askanTouched
-  const markAskan = askanTouched || !rabbiTouched
-  if (markRabbi) {
-    if (!filled(c.rabbiName)) bad.rabbiName = MSG.rabbiName
-    if (!validatePhoneOrLandline(c.rabbiPhone)) bad.rabbiPhone = MSG.rabbiPhone
-  }
-  if (markAskan && (askanTouched || !markRabbi)) {
-    if (!filled(c.askanName)) bad.askanName = MSG.askanName
-    if (!validatePhoneOrLandline(c.askanPhone)) bad.askanPhone = MSG.askanPhone
-  }
+  if (!filled(c.rabbiName)) bad.rabbiName = MSG.rabbiName
+  if (!validatePhoneOrLandline(c.rabbiPhone)) bad.rabbiPhone = MSG.rabbiPhone
+  // עסקן לא חובה, אבל טלפון שהוקלד חייב להיות תקין
+  if (filled(c.askanPhone) && !validatePhoneOrLandline(c.askanPhone)) bad.askanPhone = MSG.askanPhone
   return bad
 }
 
@@ -62,4 +49,5 @@ export function parseContacts(raw: string): AidContacts {
 }
 
 // השם שנשמר ב-referrer: הרב אם מולא, אחרת העסקן
+const rabbiDone = (c: AidContacts) => filled(c.rabbiName) && !!validatePhoneOrLandline(c.rabbiPhone)
 export const referrerName = (c: AidContacts) => (rabbiDone(c) ? c.rabbiName : c.askanName).trim()

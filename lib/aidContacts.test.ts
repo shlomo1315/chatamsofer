@@ -11,20 +11,19 @@ describe('אנשי קשר בטופס הסיוע', () => {
   it('רב תקין בלי עסקן עובר', () => {
     expect(contactErrors(rabbi)).toEqual({})
   })
-  it('עסקן תקין בלי רב עובר', () => {
-    expect(contactErrors(askan)).toEqual({})
+  it('עסקן תקין בלי רב נדחה — הרב חובה', () => {
+    expect(Object.keys(contactErrors(askan)).sort()).toEqual(['rabbiName', 'rabbiPhone'])
   })
-  it('אחד שלם מספיק גם אם הצד השני חלקי', () => {
+  it('רב בלי טלפון נדחה גם כשיש עסקן שלם', () => {
+    expect(contactErrors({ ...askan, rabbiName: 'רב בלי טלפון' }).rabbiPhone).toBeTruthy()
+  })
+  it('עסקן חלקי לא חוסם כשהרב שלם, אבל טלפון עסקן שגוי נדחה', () => {
     expect(contactErrors({ ...rabbi, askanName: 'עסקן בלי טלפון' })).toEqual({})
-    expect(contactErrors({ ...askan, rabbiName: 'רב בלי טלפון' })).toEqual({})
+    expect(contactErrors({ ...rabbi, askanName: 'עסקן', askanPhone: '12' }).askanPhone).toBeTruthy()
   })
   it('טלפון רב לא תקין נדחה, ונייח מתקבל', () => {
     expect(contactErrors({ ...rabbi, rabbiPhone: '123' }).rabbiPhone).toBeTruthy()
     expect(contactErrors({ ...rabbi, rabbiPhone: '021234567' })).toEqual({})
-  })
-  it('רק עסקן חלקי נדחה ומסמן את מה שחסר בו', () => {
-    expect(contactErrors({ ...EMPTY_CONTACTS, askanPhone: '0527654321' }).askanName).toBeTruthy()
-    expect(contactErrors({ ...EMPTY_CONTACTS, askanName: 'עסקן דוגמה', askanPhone: '12' }).askanPhone).toBeTruthy()
   })
   it('referrerName: הרב אם שלם, אחרת העסקן', () => {
     expect(referrerName(rabbi)).toContain('הרב דוגמה')
