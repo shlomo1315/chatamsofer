@@ -309,7 +309,8 @@ export async function POST(req: NextRequest) {
     const regIds = registrantsToReject(regs, ids)
     for (let i = 0; i < regIds.length; i += CHUNK) {
       const { error } = await admin.from('beneficiaries').update({
-        eligibility_status: 'rejected', rejection_reason: reason, rejected_at: at, rejected_by: staff.userId,
+        // deep_review_reason נמחקת: דחייה ידנית ננעלת לעריכת המשפחה (lib/familyLineageEdit)
+        eligibility_status: 'rejected', rejection_reason: reason, rejected_at: at, rejected_by: staff.userId, deep_review_reason: null,
       }).in('id', regIds.slice(i, i + CHUNK))
       if (error) return NextResponse.json({ error: error.message, changed }, { status: 500 })
     }

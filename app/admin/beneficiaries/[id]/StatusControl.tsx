@@ -99,6 +99,10 @@ export default function StatusControl({ id, status, advance, readOnly }: {
                 lineage_fixed_at: null, lineage_chain_before_fix: null,
                 docs_sent_at: null, docs_returned_at: null,
               }),
+        // 🔴 (15.12, שלמה) דחייה ידנית מוחקת את סיבת המערכת. אחרת סיבה ישנה של
+        // "פחות משבעה דורות" הייתה נראית כדחייה אוטומטית ופותחת למשפחה עריכה
+        // (lib/familyLineageEdit). נדחה ידנית = נעול, רק המשרד מתקן.
+        ...(next === 'rejected' ? { deep_review_reason: null } : {}),
         ...extra,
       }
       const { error } = await supabase.from('beneficiaries').update(update).eq('id', id)

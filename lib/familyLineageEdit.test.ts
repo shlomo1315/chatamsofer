@@ -18,6 +18,11 @@ describe('familyCanEditLineage — מי רשאית לתקן', () => {
   it('נדחתה רק כי חסרים דורות — רשאית להשלים', () => {
     expect(familyCanEditLineage('rejected', tooFewReason(5))).toBe(true)
   })
+  it('נדחתה ידנית — נעולה: בלי סיבה, עם סיבה, או סדר דורות שגוי', () => {
+    expect(familyCanEditLineage('rejected', null)).toBe(false)
+    expect(familyCanEditLineage('rejected', '')).toBe(false)
+    expect(familyCanEditLineage('rejected', 'דור 2–5 אינו בקובץ המאושר (דור 4: פלוני)')).toBe(false)
+  })
 })
 
 describe('earlyGenerationsTouched — נגיעה בחמשת הדורות הראשונים', () => {
