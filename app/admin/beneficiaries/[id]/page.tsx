@@ -800,6 +800,11 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
               <p className="text-xs font-semibold text-red-400 uppercase mb-0.5">סיבת הדחייה</p>
               <p className="text-sm font-medium text-red-900 whitespace-pre-wrap">{beneficiary.rejection_reason}</p>
             </div>
+          ) : ((beneficiary as { deep_review_reason?: string | null }).deep_review_reason ?? '').trim() ? (
+            <div className="rounded-xl bg-white border border-red-100 px-4 py-2.5">
+              <p className="text-xs font-semibold text-red-400 uppercase mb-0.5">סיבת הדחייה (אוטומטית)</p>
+              <p className="text-sm font-medium text-red-900 whitespace-pre-wrap">{(beneficiary as { deep_review_reason?: string | null }).deep_review_reason}</p>
+            </div>
           ) : (
             <p className="text-sm text-red-700">לא צוינה סיבת דחייה.</p>
           )}

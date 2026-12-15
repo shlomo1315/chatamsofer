@@ -360,7 +360,11 @@ export async function saveFamilyChain(
     : out.gap ? 'דילוג דורות'
     : null
   const status = reason ? 'deep_review' : 'pending'
-  await admin.from('beneficiaries').update({ eligibility_status: status, deep_review_reason: reason }).eq('id', ben.id)
+  // ⚠️ (15.12) נדחתה ותיקנה: סיבת הדחייה שהוצגה למשפחה ("סדר הדורות אינו תקין") כבר לא נכונה.
+  await admin.from('beneficiaries').update({
+    eligibility_status: status, deep_review_reason: reason,
+    ...(ben.eligibility_status === 'rejected' ? { rejection_reason: null } : {}),
+  }).eq('id', ben.id)
   await deps.logActivity(admin, {
     action: 'lineage_review_applied', entityType: 'beneficiary', entityId: ben.id,
     details: {
