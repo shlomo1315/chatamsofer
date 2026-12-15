@@ -8,7 +8,6 @@ import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
 import { getDocTypes } from '@/lib/serverDocTypes'
 import { docViewUrl } from '@/lib/docUrl'
 import BeneficiaryTimeline from './BeneficiaryTimeline'
-import LineageAssignEditor from './LineageAssignEditor'
 import { Beneficiary } from '@/types'
 import Card from '@/components/ui/Card'
 import Tabs from '@/components/ui/Tabs'
@@ -30,10 +29,8 @@ import BeneficiaryActions from './BeneficiaryActions'
 import StatusControl from './StatusControl'
 import ReturnedFixesBanner from './ReturnedFixesBanner'
 import LineageAlertModal from './LineageAlertModal'
-import LineageChainChips from './LineageChainChips'
-import LineageChainEditButton from '@/components/lineage/LineageChainEditButton'
+import LineageCardView from './LineageCardView'
 import DocumentsManager from './DocumentsManager'
-import LineageTreeToggle from '@/app/admin/maternity/[id]/LineageTreeToggle'
 import LineageReliabilityPanel from './LineageReliabilityPanel'
 import LineageReliabilityHeaderButton from './LineageReliabilityHeaderButton'
 import SendLineageLinkButton from '../SendLineageLinkButton'
@@ -366,7 +363,6 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
   const chainForMarks = Array.isArray(beneficiary?.lineage_chain)
     ? (beneficiary!.lineage_chain as { generation: number; name: string; relation: string | null }[])
     : []
-  const manualMarks = ((beneficiary as { lineage_manual_marks?: Record<string, 'red' | 'green'> } | null)?.lineage_manual_marks) ?? {}
 
   // 🔴 הייחוס המאושר — 5 הדורות הראשונים. מי שאינו בו נצבע אדום, גם אם
   // התווית בעץ אומרת 'verified'. ראו lib/lineageApprovedColor.
@@ -653,11 +649,8 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
   const lineageTab = !hasLineage ? (
     <Card><p className="text-center text-slate-400 text-sm py-6">לא הוגדר שיוך שושלת</p></Card>
   ) : (
-    <Card>
-      <div className="flex items-center gap-2 mb-3">
-        <GitBranch size={16} className="text-navy-soft" />
-        <h2 className="text-xs font-semibold text-slate-500 uppercase">שיוך שושלת — עץ הדורות</h2>
-      </div>
+    // 🌳 15.12 — בלי מסגרת וכותרת: הרכיב מביא את הכרטיסים שלו (מוקאפ lineage-card-v2).
+    <div className="space-y-4">
 
       {/* ציון אמינות יוחסין — ייעוצי, לא מאשר. ממוקם למעלה וניתן לכיווץ. */}
       <LineageReliabilityPanel beneficiaryId={id} />
@@ -702,6 +695,7 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
               : genColorByRef(c.generation, c.name, genStatus.get(c.generation) ?? null, sourceRef),
           }
         })
+        let selfIsNode = false
         // אם משום מה אין דור 1 כלל בשרשרת — מוסיפים אותו בראש (החתם סופר קבוע).
         if (!gens.some(g => g.generation === 1)) {
           gens.unshift({ generation: 1, name: CHATAM_SOFER, status: 'verified', relation: null })
@@ -739,6 +733,7 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
             )
           )
 
+          selfIsNode = alreadyEndsWithSelf
           if (!alreadyEndsWithSelf) {
             const lastGen = gens.length ? Math.max(...gens.map(g => g.generation)) : 1
             const fam = (beneficiary.family_name ?? '').trim()
@@ -767,31 +762,13 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
                 <p className="mt-0.5">אין צאצא רשום בדור נמוך מ-{MIN_GENERATIONS}. יש להשלים את הדורות החסרים, או לדחות את התיק עם קישור לתיקון.</p>
               </div>
             )}
-            <LineageChainChips beneficiaryId={id} gens={gens} initialMarks={manualMarks} />
-            <LineageChainEditButton beneficiaryId={id} initialChain={gens.map(g => ({ generation: g.generation, name: g.name, relation: g.relation ?? null }))} />
+            {/* 🌳 15.12 — סדר הדורות + העץ בכל דור + מפת המשפחה (מוקאפ lineage-card-v2).
+                הוסרו לבקשת שלמה: "תיקון סדר הדורות", "שנה שיוך לעץ", "הצג עץ שושלת מלא". */}
+            <LineageCardView beneficiaryId={id} nodeId={beneficiary.lineage_node_id ? String(beneficiary.lineage_node_id) : null} gens={gens} selfIsNode={selfIsNode} />
           </div>
         )
       })()}
-
-      {/* עריכת שיוך ידנית — בחירת צומת העלה בעץ (השרשרת נגזרת אוטומטית).
-          כלי משלים לבורר הדור-לפי-דור שבצ'יפים. */}
-      <div className="flex justify-end">
-        <LineageAssignEditor beneficiaryId={id} currentNodeId={beneficiary.lineage_node_id ?? null} />
-      </div>
-
-      {/* visual tree with this beneficiary's branch highlighted.
-          self — הצאצא עצמו, מוזרק כצומת כתום בקצה העץ (טרם אושר). */}
-      {/* 🔴 15.12 (שלמה: שרשרת אחת בכרטסת) — העץ הקטן נפתח רק בלחיצה */}
-      {beneficiary.lineage_node_id && <div className="mt-3"><LineageTreeToggle
-        nodeId={beneficiary.lineage_node_id}
-        self={{
-          name: [
-            (beneficiary.family_name ?? '').trim(),
-            [(beneficiary.full_name ?? '').trim(), (beneficiary.spouse_name ?? '').trim()].filter(Boolean).join(' ו'),
-          ].filter(Boolean).join(' ') || (beneficiary.full_name ?? '').trim() || 'הצאצא',
-        }}
-      /></div>}
-    </Card>
+    </div>
   )
 
   // ── בקשות פעילות — לקיצור הדרך שבראש הכרטסת ──
