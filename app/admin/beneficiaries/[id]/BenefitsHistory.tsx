@@ -246,16 +246,25 @@ export default function BenefitsHistory({ data, warnings = [] }: { data: Benefit
             const s = items.filter(i => i.era === 'sys')
             const p = items.filter(i => i.era === 'pre')
             const on = dept === d
+            // 🔴 "בדרך" ליד הסכום: הלוואה שאושרה וטרם הופקדה הציגה "$0" בטור,
+            // ונראתה כאילו אין למשפחה הלוואה כלל.
+            const way = onTheWayTotals(s)
+            const wayParts = (['USD', 'ILS'] as Currency[]).filter(c => way[c] > 0)
             return (
               <button key={d} type="button" role="tab" aria-selected={on} onClick={() => setDept(d)}
                 className={`grid min-h-[44px] grow basis-[44%] grid-cols-[auto_1fr_auto] items-center gap-x-2 rounded-[10px] border border-line px-2.5 py-2 text-right transition-colors hover:bg-paper sm:min-h-[56px] sm:basis-auto sm:grow-0 sm:rounded-none sm:border-0 sm:border-b sm:px-4 sm:py-3 ${
                   on ? 'bg-paper shadow-[inset_0_-3px_0_#C0912F] sm:shadow-[inset_-3px_0_0_#C0912F]' : ''}`}>
                 {d === 'all' ? <span aria-hidden className="h-2 w-2 rounded-full border border-ink-soft" /> : <Dot d={d} />}
                 <span className="text-sm font-bold">{d === 'all' ? 'כל המחלקות' : DEPT_LABEL[d]}</span>
-                <span className="text-sm font-extrabold tabular-nums">
+                <span className="flex flex-col items-end text-sm font-extrabold tabular-nums">
                   {s.length
-                    ? <MoneyList t={deliveredTotals(s)} prefer={d === 'all' ? 'ILS' : DEPT_CURRENCY[d]} />
+                    ? <span><MoneyList t={deliveredTotals(s)} prefer={d === 'all' ? 'ILS' : DEPT_CURRENCY[d]} /></span>
                     : <span className="font-medium text-ink-soft">{p.length ? 'מלפני' : 'אין'}</span>}
+                  {wayParts.length > 0 && (
+                    <span className="text-[11px] font-semibold text-[#83560F]">
+                      {wayParts.map((c, ix) => <span key={c}>{ix > 0 && ' · '}<Num>{fmtMoney(way[c], c)}</Num></span>)} בדרך
+                    </span>
+                  )}
                 </span>
                 <span className="col-span-2 col-start-2 hidden text-xs text-ink-soft sm:block">
                   {items.length ? `${s.length} במערכת · ${p.length} מלפני` : 'אין תיק במחלקה'}
