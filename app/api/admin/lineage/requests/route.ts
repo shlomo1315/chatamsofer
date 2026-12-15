@@ -284,7 +284,8 @@ export async function applyChain(
   admin: SupabaseClient,
   beneficiaryId: string,
   chain: ChainRow[],
-): Promise<{ createdNodes: number; movedTo: string | null }> {
+  opts?: { dryRun?: boolean },
+): Promise<{ createdNodes: number; movedTo: string | null; plan?: { generation: number; name: string; existingId: string | null }[] }> {
   const { rows: nodes } = await fetchAllRows<TreeNodeRow>((from, to) =>
     admin.from('lineage_nodes').select(NODE_SELECT).range(from, to),
   )
@@ -368,6 +369,13 @@ export async function applyChain(
     plan.push({ step, existingId: null })
   }
   plan.sort((a, b) => a.step.generation - b.step.generation)
+  // בדיקה יבשה: מה יוחל, בלי לכתוב דבר (existingId=null ⇒ צומת חדש ייווצר).
+  if (opts?.dryRun) {
+    return {
+      createdNodes: plan.filter(p => !p.existingId).length, movedTo: null,
+      plan: plan.map(p => ({ generation: p.step.generation, name: p.step.name, existingId: p.existingId })),
+    }
+  }
 
   // ── שלב ב': כתיבה ──
   //

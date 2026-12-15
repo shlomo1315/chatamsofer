@@ -38,7 +38,12 @@ export async function POST(request: NextRequest) {
   if (!verifyCronSecret(request)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const db = getServiceClient()
   if (!db) return NextResponse.json({ error: 'no db' }, { status: 500 })
-  const apply = new URL(request.url).searchParams.get('apply') === '1'
+  const sp = new URL(request.url).searchParams
+  const apply = sp.get('apply') === '1'
+  // only = רק המשפחות האלה (קידומות מזהה) · force = להחיל גם כשהשרשרת השתנתה מאז הבקשה
+  const list = (k: string) => String(sp.get(k) ?? '').split(',').map(s => s.trim()).filter(Boolean)
+  const only = list('only'), force = list('force')
+  const hit = (arr: string[], id: string) => arr.some(p => id.startsWith(p))
   const NOTE = 'אושרה 15.12 אחרי תיקון הכפולים בעץ (#1052), באישור שלמה'
 
   const { data: stuckRows, error } = await db.from('lineage_review_suggestions')
@@ -53,6 +58,7 @@ export async function POST(request: NextRequest) {
 
   const report: Record<string, unknown>[] = []
   for (const bid of benIds) {
+    if (only.length && !hit(only, bid)) continue
     const mine = stuck.filter(s => s.beneficiary_id === bid).sort((a, b) => a.created_at.localeCompare(b.created_at))
     const target = mine[mine.length - 1]
     const older = mine.slice(0, -1)
@@ -62,14 +68,32 @@ export async function POST(request: NextRequest) {
     if (!ben) { row.result = 'skip: הכרטסת לא נמצאה'; continue }
     const later = ((allRows ?? []) as Sug[]).find(s => s.beneficiary_id === bid && s.created_at > target.created_at && !String(s.payload?.text ?? '').includes(STUCK))
     if (later) { row.result = `skip: יש בקשה מאוחרת יותר (${later.status})`; continue }
-    const proposed = extractProposedChain(target.payload)
+    const proposedRaw = extractProposedChain(target.payload)
+    // 🔴 השם של המשפחה עצמה (הדור האחרון) נלקח מהעץ: בקישורים הישנים נשלח
+    // בניסוח אחר ("משפחה שם"), ו-applyChain היה יוצר לה צומת כפול חדש.
+    const curChain = (Array.isArray(ben.lineage_chain) ? ben.lineage_chain : []) as { generation?: unknown; name?: unknown }[]
+    const curTop = curChain.reduce((m, r) => Math.max(m, Number(r?.generation) || 0), 0)
+    const propTop = proposedRaw.reduce((m, r) => Math.max(m, Number(r.generation) || 0), 0)
+    const curSelf = curChain.find(r => Number(r?.generation) === curTop)
+    const proposed = curTop > 0 && curTop === propTop && curSelf?.name
+      ? proposedRaw.map(r => Number(r.generation) === propTop ? { ...r, name: String(curSelf.name) } : r)
+      : proposedRaw
     if (!proposed.length) { row.result = 'skip: אין שרשרת בבקשה'; continue }
     const before = extractChainBefore(target.payload)
     const changed = before != null && key(before) !== key(ben.lineage_chain)
     const already = key(proposed) === key(ben.lineage_chain)
-    if (changed && !already) { row.result = 'skip: סדר הדורות השתנה מאז הבקשה'; continue }
+    if (changed && !already && !hit(force, bid)) { row.result = 'skip: סדר הדורות השתנה מאז הבקשה'; continue }
 
-    if (!apply) { row.result = already ? 'would-mark (כבר זהה למבוקש)' : 'would-apply'; continue }
+    if (!apply) {
+      row.result = already ? 'would-mark (כבר זהה למבוקש)' : 'would-apply'
+      if (!already) {
+        try {
+          const dry = await applyChain(db, bid, proposed, { dryRun: true })
+          row.plan = (dry.plan ?? []).map(p => `${p.generation}:${p.existingId ? '' : 'NEW '}${p.name}`)
+        } catch (e) { row.result = `still-stuck: ${e instanceof Error ? e.message : String(e)}` }
+      }
+      continue
+    }
     try {
       const applied = already ? null : await applyChain(db, bid, proposed)
       const done = new Date().toISOString()
