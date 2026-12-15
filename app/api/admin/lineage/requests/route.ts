@@ -7,7 +7,7 @@ import { fetchAllRows } from '@/lib/fetchAllRows'
 import { logActivity } from '@/lib/activityLog'
 import {
   diffChains, extractProposedChain, extractChainBefore, extractRequesterNote, extractRequesterName,
-  normalizeName, matchChild, type ChainRow,
+  normalizeName, matchChild, AmbiguousChainError, type ChainRow,
 } from '@/lib/lineageChainDiff'
 
 export const dynamic = 'force-dynamic'
@@ -344,9 +344,10 @@ export async function applyChain(
     // יודעים לאיזה מהם המשפחה שייכת, ובחירה שגויה מצמידה אותה לענף לא
     // לה — בדיוק הטעות שהיא ביקשה לתקן.
     if (match.how === 'ambiguous') {
-      throw new Error(
+      throw new AmbiguousChainError(
         `לא ניתן להחיל אוטומטית: בדור ${step.generation} קיימים ${match.candidates.length} צמתים מתאימים ל"${step.name}" ` +
         `(${match.candidates.map(c => c.name).join(' · ')}). יש להכריע ידנית בעץ ואז לאשר.`,
+        step.generation, match.candidates.map(c => ({ id: c.id, name: c.name, parent_id: c.parent_id })),
       )
     }
 

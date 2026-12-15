@@ -16,7 +16,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { NextResponse, type NextRequest } from 'next/server'
 import { verifyCronSecret, getServiceClient } from '@/lib/apiAuth'
-import { extractProposedChain, extractChainBefore, normalizeName } from '@/lib/lineageChainDiff'
+import { extractProposedChain, extractChainBefore, normalizeName, proposedWithSelfName } from '@/lib/lineageChainDiff'
 import { applyChain } from '@/app/api/admin/lineage/requests/route'
 import { autoReleaseDeepReview } from '@/lib/deepReviewAutoRelease'
 import { invalidateLineageCache } from '@/lib/lineageSync'
@@ -68,16 +68,8 @@ export async function POST(request: NextRequest) {
     if (!ben) { row.result = 'skip: הכרטסת לא נמצאה'; continue }
     const later = ((allRows ?? []) as Sug[]).find(s => s.beneficiary_id === bid && s.created_at > target.created_at && !String(s.payload?.text ?? '').includes(STUCK))
     if (later) { row.result = `skip: יש בקשה מאוחרת יותר (${later.status})`; continue }
-    const proposedRaw = extractProposedChain(target.payload)
-    // 🔴 השם של המשפחה עצמה (הדור האחרון) נלקח מהעץ: בקישורים הישנים נשלח
-    // בניסוח אחר ("משפחה שם"), ו-applyChain היה יוצר לה צומת כפול חדש.
-    const curChain = (Array.isArray(ben.lineage_chain) ? ben.lineage_chain : []) as { generation?: unknown; name?: unknown }[]
-    const curTop = curChain.reduce((m, r) => Math.max(m, Number(r?.generation) || 0), 0)
-    const propTop = proposedRaw.reduce((m, r) => Math.max(m, Number(r.generation) || 0), 0)
-    const curSelf = curChain.find(r => Number(r?.generation) === curTop)
-    const proposed = curTop > 0 && curTop === propTop && curSelf?.name
-      ? proposedRaw.map(r => Number(r.generation) === propTop ? { ...r, name: String(curSelf.name) } : r)
-      : proposedRaw
+    // השם של המשפחה עצמה נלקח מהעץ (lib/lineageChainDiff proposedWithSelfName)
+    const proposed = proposedWithSelfName(extractProposedChain(target.payload), ben.lineage_chain)
     if (!proposed.length) { row.result = 'skip: אין שרשרת בבקשה'; continue }
     const before = extractChainBefore(target.payload)
     const changed = before != null && key(before) !== key(ben.lineage_chain)
