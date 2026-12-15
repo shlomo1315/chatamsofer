@@ -15,6 +15,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { composeLineageName } from './lineageNameFormat'
 import { childRelation } from './lineageFamilyChildren'
 import { autoMergeKey } from './lineageMerge'
+import { sameName } from './lineageRefAlign'
+import { normalizeName } from './lineageChainDiff'
+import { EARLY_DEPTH } from './lineageDeviation'
 
 export interface BeneficiaryForNode {
   id: string
@@ -61,6 +64,19 @@ export function nodeIsSelf(ben: BeneficiaryForNode, nodeName: string): boolean {
   return node === nameKey(beneficiaryNodeName(ben)) || node === lastChainName(ben.lineage_chain)
 }
 
+/**
+ * 🔴 15.12: צומת בדורות 1–5 הוא אב קדמון, לא משפחה חיה. ת"ז
+ * של משפחה חתומה עליו (מיזוג שהשאיר את הצומת שלה ונתן לו את שם הסבא), והשרשרת
+ * השמורה מסתיימת בו — ולכן הסבא סומן "הנרשם". בדורות האלה הצומת הוא הנרשם רק
+ * כשהשם שלו הוא שם המשפחה עצמה (משפחה שנרשמה גבוה מדי).
+ */
+export function ancestorIsNotSelf(ben: BeneficiaryForNode, terminal: { name: string; generation?: number | null }): boolean {
+  if (terminal.generation == null || terminal.generation > EARLY_DEPTH) return false
+  const own = beneficiaryNodeName(ben)
+  if (!own.trim()) return false
+  return !(normalizeName(own) === normalizeName(terminal.name) || sameName(own, terminal.name))
+}
+
 /** שם הצומת של הנרשם, בניסוח האחיד של העץ ("רבי X ומרת Y שם-משפחה"). */
 export function beneficiaryNodeName(ben: BeneficiaryForNode): string {
   return composeLineageName({
@@ -102,8 +118,12 @@ export async function ensureBeneficiaryNode(
     .select('id, name, generation, id_number').eq('id', parentId).maybeSingle()
   if (!parent) return { ok: false, reason: 'צומת האב אינו קיים' }
 
+  // 🔴 15.12: צומת אב קדמון (דורות 1–5, בשם אחר) לעולם אינו המשפחה — לא מזהים
+  // אותו כשלה ולא חותמים עליו את הת"ז שלה (כך נחתמה ת"ז של נרשם על צומת סבו).
+  const ancestor = ancestorIsNotSelf(ben, { name: String((parent as { name?: string }).name ?? ''), generation: (parent as { generation?: number | null }).generation ?? null })
+
   // 1) הצומת שהוא מקושר אליו הוא כבר שלו לפי ת"ז — אידמפוטנטי.
-  if (myId && cleanId((parent as { id_number?: string | null }).id_number) === myId) {
+  if (!ancestor && myId && cleanId((parent as { id_number?: string | null }).id_number) === myId) {
     return { ok: true, nodeId: parent.id as string, created: false, adopted: false, claimed: false }
   }
 
@@ -132,7 +152,7 @@ export async function ensureBeneficiaryNode(
   // כפילויות, בדיוק ההיפך ממה שההשלמה נועדה לעשות.
   //
   // מסמנים את הת"ז על הצומת הקיים, כך שמכאן ואילך הבעלות מזוהה מיד.
-  if (nodeIsSelf(benWithChain, String((parent as { name?: string }).name ?? ''))) {
+  if (!ancestor && nodeIsSelf(benWithChain, String((parent as { name?: string }).name ?? ''))) {
     if (myId && !cleanId((parent as { id_number?: string | null }).id_number)) {
       await db.from('lineage_nodes').update({ id_number: myId }).eq('id', parent.id)
     }
@@ -142,8 +162,8 @@ export async function ensureBeneficiaryNode(
   // 2) הת"ז שלו קיימת כבר בעץ במקום אחר
   if (myId) {
     const { data: mine } = await db.from('lineage_nodes')
-      .select('id').eq('id_number', myId).limit(1).maybeSingle()
-    if (mine?.id) {
+      .select('id, name, generation').eq('id_number', myId).limit(1).maybeSingle()
+    if (mine?.id && !ancestorIsNotSelf(ben, { name: String(mine.name ?? ''), generation: (mine as { generation?: number | null }).generation ?? null })) {
       await db.from('beneficiaries').update({ lineage_node_id: mine.id }).eq('id', ben.id)
       return { ok: true, nodeId: mine.id as string, created: false, adopted: true, claimed: false }
     }

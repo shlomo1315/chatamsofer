@@ -8,7 +8,7 @@ import { guardDowngrade, protectedMessage, type GuardNode } from '@/lib/lineageS
 import { rateLimit } from '@/lib/rateLimit'
 import { clientIp } from '@/lib/rateLimit'
 import { fetchAllRows } from '@/lib/fetchAllRows'
-import { nodeIsSelf, type BeneficiaryForNode } from '@/lib/beneficiaryNode'
+import { nodeIsSelf, ancestorIsNotSelf, type BeneficiaryForNode } from '@/lib/beneficiaryNode'
 import { loadLineageFault } from '@/lib/lineageFaultLoad'
 
 export const dynamic = 'force-dynamic'
@@ -151,7 +151,8 @@ export async function GET(request: NextRequest) {
         // אותה בדיקת בעלות כמו בהשלמה למפרע: ת"ז זהה, או שם הצומת זהה לשם
         // המחושב של הנרשם. שני הסימנים מכסים גם צמתים שנוצרו לפני שהוטבעה ת"ז.
         const last = chain[chain.length - 1]
-        if (last) {
+        // 🔴 15.12: צומת אב קדמון בדורות 1–5 (בשם אחר) אינו הנרשם — גם אם הת"ז חתומה עליו.
+        if (last && !ancestorIsNotSelf({ ...ben, id: inv.beneficiary_id } as BeneficiaryForNode, { name: last.name, generation: (last as { generation?: number | null }).generation ?? null })) {
           if (nodeIsSelf({ ...ben, id: inv.beneficiary_id } as BeneficiaryForNode, last.name)) {
             selfNodeId = last.id
           } else {

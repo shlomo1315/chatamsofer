@@ -703,7 +703,7 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
         const withSelf = withSelfGen(gens, {
           id: beneficiary.id, id_number: beneficiary.id_number, full_name: beneficiary.full_name,
           spouse_name: beneficiary.spouse_name, family_name: beneficiary.family_name, lineage_chain: beneficiary.lineage_chain,
-        }, terminal ? { name: terminal.name, id_number: (terminal as { id_number?: string | null }).id_number ?? null } : null)
+        }, terminal ? { name: terminal.name, id_number: (terminal as { id_number?: string | null }).id_number ?? null, generation: terminal.generation } : null)
         gens.splice(0, gens.length, ...withSelf.gens)
         const selfIsNode = withSelf.selfIsNode
         // ⚡ הצמתים לבורר *אינם* נשלחים יותר כ-prop: קודם כל ~5000 צמתי העץ עברו

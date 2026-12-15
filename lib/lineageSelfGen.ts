@@ -6,7 +6,10 @@
 // מסתיימת בו. כשאין (צומת ישן שמצביע לאב) — הנרשם נוסף כדור אחרון, ממתין.
 // הזיהוי מבני קודם: ת"ז הצומת מול ת"ז הכרטסת; השמות הם רשת גיבוי.
 // ─────────────────────────────────────────────────────────────────────────────
-import { nodeIsSelf, type BeneficiaryForNode } from './beneficiaryNode'
+import { nodeIsSelf, ancestorIsNotSelf, type BeneficiaryForNode } from './beneficiaryNode'
+export { ancestorIsNotSelf }
+
+
 
 type Gen = {
   generation: number
@@ -21,10 +24,10 @@ const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '')
 export function withSelfGen<G extends Gen>(
   gens: G[],
   ben: BeneficiaryForNode,
-  terminal: { name: string; id_number?: string | null } | null,
+  terminal: { name: string; id_number?: string | null; generation?: number | null } | null,
 ): { gens: G[]; selfIsNode: boolean } {
   const benDigits = digits(ben.id_number)
-  const selfIsNode = !!terminal && (
+  const selfIsNode = !!terminal && !ancestorIsNotSelf(ben, terminal) && (
     (!!benDigits && digits(terminal.id_number) === benDigits) || nodeIsSelf(ben, terminal.name)
   )
   if (selfIsNode) return { gens, selfIsNode }
