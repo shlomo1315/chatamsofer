@@ -40,7 +40,6 @@ const fmt = (n: number) => n.toLocaleString('en-US')
 const stOf = (s: string | null | undefined): St => (s === 'verified' ? 'ok' : s === 'rejected' ? 'no' : 'wait')
 const ST: Record<St, string> = { ok: 'מאושר', wait: 'ממתין', no: 'נדחה' }
 const STEP = 40
-const MIN_GENS = 12
 
 // שמות: "רבי X ומרת Y" → X / Y, כמו במוקאפ.
 const short = (s: string) => s.replace(/ (ואשתו )?ומרת.*$/, '').replace(/ ואשתו .*$/, '').replace(/ "?בעל .*$/, '')
@@ -159,7 +158,7 @@ export default function NewTreePage() {
   }, [nodes])
   const notDup = useMemo(() => new Set(data?.notDup ?? []), [data])
   const rootId = useMemo(() => [...nodes].sort((a, b) => a.generation - b.generation).find(n => !n.parent_id)?.id ?? null, [nodes])
-  const maxGen = useMemo(() => Math.max(MIN_GENS, ...nodes.map(n => n.generation)), [nodes])
+  const maxGen = useMemo(() => Math.max(1, ...nodes.map(n => n.generation)), [nodes])
 
   // סדר עומק (DFS) — לצאצאים, לממתינים מתחת ול"הבא בתור".
   const idx = useMemo(() => {
@@ -732,8 +731,11 @@ export default function NewTreePage() {
     const grand = kids.reduce((a, x) => a + kidsN(x.id), 0)
     const upWait = plan.steps.filter(x => x.id !== cur.id).length
     const blocked = plan.rejected.find(r => r.id !== cur.id)
+    // 🔴 15.12 (שלמה): עד הדור העמוק ביותר שיש בפועל מתחתיו — בלי "מתוך 12" ובלי עיגולים ריקים.
+    let last = g
+    for (let i = g + 1; i < bg.t.length; i++) if (bg.t[i]) last = i
     const steps: React.ReactNode[] = []
-    for (let i = 1; i <= maxGen; i++) {
+    for (let i = 1; i <= last; i++) {
       if (i < g) {
         const a = path[i - 1]
         if (!a) { steps.push(<li key={i} className="none"><span className="c">{i}</span><small>—</small></li>); continue }
@@ -767,14 +769,19 @@ export default function NewTreePage() {
     return (
       <>
         <svg className="ln" ref={svgRef} aria-hidden="true" />
-        <div className="elev" style={{ ['--gens' as string]: maxGen } as React.CSSProperties}>
+        <div className="elev" style={{ ['--gens' as string]: last } as React.CSSProperties}>
           <div className="eh">
             <span className="k">אתה בדור</span><b className="big num">{g}</b>
-            <span className="of">מתוך {maxGen} · {path.length - 1} דורות מתחת לחתם סופר</span>
+            <span className="of">{path.length - 1} דורות מתחת לחתם סופר{last > g ? ` · ועוד ${last - g} דורות מתחתיו` : ''}</span>
             <span className="sp" /><span className={`zn${g > 5 ? ' add' : ''}`}>{zone}</span>
           </div>
-          <ol className="steps">{steps}</ol>
-          <div className="zones"><span className="z1">דורות 2–5 · הקובץ המאושר</span><span className="z2">דורות 6–{maxGen} · מאשרים כאן</span></div>
+          <ol className="steps" style={{ maxWidth: last * 120 }}>{steps}</ol>
+          {last >= 2 && (
+            <div className="zones" style={{ maxWidth: last * 120 }}>
+              <span className="z1" style={{ gridColumn: `2/${Math.min(last, 5) + 1}` }}>{last >= 5 ? 'דורות 2–5' : `דורות 2–${last}`} · הקובץ המאושר</span>
+              {last >= 6 && <span className="z2" style={{ gridColumn: `6/${last + 1}` }}>{last === 6 ? 'דור 6' : `דורות 6–${last}`} · מאשרים כאן</span>}
+            </div>
+          )}
         </div>
 
         {par && lvRow(g - 1, 'האב', false, stOf(par.status), (

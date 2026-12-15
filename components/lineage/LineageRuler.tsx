@@ -12,7 +12,8 @@ import s from './LineageRuler.module.css'
 export type RulerColor = 'green' | 'orange' | 'red'
 export interface RulerGen { generation: number; name: string; color?: RulerColor }
 
-const MAXG = 12
+// 🔴 15.12 (שלמה): כל אחד מוצג עד הדור שלו בלבד — בלי "מתוך 12" ובלי עיגולים ריקים אחריו.
+// אין תקרה: גם 14–15 דורות מוצגים כולם.
 const CLS: Record<RulerColor, string> = { green: s.s1, orange: s.s0, red: s.s2 }
 
 /** שם קצר לתווית שמתחת לעיגול: בלי "רבי/מרת" ובלי האשה. */
@@ -30,7 +31,9 @@ export default function LineageRuler({ gens, status }: {
   const sorted = [...gens].filter(g => g.generation >= 1).sort((a, b) => a.generation - b.generation)
   if (!sorted.length) return null
   const self = sorted[sorted.length - 1]
-  const maxg = Math.max(MAXG, self.generation)
+  const maxg = self.generation
+  // עמודה לכל דור, ברוחב סביר גם כשיש מעט דורות.
+  const cols = { gridTemplateColumns: `repeat(${maxg},minmax(0,1fr))`, maxWidth: `${maxg * 120}px` }
   const byGen = new Map(sorted.map(g => [g.generation, g]))
   const below = Math.max(0, self.generation - 1)
   const items = []
@@ -58,15 +61,17 @@ export default function LineageRuler({ gens, status }: {
       <div className={s.eh}>
         <span className={s.k}>הנרשם בדור</span>
         <b className={s.big}>{self.generation}</b>
-        <span className={s.of}>מתוך {maxg} · {below} דורות מתחת לחתם סופר</span>
+        <span className={s.of}>{below} דורות מתחת לחתם סופר</span>
         <span className={s.sp} />
         {status && <span className={`${s.zn} ${s[status.tone]}`}>{status.label}</span>}
       </div>
-      <ol data-ruler="" className={s.steps} style={maxg > MAXG ? { gridTemplateColumns: `repeat(${maxg},minmax(0,1fr))` } : undefined}>{items}</ol>
-      <div className={s.zones} style={maxg > MAXG ? { gridTemplateColumns: `repeat(${maxg},minmax(0,1fr))` } : undefined}>
-        <span className={s.z1}>דורות 2–5 · הקובץ המאושר</span>
-        <span className={s.z2} style={maxg > MAXG ? { gridColumn: `6/${maxg + 1}` } : undefined}>דורות 6 ומטה · מאשרים בעץ</span>
-      </div>
+      <ol data-ruler="" className={s.steps} style={cols}>{items}</ol>
+      {maxg >= 2 && (
+        <div className={s.zones} style={cols}>
+          <span className={s.z1} style={{ gridColumn: `2/${Math.min(maxg, 5) + 1}` }}>{maxg >= 5 ? 'דורות 2–5' : `דורות 2–${maxg}`} · הקובץ המאושר</span>
+          {maxg >= 6 && <span className={s.z2} style={{ gridColumn: `6/${maxg + 1}` }}>{maxg === 6 ? 'דור 6' : `דורות 6–${maxg}`} · מאשרים בעץ</span>}
+        </div>
+      )}
     </div>
   )
 }
