@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { lineageColorsByGen } from '@/lib/maternityLineage'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { NODE_SELECT, subtreeNodeIds, resyncSubtree, approveVerifiedBeneficiaries, cascadeRejectSubtree, invalidateLineageCache, pathToRoot, type TreeNodeRow } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
@@ -170,12 +171,19 @@ export async function GET(request: NextRequest) {
     } catch { /* בלי סימון */ }
   }
 
+  // 🔴 15.12 (שלמה: "תצבע גם אצל המשפחות") — צבע כל דור, אותו חישוב כמו בניהול.
+  // נשלחים רק מספרי דורות וצבעים. כשל = בלי צבעים (לא מציגים סטטוס שלא חושב).
+  let genColors: Record<number, 'green' | 'orange' | 'red'> = {}
+  if (inv.beneficiary_id) {
+    try { genColors = await lineageColorsByGen(admin, inv.beneficiary_id) } catch { /* בלי צבעים */ }
+  }
+
   // ⚠️ fullTree (כל העץ, ~11,000 צמתים) נשלח כאן בעבר לבורר "החלף דור".
   // מאז 11.10 התיקון נעשה בבורר של הרישום (/api/lineage, דור אחר דור), ולכן
   // אין צורך לשלוח את כל העץ לכל פתיחת קישור.
   return NextResponse.json({
     rootNodeId: inv.root_node_id, recipientName: inv.recipient_name,
-    mode: inv.mode ?? 'full', recipient, chain, selfNodeId, savedChain, failedGeneration, nodes: subtree,
+    mode: inv.mode ?? 'full', recipient, chain, selfNodeId, savedChain, failedGeneration, genColors, nodes: subtree,
   })
 }
 
