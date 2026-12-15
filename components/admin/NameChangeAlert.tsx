@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { UserPen, Loader2, Check, X } from 'lucide-react'
-import LineageStairs from '@/components/lineage/LineageStairs'
+import BeneficiaryLineage from '@/components/lineage/BeneficiaryLineage'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // חלונית התראה על בקשות שינוי שם ממתינות.
@@ -186,7 +186,7 @@ export default function NameChangeAlert() {
               {r.beneficiary?.lineage_chain?.length ? (
                 <div className="mt-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
                   <p className="text-[10px] font-semibold text-slate-400 mb-1.5">סדר הדורות</p>
-                  <LineageStairs gens={r.beneficiary.lineage_chain} />
+                  <BeneficiaryLineage beneficiaryId={r.beneficiary_id} fallback={r.beneficiary.lineage_chain} />
                 </div>
               ) : (
                 <p className="mt-2.5 rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-400">

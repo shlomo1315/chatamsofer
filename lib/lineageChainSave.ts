@@ -260,6 +260,9 @@ export function earlyOk(chain: ChainStep[], approved: ApprovedRefTreeLookup): { 
   return { ok: true }
 }
 
+/** סיבת התור כשהמשפחה כבר מאושרת: התיקון מחכה למנהל. */
+export const APPROVED_FAMILY_REASON = 'המשפחה מאושרת — התיקון ממתין לאישור מנהל'
+
 export async function saveChainFromLink(
   admin: SupabaseClient, deps: SaveDeps, inv: LinkInvite, chain: ChainStep[], approved: ApprovedRefTreeLookup,
 ): Promise<SaveResult> {
@@ -294,8 +297,15 @@ export async function saveChainFromLink(
     return { ok: true, applied: false, reason }
   }
 
-  const early = earlyOk(chain, approved)
-  if (!early.ok) return queue(mismatchReason(chain, early.generation))
+  // 🔴 15.12 (שלמה): "כל עוד הוא ממתין לאישור — שיוכל מיד לתקן וזה יתעדכן מיד".
+  // משפחה מאושרת: התיקון הוא בקשה לאישור מנהל, והשרשרת המאושרת לא משתנה.
+  // כל משפחה אחרת: התיקון נכנס מיד, גם כשדור 2–5 אינו תואם את הקובץ המאושר.
+  // אז השער שלמטה מעביר לבדיקה מעמיקה עם הסיבה המדויקת (הדור באדום), במקום
+  // בקשה נפרדת שמוצגת בכרטסת כשרשרת נוספת.
+  if (ben.eligibility_status === 'approved') {
+    const early = earlyOk(chain, approved)
+    return queue(early.ok ? APPROVED_FAMILY_REASON : mismatchReason(chain, early.generation))
+  }
 
   let out
   try {

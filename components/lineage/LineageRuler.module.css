@@ -1,0 +1,64 @@
+/* 🔴 15.12 — סרגל הדורות מעץ הדורות (מוקאפ v6 שאושר, lineage-tree-v6.html), מועתק כמו שהוא.
+   הצבע של כל דור = הסטטוס שלו: ירוק מאושר · כתום ממתין · אדום נדחה/חריג (החלטת שלמה 15.12). */
+.elev{
+  --navy:#14213D;--gold:#C0912F;--gold-2:#E2B755;--gold-soft:#F6EDD5;
+  --line:#E9E3D6;--line-2:#DCD3C1;--ink:#1B2338;--ink-2:#5E5848;--ink-3:#958C78;--sand:#FBF8F1;
+  --ok:#2E7048;--wait:#B07800;--no:#B0352B;--no-bg:#F8E4E1;
+  position:relative;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 18px 10px;margin-bottom:16px;
+  box-shadow:0 1px 2px rgba(20,33,61,.06),0 1px 1px rgba(20,33,61,.04);color:var(--ink);font-family:Heebo,system-ui,sans-serif
+}
+.eh{display:flex;align-items:baseline;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.k{font-size:14px;font-weight:600;color:var(--ink-2)}
+.big{font-size:34px;font-weight:900;color:var(--navy);line-height:.9;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.of{font-size:14px;color:var(--ink-3)}
+.sp{flex:1}
+.zn{align-self:center;font-size:12px;font-weight:700;border-radius:999px;padding:3px 12px;background:var(--sand);border:1px solid var(--line);color:var(--ink-2)}
+.zn.ok{background:#E3EFE7;border-color:#B9D6C3;color:var(--ok)}
+.zn.no{background:var(--no-bg);border-color:#E5A39B;color:var(--no)}
+.zn.wait{background:#FBF1DC;border-color:#E7D3A3;color:#7a5b16}
+
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(12,minmax(0,1fr))}
+.steps li{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0 2px;border-radius:10px;min-width:0}
+.steps li::before{content:"";position:absolute;top:19px;inset-inline-start:-50%;width:100%;height:3px;background:repeating-linear-gradient(90deg,var(--line-2) 0 5px,transparent 5px 9px);z-index:0}
+.steps li:first-child::before{display:none}
+.c{position:relative;z-index:1;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px;background:#fff;border:2px solid var(--line-2);color:var(--ink-2)}
+.steps small{font-size:10.5px;line-height:1.25;color:var(--ink-3);text-align:center;max-width:100%;padding:0 3px;margin-top:3px;text-wrap:balance;overflow-wrap:anywhere}
+
+.s1 .c{background:var(--ok);border-color:var(--ok);color:#fff}
+.s0 .c{background:var(--wait);border-color:var(--wait);color:#fff}
+.s2 .c{background:var(--no);border-color:var(--no);color:#fff}
+.sn .c{background:var(--navy);border-color:var(--navy);color:#fff}
+.s1::before{background:var(--ok)!important}
+.s0::before{background:var(--wait)!important}
+.s2::before{background:var(--no)!important}
+.sn::before{background:var(--navy)!important}
+.s1 small{color:var(--ok);font-weight:700}
+.s0 small{color:var(--wait);font-weight:700}
+.s2 small{color:var(--no);font-weight:700}
+.sn small{color:var(--navy);font-weight:700}
+.s2 .c{box-shadow:0 0 0 3px var(--no-bg)}
+
+.cur::before{background:var(--wait)!important}
+.cur.ok::before{background:var(--ok)!important}
+.cur .c{font-size:14px;font-weight:900;background:var(--navy);border:0;color:#fff;box-shadow:0 0 0 3px var(--gold-2),0 8px 18px -6px rgba(20,33,61,.6);transform:scale(1.28)}
+.cur small{margin-top:7px;color:var(--navy);font-weight:800}
+.none .c{opacity:.4}
+
+.zones{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));margin-top:6px;font-size:10.5px;font-weight:700;color:var(--ink-3)}
+.zones span{position:relative;border-top:1.5px solid var(--line-2);margin:0 8px;padding-top:5px;text-align:center}
+.zones span::before,.zones span::after{content:"";position:absolute;top:-6px;width:1.5px;height:6px;background:var(--line-2)}
+.zones span::before{right:0}
+.zones span::after{left:0}
+.z1{grid-column:2/6}
+.z2{grid-column:6/13;color:#7a5b16;border-color:#E2C88E!important}
+.z2::before,.z2::after{background:#E2C88E!important}
+
+@media (max-width:640px){
+  .elev{padding:12px 10px 8px}
+  .c{width:24px;height:24px;font-size:11px}
+  .steps li::before{top:11px}
+  .steps small{display:none}
+  .cur small{display:block}
+  .big{font-size:26px}
+}
+@media (prefers-reduced-motion:reduce){.elev *{transition:none!important;animation:none!important}}

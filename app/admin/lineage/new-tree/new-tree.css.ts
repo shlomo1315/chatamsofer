@@ -8,7 +8,7 @@ export const NEW_TREE_CSS = `
   --bg:#F4F2EE; --surface:#FCFBF8; --ink:#14213D;
   --ink-70:rgba(20,33,61,.72); --ink-40:rgba(20,33,61,.42); --ink-12:rgba(20,33,61,.12); --ink-06:rgba(20,33,61,.055);
   --accent:#1F5FAD; --accent-30:rgba(31,95,173,.32); --accent-12:rgba(31,95,173,.12); --accent-06:rgba(31,95,173,.06);
-  --ok:#2E7048; --ok-bg:rgba(46,112,72,.11); --wait:#8A5600; --wait-bg:rgba(176,120,0,.13); --no:#B0352B; --no-bg:rgba(176,53,43,.10);
+  --ok:#2E7048; --ok-bg:rgba(46,112,72,.11); --wait:#B07800; --wait-bg:rgba(176,120,0,.13); --no:#B0352B; --no-bg:rgba(176,53,43,.10);
   --t12:12px; --t13:13px; --t15:15px; --t19:19px; --t24:24px; --t32:32px;
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --s8:64px;
   --r1:10px; --r2:16px;
@@ -74,6 +74,8 @@ export const NEW_TREE_CSS = `
 .lt .chip{display:inline-flex;align-items:center;gap:6px;font-size:var(--t12);font-weight:700;border-radius:999px;padding:2px 10px;white-space:nowrap}
 .lt .chip::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 .lt .c-ok{color:var(--ok);background:var(--ok-bg)} .lt .c-wait{color:var(--wait);background:var(--wait-bg)} .lt .c-no{color:var(--no);background:var(--no-bg)}
+/* 🔴 15.12 (שלמה): השם עצמו בצבע הסטטוס, בכל מקום בעץ — ירוק מאושר · כתום ממתין · אדום נדחה */
+.lt .t-ok{color:var(--ok)!important} .lt .t-wait{color:var(--wait)!important} .lt .t-no{color:var(--no)!important}
 .lt .d-ok{background:var(--ok)} .lt .d-wait{background:var(--wait)} .lt .d-no{background:var(--no)}
 
 /* מקטעים */

@@ -33,7 +33,7 @@ import LineageAlertModal from './LineageAlertModal'
 import LineageChainChips from './LineageChainChips'
 import LineageChainEditButton from '@/components/lineage/LineageChainEditButton'
 import DocumentsManager from './DocumentsManager'
-import LineageBranchView from './LineageBranchView'
+import LineageTreeToggle from '@/app/admin/maternity/[id]/LineageTreeToggle'
 import LineageReliabilityPanel from './LineageReliabilityPanel'
 import LineageReliabilityHeaderButton from './LineageReliabilityHeaderButton'
 import SendLineageLinkButton from '../SendLineageLinkButton'
@@ -781,15 +781,16 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
 
       {/* visual tree with this beneficiary's branch highlighted.
           self — הצאצא עצמו, מוזרק כצומת כתום בקצה העץ (טרם אושר). */}
-      <LineageBranchView
-        nodeId={beneficiary.lineage_node_id ?? null}
+      {/* 🔴 15.12 (שלמה: שרשרת אחת בכרטסת) — העץ הקטן נפתח רק בלחיצה */}
+      {beneficiary.lineage_node_id && <div className="mt-3"><LineageTreeToggle
+        nodeId={beneficiary.lineage_node_id}
         self={{
           name: [
             (beneficiary.family_name ?? '').trim(),
             [(beneficiary.full_name ?? '').trim(), (beneficiary.spouse_name ?? '').trim()].filter(Boolean).join(' ו'),
           ].filter(Boolean).join(' ') || (beneficiary.full_name ?? '').trim() || 'הצאצא',
         }}
-      />
+      /></div>}
     </Card>
   )
 

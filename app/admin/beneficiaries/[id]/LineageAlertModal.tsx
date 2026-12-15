@@ -1,7 +1,6 @@
 'use client'
 import { useState } from 'react'
 import { AlertTriangle, X } from 'lucide-react'
-import LineageStairs from '@/components/lineage/LineageStairs'
 
 // דור להצגה בחלונית — שם, מספר, וצבע (כחול=מאושר · כתום=ממתין · אדום=נדחה).
 export interface AlertGen {
@@ -42,10 +41,14 @@ export default function LineageAlertModal({ generations, allGens }: {
         </p>
 
         {/* כל הדורות בצבעים — דור אחרי דור, שורה אחרי שורה (מלמעלה למטה) */}
-        {allGens && allGens.length > 0 && (
-          <div className="mb-4 rounded-xl bg-slate-50 border border-slate-200 p-3 text-start">
-            <LineageStairs gens={[...allGens].sort((a, b) => a.generation - b.generation)} />
-          </div>
+        {/* 🔴 15.12 (שלמה: שרשרת אחת בכרטסת) — כאן רק הדורות החורגים, בשמם.
+            סדר הדורות המלא מוצג בכרטסת עצמה, באותו עיצוב ובאותם צבעים. */}
+        {allGens && allGens.some(g => g.color === 'red') && (
+          <ul className="mb-4 rounded-xl bg-red-50 border border-red-200 p-3 text-start text-sm text-red-800 space-y-1">
+            {[...allGens].filter(g => g.color === 'red').sort((a, b) => a.generation - b.generation).map(g => (
+              <li key={g.generation}><b>דור {g.generation}:</b> {g.name}</li>
+            ))}
+          </ul>
         )}
 
         <p className="text-sm text-slate-600 mb-5 leading-relaxed">
