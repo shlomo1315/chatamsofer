@@ -47,8 +47,10 @@ const fatherOf = (name: string) => name.split(' ומרת')[0].split(',')[0]
 // title/subtitle: כותרת אחרת לאותה מסגרת (למשל "אילן היוחסין" באזור האישי).
 // children: תוכן בתוך המסגרת, מתחת לרשימה (בבורר: בחירת הדור הבא).
 // editing: מצב עריכה — גובה שורה גמיש (שדות וכפתורים בשורה) וקו רציף לאורך הדורות.
-export default function LineageStairs({ gens, framed, action, title, subtitle, children, editing }: {
+export default function LineageStairs({ gens, framed, action, title, subtitle, children, editing, markSelf = true }: {
   gens: StairGen[]
+  /** 🔴 15.12 (שלמה): הדור האחרון הוא הנרשם — מודגש, "הכרטסת הזאת". */
+  markSelf?: boolean
   framed?: boolean
   action?: React.ReactNode
   title?: string
@@ -60,13 +62,14 @@ export default function LineageStairs({ gens, framed, action, title, subtitle, c
   const list = (
       <ol className={`${s.tree}${editing ? ` ${s.ed}` : ''}`}>
         {gens.map((g, i) => (
-          <li key={`${g.generation}-${i}`} className={`${s.gen} ${g.color ? TONE[g.color] : s.n}${g.warn ? ` ${s.warnrow}` : ''}`} style={{ '--i': i } as React.CSSProperties}>
+          <li key={`${g.generation}-${i}`} className={`${s.gen} ${g.color ? TONE[g.color] : s.n}${g.warn ? ` ${s.warnrow}` : ''}${markSelf && gens.length > 1 && i === gens.length - 1 ? ` ${s.self}` : ''}`} style={{ '--i': i } as React.CSSProperties}>
             <span className={s.dot}>{g.generation}</span>
             <div className={s.nodeWrap}>
               <div className={s.node} style={{ cursor: 'default' }}>
                 <span className={s.txt}>
                   {g.nameNode ?? <span className={s.nm}>{g.name}</span>}
                   <span className={s.meta}>
+                    {markSelf && gens.length > 1 && i === gens.length - 1 && <span className={s.selfTag}>הנרשם · הכרטסת הזאת</span>}
                     {g.relation === 'son_in_law' && <><span className={s.rel}>חתן</span><span className={s.sep} /></>}
                     {g.badge && <><span className={s.rel}>{g.badge}</span><span className={s.sep} /></>}
                     <span className={s.par}>{i > 0 ? `אביו: ${fatherOf(gens[i - 1].name)}` : 'ראש השושלת'}</span>
