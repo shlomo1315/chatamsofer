@@ -11,6 +11,8 @@ export const VOICES_URL_BASE = '/api/telephony/matchmaker-voice'
 /** ההודעות לפי סדר השיחה. הטקסט הזמני של כל אחת נמצא ב-conferenceTurn (VOICE_TEXTS). */
 export const VOICE_MESSAGES = [
   { id: 'intro', label: 'פתיח' },
+  { id: 'enter', label: 'כניסה לרישום (הקשה על 1)' },
+  { id: 'not_entered', label: 'לא הוקש 1 בכניסה' },
   { id: 'ask_mobile', label: 'בקשת מספר נייד' },
   { id: 'bad_mobile', label: 'נייד לא תקין (ניסיון חוזר)' },
   { id: 'no_caller', label: 'לא זוהה הנייד שממנו התקשרו' },
