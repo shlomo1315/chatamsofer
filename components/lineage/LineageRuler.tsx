@@ -19,7 +19,15 @@ const CLS: Record<RulerColor, string> = { green: s.s1, orange: s.s0, red: s.s2 }
 export function rulerLabel(name: string): string {
   const n = name.trim()
   if (/החתם סופר/.test(n) && !/ומרת|אשת/.test(n)) return 'החתם סופר'
-  return n.replace(/^(רבי|הרב|מרת|הרה"ג|הגה"צ)\s+/, '').split(' ומרת')[0].split(',')[0].trim()
+  const base = n.split(',')[0].trim()
+  const head = base.replace(/^(רבי|הרב|מרת|הרה"ג|הגה"צ)\s+/, '')
+  // זוג ("רבי יוסף ומרת אסתר שמחה גרוס") — שם הבעל ושם המשפחה: "יוסף גרוס", כמו בעץ
+  if (head.includes(' ומרת ')) {
+    const first = head.split(' ומרת ')[0].trim()
+    const surname = base.split(/\s+/).pop() ?? ''
+    return first.endsWith(surname) ? first : `${first} ${surname}`
+  }
+  return head
 }
 
 export default function LineageRuler({ gens, status }: {
