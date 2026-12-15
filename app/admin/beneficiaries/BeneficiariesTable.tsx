@@ -1,6 +1,7 @@
 'use client'
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { searchBeneficiariesAction } from './searchAction'
+import { announceRecordCount } from './LiveRecordCount'
 import { SearchBar } from '@/components/admin/system/SearchBar'
 import StatStrip from '@/components/admin/system/StatStrip'
 import Link from 'next/link'
@@ -388,6 +389,9 @@ export default function BeneficiariesTable({ data: serverData, counts: serverCou
   const counts = liveOn ? live.counts : serverCounts
   const total = liveOn ? live.total : serverTotal
   const page = liveOn ? 1 : serverPage
+  // המונה שליד הכותרת — אותו מספר שבכרטיס "הכל", גם בחיפוש החי.
+  const recordCount = counts.all ?? total
+  useEffect(() => { announceRecordCount(recordCount) }, [recordCount])
 
   const { qInput, setSearch, commitSearch, setStatus, setSort, setMarital, setEmail, setSize, setPage, setColSort, setColFilters, setAdv, clearAdv } =
     useListParams({ sortCols: special ? undefined : SORT_COLUMNS, liveSearch })
