@@ -411,7 +411,10 @@ async function getStatusCounts(
 
 // special: true = דף האישורים החריגים (is_special=true); false = הרשימה
 // הראשית (הצאצאים הרגילים, is_special=false/null — החריגים לא מופיעים שם).
-export async function getBeneficiaries(p: ReturnType<typeof readListParams>, special = false): Promise<ListResult> {
+//
+// skipOptions: החיפוש החי (searchAction) מדלג על אפשרויות הסינון והקהילות —
+// הן אינן תלויות בחיפוש, והמסך כבר מחזיק אותן. כל הקשה חוסכת שתי שאילתות.
+export async function getBeneficiaries(p: ReturnType<typeof readListParams>, special = false, opts: { skipOptions?: boolean } = {}): Promise<ListResult> {
   if (!isSupabaseConfigured()) return { rows: [], total: 0, counts: { all: 0 }, filterOptions: {}, communities: [] }
   const supabase = await createClient()
 
@@ -542,6 +545,7 @@ export async function getBeneficiaries(p: ReturnType<typeof readListParams>, spe
   // 🔴 מהמסד ולא מהשורות שבדף: הדף מחזיק 50 מתוך 7,066, וגזירה ממנו
   // הייתה מציגה 6 ערים מתוך 75 עם מונים שקריים.
   // ⚠️ במקביל — שתי שאילתות בלתי תלויות; ברצף הן היו מוסיפות סבב מיותר.
+  if (opts.skipOptions) return { rows: (data ?? []) as unknown as Beneficiary[], total, counts, filterOptions: {}, communities: [] }
   const [filterOptions, communities] = await Promise.all([
     getFilterOptions(supabase, special),
     getCommunityOptions(supabase, special),

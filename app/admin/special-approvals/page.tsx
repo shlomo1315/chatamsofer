@@ -71,6 +71,7 @@ export default async function SpecialApprovalsPage({ searchParams }: { searchPar
         sort={p.sort}
         marital={p.marital}
         cardKeys={['all', 'pending', 'approved']}
+        special
         headerAction={
           <Link href="/admin/beneficiaries/new?special=1">
             <Button>
