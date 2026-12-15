@@ -1,5 +1,6 @@
 'use client'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
+import { searchBeneficiariesAction } from './searchAction'
 import { SearchBar } from '@/components/admin/system/SearchBar'
 import StatStrip from '@/components/admin/system/StatStrip'
 import Link from 'next/link'
@@ -337,6 +338,8 @@ interface Props {
   cardKeys?: Filter[]
   // כפתור פעולה בראש הטבלה (למשל "רישום אדם חריג חדש" בדף החריגים)
   headerAction?: React.ReactNode
+  /** דף האישורים החריגים — החיפוש החי מחפש שם (is_special=true). */
+  special?: boolean
 }
 
 // אפשרויות סינון מצב משפחתי — 'all' = הכל (ברירת מחדל). הערכים תואמים
@@ -351,11 +354,43 @@ const MARITAL_OPTIONS: { value: string; label: string }[] = [
   { value: 'גרושה', label: 'גרושה' },
 ]
 
-export default function BeneficiariesTable({ data, counts, total, page, size, status, sort, marital, email = 'all', col = '', dir = 'asc', colFilters = {}, filterOptions = {}, adv = {}, communities = [], cardKeys, headerAction }: Props) {
+export default function BeneficiariesTable({ data: serverData, counts: serverCounts, total: serverTotal, page: serverPage, size, status, sort, marital, email = 'all', col = '', dir = 'asc', colFilters = {}, filterOptions = {}, adv = {}, communities = [], cardKeys, headerAction, special = false }: Props) {
   const [emailTarget, setEmailTarget] = useState<{ email: string; name: string } | null>(null)
   const router = useRouter()
-  const { qInput, setSearch, setStatus, setSort, setMarital, setEmail, setSize, setPage, setColSort, setColFilters, setAdv, clearAdv } =
-    useListParams({ sortCols: SORT_COLUMNS })
+
+  // ── 🔴 חיפוש חי — בלי ניווט ובלי טעינת הדף מחדש ──
+  // התוצאה נשמרת יחד עם ה-data שממנו יצאה (base). כשהשרת שולח נתונים
+  // חדשים (שינוי סטטוס/עמוד/מיון — שכבר כוללים את החיפוש), base אינו
+  // תואם יותר והטבלה חוזרת לנתוני השרת. תשובה ישנה נזרקת לפי מונה.
+  const [live, setLive] = useState<{ base: Beneficiary[]; rows: Beneficiary[]; total: number; counts: Record<string, number> } | null>(null)
+  const [searching, setSearching] = useState(false)
+  const reqId = useRef(0)
+  // ⚠️ דרך ref: החיפוש רץ מתוך setTimeout, וסגירה ישנה הייתה מצמידה את
+  // התוצאה ל-data שכבר הוחלף — והטבלה הייתה מתעלמת ממנה.
+  const serverDataRef = useRef(serverData)
+  useEffect(() => { serverDataRef.current = serverData }, [serverData])
+  const liveSearch = useCallback((q: string) => {
+    const id = ++reqId.current
+    const sp = new URLSearchParams(window.location.search)
+    if (q) sp.set('q', q); else sp.delete('q')
+    sp.delete('page')
+    setSearching(true)
+    searchBeneficiariesAction(sp.toString(), special)
+      .then(res => {
+        if (id !== reqId.current || !res) return
+        setLive({ base: serverDataRef.current, rows: res.rows, total: res.total, counts: res.counts })
+      })
+      .catch(err => console.error('[beneficiaries] חיפוש חי נכשל:', err))
+      .finally(() => { if (id === reqId.current) setSearching(false) })
+  }, [special])
+  const liveOn = live !== null && live.base === serverData
+  const data = liveOn ? live.rows : serverData
+  const counts = liveOn ? live.counts : serverCounts
+  const total = liveOn ? live.total : serverTotal
+  const page = liveOn ? 1 : serverPage
+
+  const { qInput, setSearch, commitSearch, setStatus, setSort, setMarital, setEmail, setSize, setPage, setColSort, setColFilters, setAdv, clearAdv } =
+    useListParams({ sortCols: special ? undefined : SORT_COLUMNS, liveSearch })
 
   // מי שקיבל מייל תיקון בביקור הזה: "נשלח · עכשיו" בשורה, והבהוב כשחלונית ההצלחה נסגרת
   const [sentIds, setSentIds] = useState<ReadonlySet<string>>(new Set())
@@ -396,7 +431,7 @@ export default function BeneficiariesTable({ data, counts, total, page, size, st
       {/* 🔴 שורה משלו. קודם הוא חלק משורת flex-wrap אחת יחד עם מצב משפחתי,
           מייל ומיון — ארבע קבוצות שנשברו זו לתוך זו לפי רוחב המסך, בלי
           תוויות מיושרות. אי אפשר היה לסרוק את האזור במבט. */}
-      <SearchBar card value={qInput} onChange={setSearch} placeholder="חיפוש חופשי בכל הרשומות..." />
+      <SearchBar card value={qInput} onChange={setSearch} onBlur={commitSearch} busy={searching} placeholder="חיפוש חופשי בכל הרשומות..." />
 
       {/* ── סינון בסיסי — שורה לכל קריטריון, תווית ברוחב אחיד ──
           ⚠️ אותו מבנה בדיוק שבפאנל המתקדם (ראו Row ב-AdvancedFilters):
