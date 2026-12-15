@@ -50,7 +50,7 @@ import { isNodeVerified } from '@/lib/lineageDeviation'
 import { genColorByRef, deviatingGensByRef, chainRefLookup } from '@/lib/lineageApprovedColor'
 import { getApprovedRefLookup } from '@/lib/lineageApprovedRef'
 import { earlyLineageGate, isAutoDeepReason, loadApprovedRefStrict } from '@/lib/earlyLineageGate'
-import { isFamilyEarlyEditReason } from '@/lib/familyLineageEdit'
+import { isFamilyEarlyEditReason, isAutoRejection } from '@/lib/familyLineageEdit'
 import { isChildMarried, isChildSingle } from '@/lib/childDuplicateMessage'
 import { babiesOf } from '@/lib/babyNames'
 
@@ -499,6 +499,9 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
   // אדם חריג (אינו צאצא) — אין לו ייחוס. מסתירים טאב עץ הדורות ואת באנר
   // הבדיקה המעמיקה. (undefined לפני שהעמודה קיימת → falsy → התנהגות רגילה.)
   const isSpecial = (beneficiary as { is_special?: boolean }).is_special === true
+  // 🔴 15.12 (שלמה): נדחה אוטומטית (חסרים דורות / דור 2–5 מחוץ לקובץ) מול נדחה ידנית.
+  const benReason = (beneficiary as { deep_review_reason?: string | null }).deep_review_reason ?? null
+  const autoRejected = isAutoRejection(beneficiary.eligibility_status, benReason)
   const approvalLabel = approvalLabelOf(beneficiary)
 
   // ── Tab: פרטים אישיים ──
@@ -771,7 +774,8 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
           <LineageReliabilityHeaderButton beneficiaryId={id} />
           <SendLineageLinkButton beneficiaryId={id} name={fullName} email={beneficiary.email} />
           {beneficiary.eligibility_status === 'deep_review' && <LineageFaultButton beneficiaryId={id} />}
-          <StatusControl id={id} status={beneficiary.eligibility_status} advance />
+          <StatusControl id={id} status={beneficiary.eligibility_status} advance
+            autoRejected={autoRejected} />
           <BeneficiaryActions id={id} name={fullName} />
         </div>
       </div>
@@ -785,7 +789,7 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
       {beneficiary.eligibility_status === 'rejected' && (
         <div className="rounded-2xl border-2 border-red-200 bg-red-50 px-5 py-4">
           <div className="flex items-center justify-between gap-3 flex-wrap mb-2">
-            <p className="text-sm font-bold text-red-800">הרישום נדחה</p>
+            <p className="text-sm font-bold text-red-800">{autoRejected ? 'נדחה אוטומטית · המשפחה יכולה לתקן את סדר הדורות בעצמה (באזור האישי ובקישור במייל)' : 'הרישום נדחה ידנית · נעול לשינוי של המשפחה'}</p>
             <p className="text-xs text-red-500">
               {(beneficiary as { rejecter?: { full_name?: string } | null }).rejecter?.full_name && (
                 <>נדחה ע״י <span className="font-semibold">{(beneficiary as { rejecter?: { full_name?: string } | null }).rejecter?.full_name}</span></>
@@ -795,17 +799,18 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
               )}
             </p>
           </div>
+          {autoRejected && (
+            <div className="rounded-xl bg-white border border-red-100 px-4 py-2.5 mb-2">
+              <p className="text-xs font-semibold text-red-400 mb-0.5">סיבת המערכת</p>
+              <p className="text-sm font-medium text-red-900 whitespace-pre-wrap">{benReason}</p>
+            </div>
+          )}
           {(beneficiary.rejection_reason ?? '').trim() ? (
             <div className="rounded-xl bg-white border border-red-100 px-4 py-2.5">
-              <p className="text-xs font-semibold text-red-400 uppercase mb-0.5">סיבת הדחייה</p>
+              <p className="text-xs font-semibold text-red-400 mb-0.5">{autoRejected ? 'מה שהמשפחה רואה' : 'סיבת הדחייה'}</p>
               <p className="text-sm font-medium text-red-900 whitespace-pre-wrap">{beneficiary.rejection_reason}</p>
             </div>
-          ) : ((beneficiary as { deep_review_reason?: string | null }).deep_review_reason ?? '').trim() ? (
-            <div className="rounded-xl bg-white border border-red-100 px-4 py-2.5">
-              <p className="text-xs font-semibold text-red-400 uppercase mb-0.5">סיבת הדחייה (אוטומטית)</p>
-              <p className="text-sm font-medium text-red-900 whitespace-pre-wrap">{(beneficiary as { deep_review_reason?: string | null }).deep_review_reason}</p>
-            </div>
-          ) : (
+          ) : !autoRejected && (
             <p className="text-sm text-red-700">לא צוינה סיבת דחייה.</p>
           )}
         </div>

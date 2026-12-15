@@ -23,9 +23,11 @@ const STYLES: Record<string, string> = {
   deep_review:  'bg-orange-100 text-orange-800 hover:bg-orange-200 border-orange-300',
 }
 
-export default function StatusControl({ id, status, advance, readOnly }: {
+export default function StatusControl({ id, status, advance, readOnly, autoRejected }: {
   id: string
   status: EligibilityStatus
+  /** 🔴 15.12 — נדחה אוטומטית (lib/familyLineageEdit isAutoRejection): תווית "נדחה אוטומטית". */
+  autoRejected?: boolean
   advance?: boolean
   /** תצוגה בלבד — מציג את הסטטוס בלי אפשרות לשנות אותו.
       משמש בכרטסת הלידה: הסטטוס של המשפחה נערך רק מכרטסת הצאצא. */
@@ -74,7 +76,7 @@ export default function StatusControl({ id, status, advance, readOnly }: {
 
   const isPending = PENDING_SET.includes(localStatus)
   const styleKey  = isPending ? 'pending' : (STYLES[localStatus] ? localStatus : 'pending')
-  const label     = ELIGIBILITY_LABELS[localStatus] || localStatus
+  const label     = localStatus === 'rejected' && autoRejected ? 'נדחה אוטומטית' : (ELIGIBILITY_LABELS[localStatus] || localStatus)
   const Icon      = isPending ? Clock : localStatus === 'approved' ? Check : localStatus === 'rejected' ? X : FileText
 
   const applyStatus = async (next: EligibilityStatus, extra?: { rejection_reason?: string; docs_notes?: string; required_docs?: string; lineage_fix_required?: boolean; lineage_fix_note?: string; deep_review_reason?: string }) => {

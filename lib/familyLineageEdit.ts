@@ -22,6 +22,15 @@ export function familyCanEditLineage(status: string | null | undefined, reason?:
   return status === 'pending' || status === 'deep_review' || (status === 'rejected' && (isTooFewReason(reason) || isOutOfRefReason(reason)))
 }
 
+/**
+ * 🔴 15.12 (שלמה): נדחה *אוטומטית* — פחות משבעה דורות, או סדר דורות שעובר בדור 2–5
+ * שאינו בקובץ המאושר. המשפחה מתקנת בעצמה (גם באזור האישי). כל דחייה אחרת היא ידנית
+ * (המשרד, או יחד עם דור שהמשרד דחה) — נעולה, והמשפחה רואה רק את הסיבה.
+ */
+export function isAutoRejection(status: string | null | undefined, reason?: string | null): boolean {
+  return status === 'rejected' && (isTooFewReason(reason) || isOutOfRefReason(reason))
+}
+
 /** ההודעה למשפחה כשהעריכה נעולה. */
 export function familyEditLockedMessage(status: string | null | undefined): string {
   return status === 'approved'

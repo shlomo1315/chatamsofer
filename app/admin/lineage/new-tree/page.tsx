@@ -83,6 +83,8 @@ export default function NewTreePage() {
   const [error, setError] = useState('')
   const [selId, setSelId] = useState<string | null>(null)
   const [view, setView] = useState<'person' | 'gen' | 'dups'>('person')
+  // 🔴 15.12 (שלמה): ילדים שנדחו מוסתרים כברירת מחדל ונספרים בנפרד ("10 ילדים · 47 נדחו").
+  const [showRejKids, setShowRejKids] = useState(false)
   const [dupLevel, setDupLevel] = useState<'all' | 'high' | 'mid'>('all')
   const [dupGen, setDupGen] = useState(0)
   const [more, setMore] = useState(STEP)
@@ -149,7 +151,9 @@ export default function NewTreePage() {
     for (const n of nodes) if (n.parent_id) { const a = m.get(n.parent_id); if (a) a.push(n); else m.set(n.parent_id, [n]) }
     for (const [pid, a] of m) {
       const pn = byId.get(pid)?.name ?? ''
-      a.sort((x, y) => kidSortKey(x.name, pn).localeCompare(kidSortKey(y.name, pn), 'he'))
+      // נדחים בסוף — הם לא חלק מהשושלת הפעילה.
+      a.sort((x, y) => Number(x.status === 'rejected') - Number(y.status === 'rejected')
+        || kidSortKey(x.name, pn).localeCompare(kidSortKey(y.name, pn), 'he'))
     }
     return m
   }, [nodes, byId])
@@ -549,7 +553,8 @@ export default function NewTreePage() {
   if (!data || !cur || !plan) return <div className="lt"><style>{NEW_TREE_CSS}</style><div className="top"><h1>עץ הדורות</h1><span className="note">טוען את העץ…</span></div></div>
 
   // ── רכיבים ──
-  const kidsN = (id: string) => kidsOf.get(id)?.length ?? 0
+  // 🔴 15.12: ספירת ילדים = רק מי שלא נדחה. הנדחים נספרים בנפרד.
+  const kidsN = (id: string) => (kidsOf.get(id) ?? []).filter(x => x.status !== 'rejected').length
   const ctxOpen = (e: React.MouseEvent, id: string) => { e.preventDefault(); setMenu({ id, x: e.clientX, y: e.clientY }) }
   const card = (n: NewTreeNode, cls = '') => {
     const s = stOf(n.status)
@@ -724,7 +729,10 @@ export default function NewTreePage() {
     const sibs = par ? kidsOf.get(par.id) ?? [cur] : [cur]
     const k = sibs.findIndex(s => s.id === cur.id)
     const before = sibs.slice(0, k), after = sibs.slice(k + 1)
-    const kids = kidsOf.get(cur.id) ?? []
+    const kidsAll = kidsOf.get(cur.id) ?? []
+    const kids = kidsAll.filter(x => x.status !== 'rejected')
+    const kidsRej = kidsAll.filter(x => x.status === 'rejected')
+    const sibsRej = sibs.filter(x => x.status === 'rejected' && x.id !== cur.id).length
     const pc = (a: NewTreeNode[]) => a.filter(i => i.status === 'pending').length
     const bg = subGen(cur.id)
     const s = stOf(cur.status)
@@ -809,7 +817,7 @@ export default function NewTreePage() {
                 {w && <span className="wf"><bdi>{w}</bdi></span>}
                 <span className={`stt s-${s}`}><span className={`dot s-${s}`} />{ST[s]}</span>
                 <div className="kp">
-                  <div><b className="num">{fmt(kids.length)}</b><span>ילדים</span></div>
+                  <div><b className="num">{fmt(kids.length)}</b><span>ילדים{kidsRej.length > 0 && <> · {fmt(kidsRej.length)} נדחו</>}</span></div>
                   <div><b className="num">{fmt(grand)}</b><span>נכדים</span></div>
                   <div><b className="num">{fmt(idx.pend.get(cur.id) ?? 0)}</b><span>ממתינים מתחת</span></div>
                   <div><b className="num">{fmt(idx.famT.get(cur.id) ?? 0)}</b><span>משפחות</span></div>
@@ -826,16 +834,17 @@ export default function NewTreePage() {
               <button className="arr" aria-label="אח הבא" disabled={k >= sibs.length - 1} onClick={() => k < sibs.length - 1 && pick(sibs[k + 1].id)}>‹</button>
             </div>
             {sibs.length > 3
-              ? <div className="tray"><span className="n">כל האחים ({fmt(sibs.length)}):</span>{sibs.map(x => chipBtn(x, x.id === cur.id ? 'cur' : ''))}</div>
+              ? <div className="tray"><span className="n">כל האחים ({fmt(sibs.length - sibsRej)}{sibsRej > 0 && <> · {fmt(sibsRej)} נדחו</>}):</span>{sibs.map(x => chipBtn(x, x.id === cur.id ? 'cur' : ''))}</div>
               : <div style={{ height: 20 }} />}
           </>
         ))}
 
         {lvRow(g + 1, 'ילדים', false, kidsSt, (
           <>
-            <div className="lh"><b>הילדים</b> · {fmt(kids.length)}{pc(kids) > 0 && <> · <i>{fmt(pc(kids))} ממתינים</i></>}</div>
-            {kids.length
-              ? <div className="kids">{kids.map(x => card(x))}</div>
+            <div className="lh"><b>הילדים</b> · {fmt(kids.length)}{pc(kids) > 0 && <> · <i>{fmt(pc(kids))} ממתינים</i></>}
+              {kidsRej.length > 0 && <> · <button className="btn" onClick={() => setShowRejKids(v => !v)}>{showRejKids ? 'הסתר' : 'הצג'} {fmt(kidsRej.length)} שנדחו</button></>}</div>
+            {kids.length || (showRejKids && kidsRej.length)
+              ? <div className="kids">{(showRejKids ? kidsAll : kids).map(x => card(x))}</div>
               : <div className="empty">אין ילדים רשומים מתחתיו.
                 {canAddUnder(cur) && <><br /><button className="btn" onClick={() => setDlg({ kind: 'add', id: cur.id, name: '', relation: 'בן' })}>+ הוספת דור מתחתיו</button></>}
               </div>}

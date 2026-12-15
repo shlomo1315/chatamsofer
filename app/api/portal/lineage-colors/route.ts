@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
 import { getServiceClient } from '@/lib/apiAuth'
 import { lineageColorsByGen } from '@/lib/maternityLineage'
-import { familyCanEditLineage, familyEditLockedMessage } from '@/lib/familyLineageEdit'
+import { familyCanEditLineage, familyEditLockedMessage, isAutoRejection } from '@/lib/familyLineageEdit'
 import { loadLineageFault } from '@/lib/lineageFaultLoad'
 
 export const dynamic = 'force-dynamic'
@@ -29,7 +29,9 @@ export async function GET(request: NextRequest) {
     const b = ben as { eligibility_status?: string | null; deep_review_reason?: string | null } | null
     const canEdit = familyCanEditLineage(b?.eligibility_status, b?.deep_review_reason)
     return NextResponse.json({
-      colors, canEdit, failedGeneration, ...(canEdit ? {} : { lockedMessage: familyEditLockedMessage(b?.eligibility_status) }),
+      colors, canEdit, failedGeneration,
+      // 🔴 15.12 — נדחה אוטומטית: מסך התיקון באזור האישי (RejectedPortalScreen). רק דגל, בלי הסיבה הפנימית.
+      autoRejected: isAutoRejection(b?.eligibility_status, b?.deep_review_reason), ...(canEdit ? {} : { lockedMessage: familyEditLockedMessage(b?.eligibility_status) }),
     }, { headers: { 'Cache-Control': 'no-store' } })
   } catch {
     return NextResponse.json({ colors: {} })

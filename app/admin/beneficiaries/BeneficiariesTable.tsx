@@ -28,6 +28,7 @@ import { useListParams } from '@/lib/useListParams'
 import { type AdvFilters } from '@/lib/listParams'
 import AdvancedFilters from './AdvancedFilters'
 import { Beneficiary, ELIGIBILITY_LABELS } from '@/types'
+import { isAutoRejection } from '@/lib/familyLineageEdit'
 import { registrationSourceLabel, registrationSourceOf } from '@/lib/distributionSources'
 import LineageInquiryBadge from '@/components/admin/LineageInquiryBadge'
 
@@ -41,9 +42,13 @@ const STATUS_CHIP: Record<string, string> = {
   approved:     'bg-green-100 text-green-800 ring-green-200',
   rejected:     'bg-red-100 text-red-800 ring-red-200',
 }
-const StatusChip = ({ status }: { status: string }) => (
-  <span className={`inline-block max-w-full rounded-full px-2.5 py-1 leading-snug text-xs font-medium ring-1 ${STATUS_CHIP[status] ?? 'bg-slate-100 text-slate-700 ring-slate-200'}`}>
-    {ELIGIBILITY_LABELS[status as keyof typeof ELIGIBILITY_LABELS] ?? status}
+// 🔴 15.12 (שלמה): נדחה אוטומטית (חסרים דורות / דור 2–5 מחוץ לקובץ) — המשפחה מתקנת בעצמה.
+// נבדל בתווית ובגוון מדחייה ידנית של המשרד, שנעולה.
+const statusText = (status: string, reason?: string | null) =>
+  isAutoRejection(status, reason) ? 'נדחה אוטומטית' : (ELIGIBILITY_LABELS[status as keyof typeof ELIGIBILITY_LABELS] ?? status)
+const StatusChip = ({ status, reason }: { status: string; reason?: string | null }) => (
+  <span className={`inline-block max-w-full rounded-full px-2.5 py-1 leading-snug text-xs font-medium ring-1 ${isAutoRejection(status, reason) ? 'bg-rose-50 text-rose-700 ring-rose-300' : (STATUS_CHIP[status] ?? 'bg-slate-100 text-slate-700 ring-slate-200')}`}>
+    {statusText(status, reason)}
   </span>
 )
 
@@ -257,7 +262,7 @@ export const buildColumns = (onEmail: (row: Beneficiary) => void, sentIds?: Read
     formatValue: (v) => ELIGIBILITY_LABELS[v as keyof typeof ELIGIBILITY_LABELS] ?? v,
     header: 'סטטוס',
     sortable: true,
-    render: (row) => <StatusChip status={row.eligibility_status} />,
+    render: (row) => <StatusChip status={row.eligibility_status} reason={row.deep_review_reason} />,
   },
   {
     key: 'registration_source',

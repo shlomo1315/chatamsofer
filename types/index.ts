@@ -120,6 +120,8 @@ export interface Beneficiary {
   notes?: string
   signature?: string | null
   rejection_reason?: string
+  /** סיבת המערכת (בדיקה מעמיקה / דחייה אוטומטית — lib/familyLineageEdit isAutoRejection). */
+  deep_review_reason?: string | null
   docs_notes?: string
   required_docs?: string
   // מעגל תיקונים — בקשת תיקון עץ דורות + מעקב שליחה/החזרה
