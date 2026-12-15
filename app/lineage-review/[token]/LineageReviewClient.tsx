@@ -285,7 +285,7 @@ export default function LineageReviewClient({ token }: { token: string }) {
                 כשהנרשם עצמו נמצא בשרשרת (selfNodeId), האחרון הוא הוא —
                 ותיוגו כאב הציג לנמען את שמו שלו כאביו. בקישורים ישנים
                 אין selfNodeId, ואז האחרון הוא באמת האב. */}
-            <LineageStairs gens={chain.map((g, i) => ({
+            <LineageStairs markSelf={false} gens={chain.map((g, i) => ({
               generation: g.generation, name: g.name, relation: g.relation,
               color: failedGeneration != null && g.generation === failedGeneration ? 'red' as const : undefined,
               badge: g.id === selfNodeId ? 'זה אתם' : i === chain.length - (selfNodeId ? 2 : 1) ? 'האב שלכם' : undefined,
