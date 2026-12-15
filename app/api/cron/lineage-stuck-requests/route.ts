@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
     const row: Record<string, unknown> = { ben: bid, status: ben?.eligibility_status, request: target.id, older: older.length }
     report.push(row)
     if (!ben) { row.result = 'skip: הכרטסת לא נמצאה'; continue }
-    const later = ((allRows ?? []) as Sug[]).find(s => s.created_at > target.created_at && !String(s.payload?.text ?? '').includes(STUCK))
+    const later = ((allRows ?? []) as Sug[]).find(s => s.beneficiary_id === bid && s.created_at > target.created_at && !String(s.payload?.text ?? '').includes(STUCK))
     if (later) { row.result = `skip: יש בקשה מאוחרת יותר (${later.status})`; continue }
     const proposed = extractProposedChain(target.payload)
     if (!proposed.length) { row.result = 'skip: אין שרשרת בבקשה'; continue }
