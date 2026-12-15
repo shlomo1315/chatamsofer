@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowRight, Search, Loader2, Check, AlertTriangle, Upload, X, Baby, ExternalLink, GitBranch, ChevronLeft } from 'lucide-react'
+import { ArrowRight, Search, Loader2, Check, AlertTriangle, Upload, X, Baby, ExternalLink } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { validateIsraeliId } from '@/lib/validation'
 import { defaultRecoveryDays } from '@/lib/maternity'
@@ -12,7 +12,7 @@ import { format, addWeeks } from 'date-fns'
 import { he } from 'date-fns/locale'
 import type { Beneficiary } from '@/types'
 import ConfettiSuccess from '@/components/ui/ConfettiSuccess'
-import LineageBranchView from '@/app/admin/beneficiaries/[id]/LineageBranchView'
+import BeneficiaryLineage from '@/components/lineage/BeneficiaryLineage'
 import { AdminOnly } from '@/components/StaffPermissions'
 
 const RECOVERY_HOMES = ['אם וילד', 'טלזסטון', 'ביכורים']
@@ -58,7 +58,6 @@ export default function NewMaternityPage() {
   const [saveError, setSaveError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [savedInfo, setSavedInfo] = useState<{ name: string; details: string[] } | null>(null)
-  const [lineagePath, setLineagePath] = useState<string[]>([])
   // רשימת בתי החלמה — נטענת דינמית (כולל בתים שנוספו), עם נפילה לברירת המחדל
   const [recoveryHomes, setRecoveryHomes] = useState<string[]>(RECOVERY_HOMES)
   useEffect(() => {
@@ -73,25 +72,9 @@ export default function NewMaternityPage() {
     })
   }, [supabase])
 
-  // שליפת שרשרת הדורות (עץ הדורות) של המשפחה שנמצאה
-  const loadLineage = async (lineageNodeId?: string, manual?: unknown) => {
-    const names: string[] = []
-    if (lineageNodeId) {
-      try {
-        const res = await fetch(`/api/lineage?node_id=${lineageNodeId}`)
-        const j = await res.json()
-        for (const node of (j.path ?? [])) {
-          if (node.name) names.push(node.name)
-        }
-      } catch { /* ignore */ }
-    }
-    if (Array.isArray(manual)) names.push(...(manual as string[]).filter(Boolean))
-    setLineagePath(names)
-  }
-
   const lookupMother = async () => {
     if (!idInput.trim()) return
-    setLooking(true); setLookupError(''); setMother(null); setLineagePath([])
+    setLooking(true); setLookupError(''); setMother(null)
     try {
       const raw = idInput.trim()
       const digits = raw.replace(/\D/g, '')
@@ -113,7 +96,6 @@ export default function NewMaternityPage() {
         setLookupError(`נמצאה רשומה אך הסטטוס המשפחתי הוא "${data.marital_status || 'לא ידוע'}". ניתן לפתוח תיק יולדת רק עבור סטטוס "נשואים".`)
       } else {
         setMother(data)
-        loadLineage(data.lineage_node_id, (data as { lineage_manual?: unknown }).lineage_manual)
       }
     } catch {
       setLookupError('שגיאת רשת — נסה שוב')
@@ -308,25 +290,9 @@ export default function NewMaternityPage() {
                   </Link>
                 </div>
               </div>
-              <button onClick={() => { setMother(null); setIdInput(''); setLineagePath([]) }} className="text-slate-400 hover:text-slate-600"><X size={15} /></button>
+              <button onClick={() => { setMother(null); setIdInput('') }} className="text-slate-400 hover:text-slate-600"><X size={15} /></button>
             </div>
 
-            {/* שרשרת הדורות (עץ הדורות) של המשפחה */}
-            <div className="flex flex-wrap items-center gap-1.5 text-xs border-t border-green-200/70 pt-2 mt-1">
-              <span className="inline-flex items-center gap-1 text-green-700/80 font-medium">
-                <GitBranch size={12} /> שרשרת הדורות:
-              </span>
-              {lineagePath.length > 0 ? lineagePath.map((name, i) => (
-                <span key={i} className="inline-flex items-center gap-1.5">
-                  <span className="bg-white border border-green-200 rounded-full px-2 py-0.5 text-green-800">
-                    <span className="text-green-500">דור {i + 1}</span> {name}
-                  </span>
-                  {i < lineagePath.length - 1 && <ChevronLeft size={12} className="text-green-400" />}
-                </span>
-              )) : (
-                <span className="text-slate-400 italic">לא משויך לעץ הדורות</span>
-              )}
-            </div>
             <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs text-green-700 mt-1">
               <span>ת.ז. האישה: <span className="ltr-num font-mono">{mother.spouse_id_number ?? mother.id_number}</span></span>
               <span>ת.ז. הבעל: <span className="ltr-num font-mono">{mother.id_number}</span></span>
@@ -343,17 +309,10 @@ export default function NewMaternityPage() {
         )}
       </div>
 
-      {/* ── Lineage visual tree ─────────────────────────────────────────── */}
+      {/* 🔴 15.12 — סדר הדורות של המשפחה בתצוגה האחת (כמו בכרטסת ובכל המערכת),
+          במקום שורת שמות עם חיצים ועץ קטן חתוך. */}
       {mother && (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-2">
-            <GitBranch size={15} className="text-navy-soft" />
-            <span className="text-sm font-semibold text-slate-700">עץ הדורות</span>
-          </div>
-          <div className="h-64 overflow-hidden">
-            <LineageBranchView nodeId={mother.lineage_node_id ?? null} />
-          </div>
-        </div>
+        <BeneficiaryLineage beneficiaryId={mother.id} fallback={mother.lineage_chain} />
       )}
 
       {/* ── Step 2: Baby details (shown only after mother found) ────────── */}
