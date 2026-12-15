@@ -290,7 +290,8 @@ export default function LineageReviewClient({ token }: { token: string }) {
         {mode !== 'order' && chain.length > 0 && (
           <div className="mb-4 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-400 mb-2.5">סדר הדורות הרשום</div>
-            <LineageStairs markSelf={false} gens={chain.map((g, i) => ({
+            {/* הנרשם מודגש כשהשרשרת מסתיימת בצומת שלו */}
+            <LineageStairs markSelf={!!selfNodeId && chain[chain.length - 1]?.id === selfNodeId} gens={chain.map((g, i) => ({
               generation: g.generation, name: g.name, relation: g.relation,
               color: failedGeneration != null && g.generation === failedGeneration ? 'red' as const : (genColors[g.generation] ?? undefined),
               badge: g.id === selfNodeId ? 'זה אתם' : i === chain.length - (selfNodeId ? 2 : 1) ? 'האב שלכם' : undefined,
