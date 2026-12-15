@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import Button from '@/components/ui/Button'
 import PageHeader from '@/components/ui/PageHeader'
 import BeneficiariesTable from './BeneficiariesTable'
+import LiveRecordCount from './LiveRecordCount'
 import ExportExcelButton from '@/components/admin/ExportExcelButton'
 import { AdminOnly } from '@/components/StaffPermissions'
 import { readListParams } from '@/lib/listParams'
@@ -18,7 +19,7 @@ export default async function BeneficiariesPage({ searchParams }: { searchParams
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="צאצאים" subtitle={`${(counts.all ?? total).toLocaleString('he-IL')} רשומות`}>
+      <PageHeader title="צאצאים" subtitle={<LiveRecordCount initial={counts.all ?? total} />}>
         <ExportExcelButton type="beneficiaries" />
         <AdminOnly>
           <Link href="/admin/beneficiaries/new">
