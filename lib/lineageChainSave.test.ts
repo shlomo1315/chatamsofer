@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { saveChainByStaff, saveChainFromLink, earlyOk, mismatchReason, type SaveDeps } from './lineageChainSave'
+import { saveChainByStaff, saveChainFromLink, earlyOk, mismatchReason, type SaveDeps, APPROVED_FAMILY_REASON } from './lineageChainSave'
 import { ROOT_NAME, type ChainStep } from './lineageChainEdit'
 
 type Node = { id: string; parent_id: string | null; generation: number; name: string; relation?: string | null }
@@ -46,12 +46,12 @@ function deps(tree: Node[], movedTo: string | null, opts: { throws?: string } = 
   }
 }
 
-const BEN = { id: 'b1', lineage_chain: [{ generation: 2, name: 'ישן' }], lineage_chain_before_fix: null, lineage_node_id: 'old', eligibility_status: 'approved' }
+const BEN = { id: 'b1', lineage_chain: [{ generation: 2, name: 'ישן' }], lineage_chain_before_fix: null, lineage_node_id: 'old', eligibility_status: 'pending' }
 const approvedAll = () => true
 
 describe('saveChainByStaff — מזכירות ומנהל', () => {
   it('החלפת כל הסדר: עובר דרך העץ, מגבה את הישן, מאפס דורות ידניים, הסטטוס לא משתנה', async () => {
-    const { db, updates } = fakeDb(BEN)
+    const { db, updates } = fakeDb({ ...BEN, eligibility_status: 'approved' })
     const d = deps(TREE, 'n4')
     const res = await saveChainByStaff(db, d, 'b1', chain('א', 'ב', 'ג'), 'u1')
     expect(res).toMatchObject({ ok: true, applied: true })
@@ -185,8 +185,9 @@ describe('saveChainFromLink — קישור התיקון', () => {
     })
   })
 
-  it('דור מוקדם שאינו בקובץ המאושר — נכנס לתור הצוות עם השרשרת, בלי החלה', async () => {
-    const { db, inserts } = fakeDb(BEN)
+  // 🔴 15.12 (שלמה): משפחה מאושרת — תיקון הוא בקשה לאישור מנהל. כל משפחה אחרת — נכנס מיד.
+  it('משפחה מאושרת, דור מוקדם שאינו בקובץ המאושר — נכנס לתור הצוות עם השרשרת, בלי החלה', async () => {
+    const { db, inserts } = fakeDb({ ...BEN, eligibility_status: 'approved' })
     const d = deps(TREE, 'n6')
     const res = await saveChainFromLink(db, d, inv, chain('א', 'שגוי', 'ג', 'ד', 'ה'), (n) => n !== 'שגוי')
     expect(res).toMatchObject({ ok: true, applied: false })
@@ -196,35 +197,36 @@ describe('saveChainFromLink — קישור התיקון', () => {
     expect((inserts[0].row.payload as { chain: ChainStep[] }).chain).toHaveLength(6)
   })
 
-  it('בבדיקה מעמיקה, תיקון שלא תואם לקובץ המאושר — נכנס לתור, נשאר בבדיקה מעמיקה עם הדור והשם בסיבה', async () => {
-    const { db, updates, inserts } = fakeDb({ ...BEN, eligibility_status: 'deep_review', deep_review_reason: 'דור 3 חריג' })
+  it('משפחה מאושרת, תיקון תקין — גם הוא בקשה לאישור מנהל, והסטטוס לא משתנה', async () => {
+    const { db, updates } = fakeDb({ ...BEN, eligibility_status: 'approved' })
     const d = deps(TREE, 'n6')
-    const res = await saveChainFromLink(db, d, inv, chain('א', 'שגוי', 'ג', 'ד', 'ה'), (n) => n !== 'שגוי')
-    expect(res).toMatchObject({ ok: true, applied: false })
-    expect(res).not.toHaveProperty('status')
+    const res = await saveChainFromLink(db, d, inv, chain('א', 'ב', 'ג', 'ד', 'ה'), approvedAll)
+    expect(res).toMatchObject({ ok: true, applied: false, reason: APPROVED_FAMILY_REASON })
     expect(d.applyChain).not.toHaveBeenCalled()
-    expect(inserts[0].table).toBe('lineage_review_suggestions')
-    expect(updates).toHaveLength(1)
-    expect(updates[0].row).not.toHaveProperty('eligibility_status')
-    expect(updates[0].row.deep_review_reason).toBe('תיקון מהקישור לא תואם לקובץ המאושר: דור 3 ("שגוי") אינו תואם את סדר הדורות המאושר')
-    expect(d.logActivity).toHaveBeenCalledWith(db, expect.objectContaining({
-      action: 'lineage_review_queued', entityId: 'b1',
-      details: expect.objectContaining({ after: { eligibility_status: 'deep_review' } }),
-    }))
+    expect(updates.some(u => 'eligibility_status' in u.row)).toBe(false)
+  })
+
+  it('בבדיקה מעמיקה, תיקון שלא תואם לקובץ המאושר — נכנס מיד, בלי בקשה נפרדת, ונשאר בבדיקה מעמיקה', async () => {
+    const { db, updates, inserts } = fakeDb({ ...BEN, eligibility_status: 'deep_review', deep_review_reason: 'דור 3 חריג' })
+    const d = { ...deps(TREE, 'n6'), gate: vi.fn(async () => ({ deep: true, reason: 'דור 2–5 אינו בקובץ המאושר (דור 3: שגוי)' })) }
+    const res = await saveChainFromLink(db, d, inv, chain('א', 'שגוי', 'ג', 'ד', 'ה'), (n) => n !== 'שגוי')
+    expect(res).toMatchObject({ ok: true, applied: true, status: 'deep_review' })
+    expect(d.applyChain).toHaveBeenCalled()
+    expect(inserts.some(x => x.table === 'lineage_review_suggestions')).toBe(false)
+    expect(updates).toContainEqual(expect.objectContaining({ table: 'beneficiaries', row: expect.objectContaining({ eligibility_status: 'deep_review' }) }))
   })
 
   it('המשפחה עצמה בתוך חמשת הדורות — הסיבה אומרת זאת במפורש', () => {
     expect(mismatchReason(chain('א', 'ב', 'ג').slice(0, 4), 4)).toBe('המשפחה עצמה רשומה בדור 4, בתוך חמשת הדורות הראשונים')
   })
 
-  it('תיק שאינו בבדיקה מעמיקה — תיקון שלא תואם נכנס לתור ונרשם, והסטטוס לא משתנה', async () => {
-    const { db, updates } = fakeDb(BEN)
+  it('ממתין לאישור, תיקון שלא תואם — נכנס מיד לעץ ולכרטסת, בלי בקשה נפרדת', async () => {
+    const { db, inserts } = fakeDb(BEN)
     const d = deps(TREE, 'n6')
     const res = await saveChainFromLink(db, d, inv, chain('א', 'שגוי', 'ג', 'ד', 'ה'), (n) => n !== 'שגוי')
-    expect(res).toMatchObject({ ok: true, applied: false })
-    expect(res).not.toHaveProperty('status')
-    expect(updates).toHaveLength(0)
-    expect(d.logActivity).toHaveBeenCalledWith(db, expect.objectContaining({ action: 'lineage_review_queued' }))
+    expect(res).toMatchObject({ ok: true, applied: true })
+    expect(d.applyChain).toHaveBeenCalled()
+    expect(inserts.some(x => x.table === 'lineage_review_suggestions')).toBe(false)
   })
 
   it('מצב מעורפל בעץ — נכנס לתור ולא נכשל', async () => {

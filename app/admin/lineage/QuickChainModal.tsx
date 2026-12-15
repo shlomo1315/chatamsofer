@@ -16,7 +16,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Loader2, X, Trash2, ExternalLink, AlertTriangle, GitBranch, Copy, CheckCircle2 } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
-import LineageStairs from '@/components/lineage/LineageStairs'
+import BeneficiaryLineage from '@/components/lineage/BeneficiaryLineage'
 
 interface ChainRow { generation: number; name: string; relation?: string | null }
 interface Dup {
@@ -180,7 +180,7 @@ export default function QuickChainModal({
 
             {/* ── השרשרת ── */}
             {d.chain.length ? (
-              <div className="mb-3"><LineageStairs gens={d.chain} /></div>
+              <div className="mb-3"><BeneficiaryLineage beneficiaryId={beneficiaryId} fallback={d.chain} /></div>
             ) : (
               <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
                 אין שרשרת דורות רשומה למשפחה זו.
