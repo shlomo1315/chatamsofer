@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { planSiblingSweep, type SweepNode } from './siblingDupSweep'
+import { planSiblingSweep, bestName, type SweepNode } from './siblingDupSweep'
 
 const n = (id: string, name: string, parent: string | null, gen: number, status = 'pending', relation: string | null = 'son'): SweepNode =>
   ({ id, name, parent_id: parent, generation: gen, status, relation })
@@ -51,5 +51,22 @@ describe('סריקת כפילויות בין אחים', () => {
     expect(r.merges).toHaveLength(1)
     expect(r.review).toHaveLength(1)
     expect(r.review[0].members).toHaveLength(2)
+  })
+})
+
+describe('בחירת השם אחרי מיזוג', () => {
+  it('בלי שליט"א ובלי שיחיו', () => {
+    expect(bestName(['רבי יעקב דוד הרשטיק שליט"א', 'רבי יעקב דוד הרשטיק'], 'רבי יעקב דוד הרשטיק שליט"א')).toBe('רבי יעקב דוד הרשטיק')
+    expect(bestName(['רבי אהרן ומרת מרים ברוין', 'רבי אהרן ומרים ברוין שיחיו'], 'רבי אהרן ומרת מרים ברוין')).toBe('רבי אהרן ומרת מרים ברוין')
+  })
+  it('ו\' תועה בשם הבעל נדחית', () => {
+    expect(bestName(['רבי ראובן ויצחק ומרת מלכה רייזל רייז', 'רבי ראובן יצחק ומלכה רייזל רייז'], 'רבי ראובן ויצחק ומרת מלכה רייזל רייז')).toBe('רבי ראובן יצחק ומלכה רייזל רייז')
+  })
+  it('עדיף "רבי … ומרת …"', () => {
+    expect(bestName(['חיים ורינה גודמן', 'רבי חיים ומרת רינה גודמן'], 'חיים ורינה גודמן')).toBe('רבי חיים ומרת רינה גודמן')
+    expect(bestName(['רבי משה וגיטל גולדשטיין', 'רבי משה ומרת גיטל גולדשטיין'], 'רבי משה וגיטל גולדשטיין')).toBe('רבי משה ומרת גיטל גולדשטיין')
+  })
+  it('שם משפחה שמתחיל בו\' אינו נפסל', () => {
+    expect(bestName(['רבי ישראל מאיר ומרת רות וינטרניץ', 'רבי ישראל מאיר ורות וינטרניץ'], 'רבי ישראל מאיר ורות וינטרניץ')).toBe('רבי ישראל מאיר ומרת רות וינטרניץ')
   })
 })
