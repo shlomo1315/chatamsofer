@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
-  LayoutDashboard, Users, GitBranch, Baby, CreditCard, Gift,
+  LayoutDashboard, Users, Baby, CreditCard, Gift,
   BarChart3, Settings, Menu, X, Building2, Trees, HeartHandshake,
   Mail, ChevronDown, ChevronUp, UtensilsCrossed, HandCoins, Heart, Send, Star, ShieldAlert, PhoneCall, BookOpen, ScrollText, Newspaper, Images, Handshake,
 } from 'lucide-react'
@@ -34,8 +34,9 @@ const SHOW_RESEND_MAIL = false
 const navTop: NavItem[] = [
   { href: '/admin/dashboard',     label: 'לוח בקרה',   icon: LayoutDashboard },
   { href: '/admin/beneficiaries', label: 'צאצאים',      icon: Users,  section: 'beneficiaries' },
-  { href: '/admin/lineage',       label: 'עץ הדורות',   icon: Trees,  section: 'lineage' },
-  { href: '/admin/lineage/new-tree', label: 'עץ הדורות החדש', icon: GitBranch, section: 'lineage' },
+  // 🔴 (15.12) העץ הישן (/admin/lineage) הוסתר מהתפריט לבקשת שלמה. המסך עצמו
+  // לא נמחק: הוא נשאר נגיש מהקישור "המסך הקודם של עץ הדורות" שבתוך העץ החדש.
+  { href: '/admin/lineage/new-tree', label: 'עץ הדורות', icon: Trees, section: 'lineage' },
 ]
 
 // "יולדות" — קטגוריית אם מתקפלת עם שני תתי-אגפים
