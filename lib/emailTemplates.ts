@@ -1564,7 +1564,12 @@ export function lineageOrderFixEmail(opts: {
   link: string
   /** 🔴 (03.12) פחות משבעה דורות: לא "רישום שגוי" אלא סדר דורות שאינו מעודכן וחסרים בו דורות. */
   incomplete?: boolean
+  /** 🔴 (15.12) סדר הדורות עובר בדור 2–5 שאינו בקובץ המאושר (lib/outOfRefReason): נדחה עד לתיקון. */
+  invalid?: boolean
+  /** תזכורת — אותו קישור חדש, כותרת "תזכורת". */
+  reminder?: boolean
 }): { subject: string; html: string } {
+  const invalid = !!opts.invalid && !opts.incomplete
   // ⚠️ escapeHtml על שם הנמען: shell() אינו מנקה את body, ושם משפחה עם תו
   // מיוחד היה נשבר או נפתח להזרקה. (נתיב השיתוף הישן משרשר שם גולמי.)
   const body = `
@@ -1572,10 +1577,14 @@ export function lineageOrderFixEmail(opts: {
     <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">
       ${opts.incomplete
         ? 'סדר הדורות שלכם במערכת <strong>אינו מעודכן</strong>: חסרים בו דורות. כדי שנוכל לטפל ברישום, חובה לעדכן ולהשלים את סדר הדורות המלא.'
-        : 'המערכת האוטומטית שלנו זיהתה רישום שגוי ב<strong>סדר הדורות</strong> שלכם.'}
+        : invalid
+          ? 'רישום <strong>סדר הדורות</strong> שלכם במערכת <strong>אינו תקין</strong>. עליכם לתקן מחדש את סדר הדורות, דור אחר דור עד לרבינו החתם סופר.'
+          : 'המערכת האוטומטית שלנו זיהתה רישום שגוי ב<strong>סדר הדורות</strong> שלכם.'}
     </p>
     <p style="margin:0 0 16px;color:#0f172a;font-size:15px;line-height:1.8;font-weight:700;">
-      שימו לב: עד לתיקון סדר הדורות הנכון, דור אחר דור עד לרבינו החתם סופר, לא נוכל לאשר את רישומכם באיגוד הצאצאים.
+      ${invalid
+        ? 'שימו לב: כל עוד סדר הדורות לא יתוקן, לא תוכלו להיכנס למערכת ולקבל הטבות.'
+        : 'שימו לב: עד לתיקון סדר הדורות הנכון, דור אחר דור עד לרבינו החתם סופר, לא נוכל לאשר את רישומכם באיגוד הצאצאים.'}
     </p>
     <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">
       בקישור שלהלן יופיעו פרטיכם ושרשרת הדורות כפי שהיא במערכת, ובו יש לתקן את הסדר.
@@ -1593,12 +1602,17 @@ export function lineageOrderFixEmail(opts: {
          כבר קיים. במייל אישי לצאצא הבלוק ההוא היה צורם, ודי בשורה אחת. -->
     <p style="margin:10px 0 0;color:#cbd5e1;font-size:11px;">אין להשיב למייל זה. לפניות: <a href="mailto:igud@chasamsofer.info" style="color:#a5b4fc;text-decoration:none;">igud@chasamsofer.info</a></p>
   `
+  const subject = opts.incomplete ? 'עדכון סדר הדורות — חובה להשלים'
+    : invalid ? 'סדר הדורות אינו תקין — חובה לתקן'
+    : 'תיקון סדר הדורות — איגוד צאצאי החתם סופר'
   return {
-    subject: opts.incomplete ? 'עדכון סדר הדורות — חובה להשלים' : 'תיקון סדר הדורות — איגוד צאצאי החתם סופר',
+    subject: opts.reminder ? `תזכורת: ${subject}` : subject,
     html: shell({
       preheader: opts.incomplete
         ? 'סדר הדורות שלכם אינו מעודכן. עד להשלמתו לא נוכל לאשר את הרישום באיגוד'
-        : 'זוהה רישום שגוי בסדר הדורות. עד לתיקון לא נוכל לאשר את הרישום באיגוד',
+        : invalid
+          ? 'רישום סדר הדורות שלכם אינו תקין. עד לתיקון לא תוכלו להיכנס למערכת ולקבל הטבות'
+          : 'זוהה רישום שגוי בסדר הדורות. עד לתיקון לא נוכל לאשר את הרישום באיגוד',
       accent: '#4f46e5',
       title: 'תיקון סדר הדורות',
       subtitle: 'איגוד צאצאי החתם סופר',

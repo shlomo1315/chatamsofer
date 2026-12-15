@@ -15,10 +15,11 @@
 import { normalizeName } from './lineageChainDiff'
 import { EARLY_DEPTH } from './lineageDeviation'
 import { isTooFewReason } from './minGenerations'
+import { isOutOfRefReason } from './outOfRefReason'
 
 /** האם המשפחה רשאית לתקן כעת את סדר הדורות שלה. */
 export function familyCanEditLineage(status: string | null | undefined, reason?: string | null): boolean {
-  return status === 'pending' || status === 'deep_review' || (status === 'rejected' && isTooFewReason(reason))
+  return status === 'pending' || status === 'deep_review' || (status === 'rejected' && (isTooFewReason(reason) || isOutOfRefReason(reason)))
 }
 
 /** ההודעה למשפחה כשהעריכה נעולה. */
