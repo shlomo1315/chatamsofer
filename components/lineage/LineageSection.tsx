@@ -26,12 +26,14 @@ import { tooFewMessage } from '@/lib/minGenerations'
 export type FamilyChain = { generation: number; name: string; relation?: 'son' | 'son_in_law' | null }[]
 
 /** שורות התצוגה מהשרשרת השמורה — דרך displayChain, כמו בכל המסכים. */
-export function stairsOf(chain: FamilyChain | null | undefined, manual?: string[] | null, failedGen?: number | null): StairGen[] {
+// 🔴 15.12 (שלמה: "תצבע גם אצל המשפחות, חייב שיהיה אחיד לכולם") — colors: צבע כל דור מהשרת,
+// אותו חישוב כמו בניהול (/api/portal/lineage-colors). הדור שנכשל בבדיקה תמיד אדום.
+export function stairsOf(chain: FamilyChain | null | undefined, manual?: string[] | null, failedGen?: number | null, colors?: Record<number, 'green' | 'orange' | 'red'> | null): StairGen[] {
   return displayChain(chain ?? null, null, manual ?? null).map(c => ({
     generation: c.generation,
     name: c.name,
     relation: c.relation ?? null,
-    color: failedGen != null && c.generation === failedGen ? 'red' as const : undefined,
+    color: failedGen != null && c.generation === failedGen ? 'red' as const : (colors?.[c.generation] ?? undefined),
   }))
 }
 
@@ -65,7 +67,18 @@ export function LineageSection({ chain, manual, selfName, failedGen, title, subt
   }
   useEffect(() => { onEditingChange?.(editing) }, [editing, onEditingChange])
 
-  const gens = stairsOf(chain, manual, failedGen)
+  // 🔴 15.12 — צבעי הדורות של המשפחה, מחושבים מחדש בכל שינוי בשרשרת
+  const [colors, setColors] = useState<Record<number, 'green' | 'orange' | 'red'> | null>(null)
+  const chainKey = JSON.stringify(chain ?? null)
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/portal/lineage-colors', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((d: { colors?: Record<number, 'green' | 'orange' | 'red'> } | null) => { if (!cancelled && d?.colors) setColors(d.colors) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [chainKey])
+  const gens = stairsOf(chain, manual, failedGen, colors)
   const names = displayChain(chain ?? null, null)
   // ⚠️ לבורר נטענים רק האבות, בלי הנרשם (האחרון): אחרת הוא נטען כ"אב" ומוסיף את עצמו שוב
   const prefill = prefillForBuilder(names).map(c => ({ name: c.name, relation: rel(c.relation) }))

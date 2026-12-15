@@ -206,3 +206,22 @@ export async function buildBeneficiaryGens(
   const lineageManual = Array.isArray(ben.lineage_manual) ? (ben.lineage_manual as string[]) : []
   return buildMaternityGens({ typedChain, lineagePath, lineageManual, genStatus, approvedRef })
 }
+
+/**
+ * 🔴 15.12 — צבע כל דור של משפחה, לפי מספר הדור, לתצוגה במסכים של המשפחה עצמה
+ * (האזור האישי, טפסי הבקשות, קישור התיקון). אותו חישוב בדיוק כמו בניהול
+ * (buildBeneficiaryGens), כדי שהמשפחה והמזכירות יראו את אותם צבעים.
+ * מחזיר רק מספר דור וצבע — בלי שמות ובלי פרטים נוספים.
+ */
+export async function lineageColorsByGen(
+  db: { from: (t: string) => any }, // eslint-disable-line @typescript-eslint/no-explicit-any
+  beneficiaryId: string,
+): Promise<Record<number, 'green' | 'orange' | 'red'>> {
+  const { data: ben } = await db.from('beneficiaries')
+    .select('lineage_node_id, lineage_chain, lineage_manual')
+    .eq('id', beneficiaryId).maybeSingle()
+  if (!ben) return {}
+  const { getApprovedRefLookup } = await import('@/lib/lineageApprovedRef')
+  const gens = await buildBeneficiaryGens(ben, await getApprovedRefLookup(db))
+  return Object.fromEntries(gens.map(g => [g.generation, g.color]))
+}
