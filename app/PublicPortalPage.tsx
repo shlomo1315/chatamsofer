@@ -34,6 +34,8 @@ import { rel } from '@/lib/lineageChainEdit'
 import { resolveDeepLinkAction } from '@/lib/deepLinkAction'
 import EditableText, { EditProvider } from './EditableText'
 import PersonalArea from '@/components/portal/PersonalArea'
+import RejectedPortalScreen from '@/components/portal/RejectedPortalScreen'
+import type { FamilyChain } from '@/components/lineage/LineageSection'
 import { SCREEN_TARGETS, isPortalScreen } from '@/lib/portalScreens'
 import { sanitizePortalNext, skipLoginHref, type PortalNext } from '@/lib/portalNext'
 import {
@@ -1497,8 +1499,6 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
   const [authCode, setAuthCode] = useState('')
   const [authEmailHint, setAuthEmailHint] = useState('')
   // דגל דחייה + הסיבה, מזוהים כבר בשלב הזיהוי — להצגת מסך הדחייה במסך ה-intro.
-  const [authRejected, setAuthRejected] = useState(false)
-  const [authRejectReason, setAuthRejectReason] = useState('')
   const [authCodeSent, setAuthCodeSent] = useState(false)
   const [authIsSetup, setAuthIsSetup] = useState(false)
   // כניסה עם קוד בשיחה טלפונית (צינתוק המרכזיה)
@@ -2099,8 +2099,6 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
           // נדרש קוד זמני (מייל/טלפון) לפני חשיפת פרטי המוטב — אין יותר סיסמה קבועה
           setPendingAuth({ idType: 'id', id: digits })
           setAuthEmailHint(data.emailHint || '')
-          setAuthRejected(!!data.isRejected)
-          setAuthRejectReason(data.rejectionReason || '')
           setAuthMode('login')
           setPhoneStep(''); setEmailStep(''); setAuthCode('')
           setAuthView(intendedAction.current || portalNextRef.current ? 'login' : 'intro')
@@ -2125,8 +2123,6 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
         if (data.found) {
           setPendingAuth({ idType: 'passport', id: raw })
           setAuthEmailHint(data.emailHint || '')
-          setAuthRejected(!!data.isRejected)
-          setAuthRejectReason(data.rejectionReason || '')
           setAuthMode('login')
           setPhoneStep(''); setEmailStep(''); setAuthCode('')
           setAuthView(intendedAction.current || portalNextRef.current ? 'login' : 'intro')
@@ -2961,7 +2957,6 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
   // קישור mailto ל-igud עם הת"ז (שאיתה התחבר) בשורת הנושא — כדי שהמענה האוטומטי יזהה אוטומטית
   const igudMailto = `mailto:igud@chasamsofer.info?subject=${encodeURIComponent('תעודת זהות ' + (beneficiary?.id_number || pendingAuth?.id || ''))}`
   // מייל המשרד (office) — לבירורי דחייה. נפרד מ-igud (שמשמש לרישום/הטבות).
-  const officeMailto = `mailto:office@chasamsofer.info?subject=${encodeURIComponent('בירור דחיית רישום ' + (beneficiary?.id_number || pendingAuth?.id || ''))}`
 
   // צאצא שטרם אושר — בהגשת הבקשה הראשונה נצרף גם צילומי תעודת זהות (אם עוד לא הועלו).
   //
@@ -4318,31 +4313,9 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
                     </div>
                   </form>
                 ) : authMode === 'login' ? (
-                authRejected ? (
-                /* רשומה שנדחתה — הודעת דחייה כללית כבר בשלב הזיהוי. הסיבה המפורטת
-                   נחשפת רק אחרי כניסה מלאה. אין המשך לשום פעולה. */
-                <div className="flex flex-col items-center text-center gap-4 py-4">
-                  <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center">
-                    <AlertCircle size={34} className="text-red-600" />
-                  </div>
-                  <div className="w-full">
-                    <h2 className="text-xl font-bold text-slate-900 mb-1">הרישום שלכם נדחה</h2>
-                    {authRejectReason.trim() ? (
-                      <div className="mt-3 w-full rounded-2xl border-2 border-red-200 bg-red-50 px-5 py-4 text-right">
-                        <p className="text-xs font-semibold text-red-500 uppercase mb-1">סיבת הדחייה</p>
-                        <p className="text-[15px] font-semibold text-red-900 leading-relaxed whitespace-pre-wrap">{authRejectReason}</p>
-                      </div>
-                    ) : (
-                      <p className="text-sm text-slate-500">לא ניתן להמשיך בהגשת בקשות.</p>
-                    )}
-                  </div>
-                  <p className="text-sm text-slate-500 leading-relaxed">
-                    לבירורים נוספים ניתן לפנות למשרד האיגוד במייל:
-                    <br />
-                    <a href={officeMailto} className="font-semibold text-indigo-600">office@chasamsofer.info</a>
-                  </p>
-                </div>
-                ) : authView === 'intro' ? (
+                /* 🔴 15.12: גם משפחה שנדחתה נכנסת בקוד. אחרי הכניסה: נדחה אוטומטית —
+                   מתקן את סדר הדורות; נדחה ידנית — רואה את הסיבה (RejectedPortalScreen). */
+                authView === 'intro' ? (
                 <div className="flex flex-col gap-4">
                   <div className="flex items-start gap-3">
                     <div className="w-10 h-10 bg-indigo-100 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -5590,40 +5563,28 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
         )}
 
         {/* ─── Step: Dashboard ─── */}
-        {/* ─── צאצא שנדחה: מסך חוסם ───────────────────────────────────────────
-            רשומה שנדחתה (eligibility_status='rejected') אינה יכולה להתקדם לשום
-            פעולה. מוצג מסך דחייה בלבד עם הסיבה שנשמרה, במקום הדשבורד. */}
+        {/* ─── צאצא שנדחה ──────────────────────────────────────────────────────
+            🔴 15.12 (שלמה): נדחה אוטומטית (חסרים דורות / דור 2–5 מחוץ לקובץ) — מתקן
+            כאן את סדר הדורות. נדחה ידנית — "שימו לב, הרישום שלכם נדחה" + הסיבה.
+            ראו components/portal/RejectedPortalScreen. */}
         {step === 'dashboard' && beneficiary && isRejected && (
-          <div className="flex flex-col gap-4">
-            <Card>
-              <div className="flex flex-col items-center text-center gap-4 py-4">
-                <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center">
-                  <AlertCircle size={34} className="text-red-600" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-bold text-slate-900 mb-1">הרישום שלכם נדחה</h2>
-                  <p className="text-sm text-slate-500">לא ניתן להמשיך בהגשת בקשות דרך המערכת.</p>
-                </div>
-                {(beneficiary.rejection_reason ?? '').trim() ? (
-                  <div className="w-full rounded-2xl border-2 border-red-200 bg-red-50 px-5 py-4 text-right">
-                    <p className="text-xs font-semibold text-red-500 uppercase mb-1">סיבת הדחייה</p>
-                    <p className="text-[15px] font-semibold text-red-900 leading-relaxed whitespace-pre-wrap">
-                      {beneficiary.rejection_reason}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="w-full rounded-2xl border-2 border-red-200 bg-red-50 px-5 py-4 text-center">
-                    <p className="text-[15px] font-semibold text-red-900">הרישום נדחה. לפרטים נוספים ניתן לפנות למשרד.</p>
-                  </div>
-                )}
-                <p className="text-sm text-slate-500 leading-relaxed">
-                  לבירורים נוספים ניתן לפנות למשרד האיגוד במייל:
-                  <br />
-                  <a href={igudMailto} className="font-semibold text-indigo-600">igud@chasamsofer.info</a>
-                </p>
-              </div>
-            </Card>
-          </div>
+          <Card>
+            <RejectedPortalScreen
+              rejectionReason={beneficiary.rejection_reason}
+              chain={beneficiary.lineage_chain as FamilyChain | null | undefined}
+              manual={beneficiary.lineage_manual as string[] | null | undefined}
+              selfName={fixSelfName}
+              mailto={igudMailto}
+              mail="igud@chasamsofer.info"
+              onFixed={() => {
+                // התיקון שינה את הסטטוס (ממתין / בדיקת המשרד) — טוענים מחדש ונכנסים לאזור הרגיל.
+                fetch('/api/portal/session', { cache: 'no-store' })
+                  .then(r => (r.ok ? r.json() : null))
+                  .then(d => { if (d?.ok && d.beneficiary) setBeneficiary(d.beneficiary) })
+                  .catch(() => {})
+              }}
+            />
+          </Card>
         )}
 
         {showEmailVerifyModal && beneficiary && (
