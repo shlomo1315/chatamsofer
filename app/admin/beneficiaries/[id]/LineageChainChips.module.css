@@ -170,6 +170,8 @@
 .fixcancel{min-height:46px;padding:0 20px;border-radius:12px;border:1.5px solid #e7e5e4;background:#fff;color:#57534e;font-weight:700;cursor:pointer}
 .fixerr{margin:12px 0 0;padding:10px 14px;border-radius:10px;background:#fef1f1;border:1px solid #f08a8a;color:#b91c1c;font-size:14px}
 .fixok{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:#ecfdf3;border:1px solid #86c99e;color:#15803d;font-size:14px;font-weight:600}
+/* 🔴 15.12 — משפחה מאושרת: במקום כפתור התיקון, הסבר שסדר הדורות נעול (LineageSection) */
+.fixlock{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:10px;border:1.5px solid #86c99e;background:#ecfdf3;color:#15803d;font-weight:700;font-size:13.5px;line-height:1.4;max-width:420px}
 
 /* 🔴 02.12 — מצב עריכה (LineageStairs editing): שדות וכפתורים בתוך השורה, ולכן הגובה גמיש.
    הקו בין הדורות עובר כקו רציף אחד לאורך כל העיגולים, במקום הקטעים המחושבים לפי גובה קבוע. */

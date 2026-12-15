@@ -12,19 +12,19 @@
 //
 // שני מסלולים:
 //   saveChainByStaff — מזכירות/מנהל. מוחל מיד, הסטטוס לא משתנה.
-//   saveChainFromLink — קישור התיקון. מוחל מיד רק כש-5 הדורות הראשונים
-//     תואמים את הקובץ המאושר (כמו עד היום); אחרת, וגם במצב מעורפל, נכנס
-//     לתור הצוות. אחרי החלה הכרטסת חוזרת ל"ממתין לאישור ראשוני".
+//   saveFamilyChain — המשפחה עצמה (האזור האישי, טפסי הבקשה, קישור התיקון).
+//     הכללים ב-lib/familyLineageEdit (15.12). saveChainFromLink עוטפת אותה.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { earlyGenerationsCheck } from './lineageFixApply'
 import { EARLY_DEPTH } from './lineageDeviation'
-import { chainHasGap, statusAfterFix, type ChainNode } from './lineageChainHealth'
+import { chainHasGap, type ChainNode } from './lineageChainHealth'
 import type { ApprovedRefTreeLookup } from './lineageApprovedRef'
 import type { ChainStep } from './lineageChainEdit'
 import type { GateInput, GateResult } from './earlyLineageGate'
 import { generationsStatus, registrantGeneration, tooFewGenerations, tooFewReason } from './minGenerations'
-import { FIX_PENDING_PREFIX, FIX_MISMATCH_PREFIX } from './earlyLineageGate'
+import { FIX_PENDING_PREFIX, FIX_MISMATCH_PREFIX, isAutoDeepReason } from './earlyLineageGate'
+import { familyCanEditLineage, familyEditLockedMessage, earlyGenerationsTouched, familyEarlyEditReason, isFamilyEarlyEditReason } from './familyLineageEdit'
 
 type ApplyChain = (admin: SupabaseClient, beneficiaryId: string, chain: ChainStep[]) => Promise<{ createdNodes: number; movedTo: string | null }>
 type TreeNode = ChainNode & { name: string; relation?: string | null }
@@ -70,7 +70,7 @@ export async function exclusiveSuffixStart(
 export type SaveResult =
   | { ok: true; applied: true; chain: unknown[]; status?: string }
   | { ok: true; applied: false; reason: string; status?: string }
-  | { ok: false; error: string }
+  | { ok: false; error: string; locked?: boolean }
 
 // הקידומות FIX_PENDING_PREFIX ו-FIX_MISMATCH_PREFIX מוגדרות ב-earlyLineageGate
 // (כדי ש-isAutoDeepReason יכיר אותן בלי תלות מעגלית), ומיוצאות מכאן כמו קודם.
@@ -260,51 +260,62 @@ export function earlyOk(chain: ChainStep[], approved: ApprovedRefTreeLookup): { 
   return { ok: true }
 }
 
-/** סיבת התור כשהמשפחה כבר מאושרת: התיקון מחכה למנהל. */
+/** @deprecated 15.12: משפחה מאושרת כבר לא שולחת תיקון (familyCanEditLineage). נשאר לתאימות. */
 export const APPROVED_FAMILY_REASON = 'המשפחה מאושרת — התיקון ממתין לאישור מנהל'
 
-export async function saveChainFromLink(
-  admin: SupabaseClient, deps: SaveDeps, inv: LinkInvite, chain: ChainStep[], approved: ApprovedRefTreeLookup,
+/** מי שולח את התיקון — המשפחה עצמה, מהאזור האישי או מהקישור האישי. */
+export interface FamilyFixSource {
+  beneficiary_id: string
+  token: string | null
+  root_node_id: string | null
+  recipient_name: string | null
+  source: 'portal_editor' | 'lineage_link_editor'
+}
+
+/**
+ * 🔴 15.12 (שלמה) — שמירת תיקון של המשפחה עצמה. *הנתיב היחיד* לכל המסכים של
+ * המשפחה: האזור האישי, טפסי הבקשה, וקישור התיקון. הכללים ב-lib/familyLineageEdit:
+ *   • נעול למשפחה מאושרת (ולכל סטטוס שאינו ממתין / בדיקה מעמיקה).
+ *   • התיקון נכנס מיד דרך העץ.
+ *   • נגע באחד מחמשת הדורות הראשונים → בדיקה מעמיקה (רק מנהל משחרר).
+ *     לא נגע → ממתין לאישור, אם השער הרגיל עובר (קובץ מאושר, דילוג, 7 דורות).
+ *   • רק מצב מעורפל באמת (שני צמתים כפולים ואף אחד מהם אינו המסלול של
+ *     המשפחה) נכנס לתור המזכירות.
+ * staffReviewed — מנהל שמחיל תיקון שהמשפחה שלחה ("בדוק שוב"): לא נעול, וכלל
+ * חמשת הדורות לא חל (המנהל הוא הבדיקה).
+ */
+export async function saveFamilyChain(
+  admin: SupabaseClient, deps: SaveDeps, who: FamilyFixSource, chain: ChainStep[], approved: ApprovedRefTreeLookup,
+  opts: { staffReviewed?: boolean } = {},
 ): Promise<SaveResult> {
-  const ben = await loadBen(admin, inv.beneficiary_id)
+  const ben = await loadBen(admin, who.beneficiary_id)
   if (!ben) return { ok: false, error: 'הכרטסת לא נמצאה' }
+  if (!opts.staffReviewed && !familyCanEditLineage(ben.eligibility_status, ben.deep_review_reason)) {
+    return { ok: false, error: familyEditLockedMessage(ben.eligibility_status), locked: true }
+  }
 
   const queue = async (reason: string): Promise<SaveResult> => {
     const text = `בקשת תיקון סדר דורות (לא הוחלה אוטומטית — ${reason}):\n`
       + chain.map(c => `דור ${c.generation}: ${c.name}${c.relation ? ` (${c.relation === 'son' ? 'בן' : 'חתן'})` : ''}`).join('\n')
     const { error } = await admin.from('lineage_review_suggestions').insert({
-      token: inv.token, root_node_id: inv.root_node_id, kind: 'note', node_id: ben.lineage_node_id,
+      token: who.token, root_node_id: who.root_node_id ?? ben.lineage_node_id, kind: 'note', node_id: ben.lineage_node_id,
       beneficiary_id: ben.id,
-      payload: { text, chain, chain_before: ben.lineage_chain ?? null, source: 'lineage_link_editor' },
-      reviewer_name: inv.recipient_name, status: 'pending',
+      payload: { text, chain, chain_before: ben.lineage_chain ?? null, source: who.source },
+      reviewer_name: who.recipient_name, status: 'pending',
     })
     if (error) return { ok: false, error: 'שמירת הבקשה נכשלה. אנא נסו שוב.' }
-    // 🔴 (29.11, החלטת שלמה) רק תיקון שבו 5 הדורות הראשונים נבחרו מהקובץ המאושר
-    // מעביר לאישור ראשוני. תיקון שלא תואם משאיר את התיק בבדיקה מעמיקה, והסיבה
-    // מתעדכנת לדור שנכשל ולשם שהוקלד — כדי שאפשר יהיה לענות למשפחה מה לתקן
-    // (מסך "בדוק מצב תיקון", lib/lineageFixRecheck). הסטטוס עצמו לא משתנה.
     if (ben.eligibility_status === 'deep_review') {
       await admin.from('beneficiaries').update({ deep_review_reason: `${FIX_MISMATCH_PREFIX}: ${reason}` }).eq('id', ben.id)
     }
     await deps.logActivity(admin, {
       action: 'lineage_review_queued', entityType: 'beneficiary', entityId: ben.id,
       details: {
-        token: inv.token, source: 'lineage_link_editor', reason, proposed_chain: chain,
+        token: who.token, source: who.source, reason, proposed_chain: chain,
         before: { chain: ben.lineage_chain ?? null, node_id: ben.lineage_node_id, eligibility_status: ben.eligibility_status },
         after: { eligibility_status: ben.eligibility_status },
       },
     }).catch(() => {})
     return { ok: true, applied: false, reason }
-  }
-
-  // 🔴 15.12 (שלמה): "כל עוד הוא ממתין לאישור — שיוכל מיד לתקן וזה יתעדכן מיד".
-  // משפחה מאושרת: התיקון הוא בקשה לאישור מנהל, והשרשרת המאושרת לא משתנה.
-  // כל משפחה אחרת: התיקון נכנס מיד, גם כשדור 2–5 אינו תואם את הקובץ המאושר.
-  // אז השער שלמטה מעביר לבדיקה מעמיקה עם הסיבה המדויקת (הדור באדום), במקום
-  // בקשה נפרדת שמוצגת בכרטסת כשרשרת נוספת.
-  if (ben.eligibility_status === 'approved') {
-    const early = earlyOk(chain, approved)
-    return queue(early.ok ? APPROVED_FAMILY_REASON : mismatchReason(chain, early.generation))
   }
 
   let out
@@ -319,34 +330,55 @@ export async function saveChainFromLink(
     const text = 'המשפחה סימנה בן/חתן שונה מהרשום בעץ (צומת משותף, לא עודכן אוטומטית):\n'
       + out.conflicts.map(c => `דור ${c.generation}: ${c.name}: ${label(c.relation)} (בעץ: ${label(c.current)})`).join('\n')
     await admin.from('lineage_review_suggestions').insert({
-      token: inv.token, root_node_id: inv.root_node_id, kind: 'note', node_id: out.nodeId,
+      token: who.token, root_node_id: who.root_node_id ?? out.nodeId, kind: 'note', node_id: out.nodeId,
       beneficiary_id: ben.id,
-      payload: { text, chain, chain_before: ben.lineage_chain ?? null, source: 'lineage_link_editor' },
-      reviewer_name: inv.recipient_name, status: 'pending',
+      payload: { text, chain, chain_before: ben.lineage_chain ?? null, source: who.source },
+      reviewer_name: who.recipient_name, status: 'pending',
     })
   }
-  // 🔴 כמו רישום חדש (החלטה 11.10) — חוזר לאישור ראשוני, או לבדיקה מעמיקה כשיש
-  // דילוג או כשהשער המלא נכשל. deep_review_reason מתעדכן תמיד: קודם נשארה
-  // הסיבה הישנה (או ריקה) גם אחרי שהמשפחה תיקנה.
+
+  // ── לאן המשפחה עוברת ──
   const gate = deps.gate
     ? await deps.gate(admin, { lineage_node_id: out.nodeId, lineage_chain: out.chain, lineage_manual: [] }, approved)
     : null
-  // 🔴 שבעה דורות לפחות: תיקון שנשאר בפחות משבעה לא משתחרר. נשאר בבדיקה מעמיקה
-  // עם הסיבה הנכונה (לא נדחה אוטומטית: הצוות מחליט).
   const generation = registrantGeneration(out.chain)
   const tooFew = tooFewGenerations(generation)
-  const status = statusAfterFix(out.gap || !!gate?.deep || tooFew)
-  const reason = status !== 'deep_review' ? null
-    : tooFew ? tooFewReason(generation as number)
-    : (gate?.reason ?? 'דילוג דורות')
+  // 🔴 נגיעה בחמשת הדורות הראשונים: שם/צומת אחר, או בן/חתן אחר (גם כשנכנס לתור כסותר).
+  const touched = opts.staffReviewed ? null
+    : earlyGenerationsTouched(ben.lineage_chain, out.chain, chain)
+      ?? (out.conflicts.find(c => c.generation <= EARLY_DEPTH)?.generation ?? null)
+  const prevReason = ben.deep_review_reason ?? null
+  const wasDeep = ben.eligibility_status === 'deep_review'
+  // ⚠️ נגיעה קודמת שעוד לא נבדקה לא נמחקת בתיקון נוסף; גם הערה שהמזכירות הקלידה נשארת.
+  const holdPrev = wasDeep && !!prevReason && !opts.staffReviewed
+    && (isFamilyEarlyEditReason(prevReason) || !isAutoDeepReason(prevReason))
+  const reason: string | null =
+    tooFew ? tooFewReason(generation as number)
+    : touched != null ? familyEarlyEditReason(touched, gate?.deep ? gate.reason : null)
+    : gate?.deep ? (gate.reason ?? 'בדיקה מעמיקה')
+    : holdPrev ? prevReason
+    : out.gap ? 'דילוג דורות'
+    : null
+  const status = reason ? 'deep_review' : 'pending'
   await admin.from('beneficiaries').update({ eligibility_status: status, deep_review_reason: reason }).eq('id', ben.id)
   await deps.logActivity(admin, {
     action: 'lineage_review_applied', entityType: 'beneficiary', entityId: ben.id,
     details: {
-      token: inv.token, source: 'lineage_link_editor',
+      token: who.token, source: who.source, touched_generation: touched,
       before: { chain: ben.lineage_chain ?? null, node_id: ben.lineage_node_id, eligibility_status: ben.eligibility_status },
-      after: { chain: out.chain, node_id: out.nodeId, eligibility_status: status },
+      after: { chain: out.chain, node_id: out.nodeId, eligibility_status: status, reason },
     },
   }).catch(() => {})
   return { ok: true, applied: true, chain: out.chain, status }
+}
+
+/** קישור התיקון — אותה שמירה בדיוק (saveFamilyChain). */
+export async function saveChainFromLink(
+  admin: SupabaseClient, deps: SaveDeps, inv: LinkInvite, chain: ChainStep[], approved: ApprovedRefTreeLookup,
+  opts: { staffReviewed?: boolean } = {},
+): Promise<SaveResult> {
+  return saveFamilyChain(admin, deps, {
+    beneficiary_id: inv.beneficiary_id, token: inv.token || null, root_node_id: inv.root_node_id,
+    recipient_name: inv.recipient_name, source: 'lineage_link_editor',
+  }, chain, approved, opts)
 }

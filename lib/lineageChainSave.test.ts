@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { saveChainByStaff, saveChainFromLink, earlyOk, mismatchReason, type SaveDeps, APPROVED_FAMILY_REASON } from './lineageChainSave'
+import { saveChainByStaff, saveChainFromLink, earlyOk, mismatchReason, type SaveDeps } from './lineageChainSave'
+import { familyEarlyEditReason } from './familyLineageEdit'
+import { tooFewReason } from './minGenerations'
 import { ROOT_NAME, type ChainStep } from './lineageChainEdit'
 
 type Node = { id: string; parent_id: string | null; generation: number; name: string; relation?: string | null }
@@ -114,15 +116,16 @@ describe('saveChainByStaff — מזכירות ומנהל', () => {
 describe('saveChainFromLink — קישור התיקון', () => {
   const inv = { token: 't1', root_node_id: 'r', recipient_name: 'חיה', beneficiary_id: 'b1' }
 
-  it('5 דורות תקינים — מוחל מיד, חוזר לאישור ראשוני, סימון שסותר צומת משותף לא נדרס ונכנס לתור', async () => {
-    const { db, updates, inserts } = fakeDb(BEN)
+  // 🔴 15.12: סימון בן/חתן אחר בדור 3 = נגיעה בחמשת הדורות הראשונים → בדיקה מעמיקה
+  it('בן/חתן אחר בדור 3 — מוחל מיד, הסימון לא נדרס ונכנס לתור, והמשפחה עוברת לבדיקה מעמיקה', async () => {
+    const { db, updates, inserts } = fakeDb({ ...BEN, lineage_chain: chain('א', 'ב', 'ג', 'ד', 'ה') })
     const c = chain('א', 'ב', 'ג', 'ד', 'ה', 'ו')
     c[2].relation = 'son_in_law'
     const tree7: Node[] = [...TREE, { id: 'n7', parent_id: 'n6', generation: 7, name: 'ו', relation: 'son' }]
     const res = await saveChainFromLink(db, deps(tree7, 'n7'), inv, c, approvedAll)
-    expect(res).toMatchObject({ ok: true, applied: true, status: 'pending' })
+    expect(res).toMatchObject({ ok: true, applied: true, status: 'deep_review' })
     expect(updates.some(u => u.table === 'lineage_nodes')).toBe(false)
-    expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'pending', deep_review_reason: null }, id: 'b1' })
+    expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'deep_review', deep_review_reason: familyEarlyEditReason(3) }, id: 'b1' })
     expect(inserts).toHaveLength(1)
     expect(inserts[0].table).toBe('lineage_review_suggestions')
     expect(String(inserts[0].row.payload && (inserts[0].row.payload as { text: string }).text)).toContain('דור 3: ב: חתן (בעץ: בן)')
@@ -185,25 +188,29 @@ describe('saveChainFromLink — קישור התיקון', () => {
     })
   })
 
-  // 🔴 15.12 (שלמה): משפחה מאושרת — תיקון הוא בקשה לאישור מנהל. כל משפחה אחרת — נכנס מיד.
-  it('משפחה מאושרת, דור מוקדם שאינו בקובץ המאושר — נכנס לתור הצוות עם השרשרת, בלי החלה', async () => {
-    const { db, inserts } = fakeDb({ ...BEN, eligibility_status: 'approved' })
-    const d = deps(TREE, 'n6')
-    const res = await saveChainFromLink(db, d, inv, chain('א', 'שגוי', 'ג', 'ד', 'ה'), (n) => n !== 'שגוי')
-    expect(res).toMatchObject({ ok: true, applied: false })
-    expect(d.applyChain).not.toHaveBeenCalled()
-    expect(inserts[0].table).toBe('lineage_review_suggestions')
-    expect(inserts[0].row).toMatchObject({ token: 't1', beneficiary_id: 'b1', kind: 'note', status: 'pending' })
-    expect((inserts[0].row.payload as { chain: ChainStep[] }).chain).toHaveLength(6)
-  })
-
-  it('משפחה מאושרת, תיקון תקין — גם הוא בקשה לאישור מנהל, והסטטוס לא משתנה', async () => {
-    const { db, updates } = fakeDb({ ...BEN, eligibility_status: 'approved' })
+  // 🔴 15.12 (שלמה): "ברגע שאישרנו משפחה — אין לה אפשרות לערוך". לא נשמר כלום, גם לא בקשה.
+  it('משפחה מאושרת — נעול: שום דבר לא נשמר, לא בעץ ולא בתור', async () => {
+    const { db, updates, inserts } = fakeDb({ ...BEN, eligibility_status: 'approved' })
     const d = deps(TREE, 'n6')
     const res = await saveChainFromLink(db, d, inv, chain('א', 'ב', 'ג', 'ד', 'ה'), approvedAll)
-    expect(res).toMatchObject({ ok: true, applied: false, reason: APPROVED_FAMILY_REASON })
+    expect(res).toMatchObject({ ok: false, locked: true })
     expect(d.applyChain).not.toHaveBeenCalled()
-    expect(updates.some(u => 'eligibility_status' in u.row)).toBe(false)
+    expect(updates).toHaveLength(0)
+    expect(inserts).toHaveLength(0)
+  })
+
+  it('נדחתה מסיבה אחרת — נעול; נדחתה רק כי חסרים דורות — רשאית להשלים', async () => {
+    const a = fakeDb({ ...BEN, eligibility_status: 'rejected', deep_review_reason: 'אין ייחוס' })
+    expect(await saveChainFromLink(a.db, deps(TREE, 'n6'), inv, chain('א', 'ב', 'ג', 'ד', 'ה'), approvedAll)).toMatchObject({ ok: false, locked: true })
+    const b = fakeDb({ ...BEN, eligibility_status: 'rejected', deep_review_reason: tooFewReason(5) })
+    expect(await saveChainFromLink(b.db, deps(TREE, 'n6'), inv, chain('א', 'ב', 'ג', 'ד', 'ה'), approvedAll)).toMatchObject({ ok: true, applied: true })
+  })
+
+  it('מנהל שמחיל תיקון של המשפחה (בדוק שוב) — לא נעול, וכלל חמשת הדורות לא חל', async () => {
+    const { db, updates } = fakeDb({ ...BEN, eligibility_status: 'deep_review', deep_review_reason: 'דור 2–5 אינו בקובץ המאושר (דור 3)' })
+    const res = await saveChainFromLink(db, { ...deps(TREE, 'n6'), gate: vi.fn(async () => ({ deep: false, finding: null, unknown: false, reason: null })) }, inv, chain('א', 'ב', 'ג', 'ד', 'ה'), approvedAll, { staffReviewed: true })
+    expect(res).toMatchObject({ ok: true, applied: true, status: 'pending' })
+    expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'pending', deep_review_reason: null }, id: 'b1' })
   })
 
   it('בבדיקה מעמיקה, תיקון שלא תואם לקובץ המאושר — נכנס מיד, בלי בקשה נפרדת, ונשאר בבדיקה מעמיקה', async () => {
@@ -342,7 +349,7 @@ describe('תיקון שם בדור קיים וחישוב מחדש של הבדי�
 
   // 🔴 03.12 ערב: דור 6 כבר לא נדחה ולא נשאר בבדיקה מעמיקה — חוזר לממתין לאישור ראשוני.
   it('קישור: תיקון שמגיע לדור 6 — חוזר לממתין לאישור ראשוני', async () => {
-    const { db, updates } = fakeDb({ ...BEN, lineage_node_id: 'n6', eligibility_status: 'deep_review' })
+    const { db, updates } = fakeDb({ ...BEN, lineage_chain: chain('א', 'ב', 'ג', 'ד'), lineage_node_id: 'n6', eligibility_status: 'deep_review' })
     const res = await saveChainFromLink(db, { ...deps(TREE, 'n6'), gate: pass }, inv, chain('א', 'ב', 'ג', 'ד', 'ה'), approvedAll)
     expect(res).toMatchObject({ ok: true, applied: true, status: 'pending' })
     expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'pending', deep_review_reason: null }, id: 'b1' })
@@ -359,5 +366,55 @@ describe('תיקון שם בדור קיים וחישוב מחדש של הבדי�
     const res = await saveChainFromLink(db, { ...deps(SALZ, 'n7'), gate: fail('דילוג דורות (דור 7)') }, inv, chain('א', 'ב', 'ג', 'ד', 'ה', NEW), approvedAll)
     expect(res).toMatchObject({ ok: true, applied: true, status: 'deep_review' })
     expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'deep_review', deep_review_reason: 'דילוג דורות (דור 7)' }, id: 'b1' })
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🔴 15.12 (שלמה) — הכללים של תיקון המשפחה: נגעה בחמשת הדורות הראשונים → בדיקה
+// מעמיקה; לא נגעה → ממתין לאישור. המקרה המקורי: משפחה הוסיפה שמות נשים
+// בדורות 6–8 בלבד.
+// ─────────────────────────────────────────────────────────────────────────────
+describe('תיקון המשפחה — חמשת הדורות הראשונים', () => {
+  const inv = { token: 't1', root_node_id: 'r', recipient_name: 'משפחת בדיקה', beneficiary_id: 'b1' }
+  const pass = vi.fn(async () => ({ deep: false, finding: null, unknown: false, reason: null }))
+  const T8: Node[] = [...TREE,
+    { id: 'n7', parent_id: 'n6', generation: 7, name: 'ו', relation: 'son_in_law' },
+    { id: 'n8', parent_id: 'n7', generation: 8, name: 'ז', relation: 'son' }]
+  const saved = chain('א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז')
+
+  it('ממתין לאישור, שינוי רק בדורות 6 ומטה — נכנס מיד ונשאר ממתין לאישור', async () => {
+    const { db, updates } = fakeDb({ ...BEN, lineage_chain: saved, lineage_node_id: 'n8' })
+    const c = chain('א', 'ב', 'ג', 'ד', 'ה', 'ו ומרת רבקה', 'ז')
+    const res = await saveChainFromLink(db, { ...deps(T8, 'n8'), gate: pass }, inv, c, approvedAll)
+    expect(res).toMatchObject({ ok: true, applied: true, status: 'pending' })
+    expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'pending', deep_review_reason: null }, id: 'b1' })
+  })
+
+  it('בבדיקה מעמיקה בגלל הקובץ, תיקון שלא נוגע בדורות 2–5 והשער עובר — משתחרר לממתין', async () => {
+    const { db, updates } = fakeDb({ ...BEN, lineage_chain: saved, lineage_node_id: 'n8', eligibility_status: 'deep_review', deep_review_reason: tooFewReason(6) })
+    await saveChainFromLink(db, { ...deps(T8, 'n8'), gate: pass }, inv, chain('א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז'), approvedAll)
+    expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'pending', deep_review_reason: null }, id: 'b1' })
+  })
+
+  it('ממתין לאישור, שינה את דור 4 — בדיקה מעמיקה גם כשהשער עובר', async () => {
+    const tree: Node[] = [...TREE.slice(0, 4), { id: 'x4', parent_id: 'n3', generation: 4, name: 'ג-אחר', relation: 'son' },
+      { id: 'x5', parent_id: 'x4', generation: 5, name: 'ד', relation: 'son' }, { id: 'x6', parent_id: 'x5', generation: 6, name: 'ה', relation: 'son' },
+      { id: 'x7', parent_id: 'x6', generation: 7, name: 'ו', relation: 'son' }]
+    const { db, updates } = fakeDb({ ...BEN, lineage_chain: saved, lineage_node_id: 'n8' })
+    const res = await saveChainFromLink(db, { ...deps(tree, 'x7'), gate: pass }, inv, chain('א', 'ב', 'ג-אחר', 'ד', 'ה', 'ו'), approvedAll)
+    expect(res).toMatchObject({ ok: true, applied: true, status: 'deep_review' })
+    expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'deep_review', deep_review_reason: familyEarlyEditReason(4) }, id: 'b1' })
+  })
+
+  it('נגיעה קודמת שעוד לא נבדקה — תיקון נוסף בדור 7 בלבד לא משחרר', async () => {
+    const { db, updates } = fakeDb({ ...BEN, lineage_chain: saved, lineage_node_id: 'n8', eligibility_status: 'deep_review', deep_review_reason: familyEarlyEditReason(4) })
+    await saveChainFromLink(db, { ...deps(T8, 'n8'), gate: pass }, inv, chain('א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז'), approvedAll)
+    expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'deep_review', deep_review_reason: familyEarlyEditReason(4) }, id: 'b1' })
+  })
+
+  it('הערה שהמזכירות הקלידה — תיקון של המשפחה לא מוחק אותה ולא משחרר', async () => {
+    const { db, updates } = fakeDb({ ...BEN, lineage_chain: saved, lineage_node_id: 'n8', eligibility_status: 'deep_review', deep_review_reason: 'לבדוק מול הרב' })
+    await saveChainFromLink(db, { ...deps(T8, 'n8'), gate: pass }, inv, chain('א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז'), approvedAll)
+    expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'deep_review', deep_review_reason: 'לבדוק מול הרב' }, id: 'b1' })
   })
 })
