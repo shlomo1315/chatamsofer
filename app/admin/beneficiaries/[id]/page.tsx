@@ -29,7 +29,7 @@ import BeneficiaryActions from './BeneficiaryActions'
 import StatusControl from './StatusControl'
 import ReturnedFixesBanner from './ReturnedFixesBanner'
 import LineageAlertModal from './LineageAlertModal'
-import LineageCardView from './LineageCardView'
+import FamilyLineageBlock from './FamilyLineageBlock'
 import DocumentsManager from './DocumentsManager'
 import LineageReliabilityPanel from './LineageReliabilityPanel'
 import LineageReliabilityHeaderButton from './LineageReliabilityHeaderButton'
@@ -38,7 +38,7 @@ import LineageFaultButton from '../LineageFaultButton'
 import BeneficiaryMailThread from './BeneficiaryMailThread'
 import InquiryPanel from './InquiryPanel'
 import { pathToRoot, NODE_SELECT, type TreeNodeRow } from '@/lib/lineageSync'
-import { nodeIsSelf } from '@/lib/beneficiaryNode'
+import { withSelfGen } from '@/lib/lineageSelfGen'
 import EmailRow from './EmailRow'
 import ChildrenTable from './ChildrenTable'
 import ChildrenTabPanel from './ChildrenTabPanel'
@@ -53,7 +53,6 @@ import { earlyLineageGate, isAutoDeepReason, loadApprovedRefStrict } from '@/lib
 import { isFamilyEarlyEditReason } from '@/lib/familyLineageEdit'
 import { isChildMarried, isChildSingle } from '@/lib/childDuplicateMessage'
 import { babiesOf } from '@/lib/babyNames'
-import { MIN_GENERATIONS } from '@/lib/minGenerations'
 
 // ⚡ עמודות מפורשות במקום select('*'). שתי סיבות:
 //
@@ -692,77 +691,27 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
               : genColorByRef(c.generation, c.name, genStatus.get(c.generation) ?? null, sourceRef),
           }
         })
-        let selfIsNode = false
         // אם משום מה אין דור 1 כלל בשרשרת — מוסיפים אותו בראש (החתם סופר קבוע).
         if (!gens.some(g => g.generation === 1)) {
           gens.unshift({ generation: 1, name: CHATAM_SOFER, status: 'verified', relation: null })
         }
-        // הצאצא *עצמו* — הנרשם — מתווסף כדור אחרון, כדי שסדר הדורות יסתיים בו
-        // ("עד אליו כולל אותו").
-        //
-        // 🔴 מותנה, ולא תמיד. ההנחה המקורית הייתה שהנרשם לעולם אינו צומת בעץ
-        // ("העץ הוא של האבות, ו-lineage_node_id מצביע לאב האחרון"). ההנחה הזו
-        // חדלה להיות נכונה כש-ensureBeneficiaryNode נכנס: מאז *לכל* נרשם יש
-        // צומת משלו, ו-lineage_node_id מצביע עליו ולא על אביו. השרשרת כבר
-        // מסתיימת בנרשם, וההוספה חסרת התנאי הוסיפה אותו פעם שנייה — דור אחרון
-        // כפול בכל כרטסת, שנראה כמו כפילות בנתונים ואינו כזה.
-        //
-        // ⚠️ הזיהוי מבני קודם כול: ת"ז הצומת מול ת"ז הכרטסת. השוואת שמות נשברת
-        // על הבדל של אות אחת בין הניסוח בעץ לכרטסת ("חנה רחל" מול "מנה רחל"),
-        // וזה בדיוק המצב שהתגלה בשטח. nodeIsSelf נשאר כרשת גיבוי לצמתים ותיקים
-        // שטרם סומנה עליהם ת"ז.
-        {
-          const terminal = pathNodes.find(n => n.id === beneficiary.lineage_node_id) ?? null
-          const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '')
-          const benDigits = digits(beneficiary.id_number)
-          const alreadyEndsWithSelf = !!terminal && (
-            (!!benDigits && digits((terminal as { id_number?: string | null }).id_number) === benDigits) ||
-            nodeIsSelf(
-              {
-                id: beneficiary.id,
-                id_number: beneficiary.id_number,
-                full_name: beneficiary.full_name,
-                spouse_name: beneficiary.spouse_name,
-                family_name: beneficiary.family_name,
-                lineage_chain: beneficiary.lineage_chain,
-              },
-              terminal.name,
-            )
-          )
-
-          selfIsNode = alreadyEndsWithSelf
-          if (!alreadyEndsWithSelf) {
-            const lastGen = gens.length ? Math.max(...gens.map(g => g.generation)) : 1
-            const fam = (beneficiary.family_name ?? '').trim()
-            const husband = (beneficiary.full_name ?? '').trim()
-            const wife = (beneficiary.spouse_name ?? '').trim()
-            const selfName = [fam, [husband, wife].filter(Boolean).join(' ו')].filter(Boolean).join(' ') || husband || 'הצאצא'
-            // ⚠️ כתום (pending) — הצאצא עצמו עדיין לא מאושר בעץ הדורות. הוא הנרשם,
-            // ואישורו נעשה בנפרד; צביעתו כחול (verified) הייתה מטעה כאילו אושר.
-            gens.push({ generation: lastGen + 1, name: selfName, status: 'pending', relation: null })
-          }
-        }
+        // 🔴 הנרשם עצמו בסוף הסדר — אותו חישוב כמו בכרטסת היולדת (lib/lineageSelfGen).
+        const terminal = pathNodes.find(n => n.id === beneficiary.lineage_node_id) ?? null
+        const withSelf = withSelfGen(gens, {
+          id: beneficiary.id, id_number: beneficiary.id_number, full_name: beneficiary.full_name,
+          spouse_name: beneficiary.spouse_name, family_name: beneficiary.family_name, lineage_chain: beneficiary.lineage_chain,
+        }, terminal ? { name: terminal.name, id_number: (terminal as { id_number?: string | null }).id_number ?? null } : null)
+        gens.splice(0, gens.length, ...withSelf.gens)
+        const selfIsNode = withSelf.selfIsNode
         // ⚡ הצמתים לבורר *אינם* נשלחים יותר כ-prop: קודם כל ~5000 צמתי העץ עברו
         // סריאליזציה ל-HTML ולפיילואד בכל טעינת כרטסת, גם כשהמשתמש בטאב אחר.
         // הבורר מושך עכשיו לבדו את הדור שהוא צריך (/api/admin/lineage/generation).
         // 🔴 עריכה מלאה (שם, בן/חתן, הוספה, מחיקה, סידור) — מאותו סדר שמוצג.
         // 🔴 כלל שבעת הדורות (lib/minGenerations): תיק פתוח עם פחות משבעה דורות
         // (כולל הנרשם) לא אמור לעמוד ב"ממתין". נראה עד 02.12 בלי שום סימן.
-        const selfGen = gens.length ? Math.max(...gens.map(g => g.generation)) : 0
-        const openStatus = !['approved', 'rejected'].includes(String(beneficiary.eligibility_status ?? ''))
-        const shortChain = openStatus && selfGen > 0 && selfGen < MIN_GENERATIONS
         return (
-          <div>
-            {shortChain && (
-              <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-                <p className="font-bold">סדר הדורות קצר: {selfGen} דורות, והמינימום הוא {MIN_GENERATIONS}.</p>
-                <p className="mt-0.5">אין צאצא רשום בדור נמוך מ-{MIN_GENERATIONS}. יש להשלים את הדורות החסרים, או לדחות את התיק עם קישור לתיקון.</p>
-              </div>
-            )}
-            {/* 🌳 15.12 — סדר הדורות + העץ בכל דור + מפת המשפחה (מוקאפ lineage-card-v2).
-                הוסרו לבקשת שלמה: "תיקון סדר הדורות", "שנה שיוך לעץ", "הצג עץ שושלת מלא". */}
-            <LineageCardView beneficiaryId={id} nodeId={beneficiary.lineage_node_id ? String(beneficiary.lineage_node_id) : null} gens={gens} selfIsNode={selfIsNode} />
-          </div>
+          <FamilyLineageBlock beneficiaryId={id} nodeId={beneficiary.lineage_node_id ? String(beneficiary.lineage_node_id) : null}
+            gens={gens} selfIsNode={selfIsNode} eligibilityStatus={beneficiary.eligibility_status} />
         )
       })()}
     </div>

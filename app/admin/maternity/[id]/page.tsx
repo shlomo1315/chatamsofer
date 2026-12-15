@@ -16,7 +16,6 @@ import FamilyApprovalGate from '@/components/admin/FamilyApprovalGate'
 import BeneficiaryNameEditor from '@/components/admin/BeneficiaryNameEditor'
 import MaternityActions from './MaternityActions'
 import MaternityInquiryPanel from './MaternityInquiryPanel'
-import LineageChainEditButton from '@/components/lineage/LineageChainEditButton'
 import AdminReviewAlert from './AdminReviewAlert'
 import { AdminOnly } from '@/components/StaffPermissions'
 import GratitudeTab from './GratitudeTab'
@@ -45,10 +44,11 @@ import BirthCertificatePreview from './BirthCertificatePreview'
 import { isConsecutive } from '@/lib/recoveryRange'
 import DocumentsManager from '@/app/admin/beneficiaries/[id]/DocumentsManager'
 import RecoveryUnlockButton from './RecoveryUnlockButton'
-import LineageTreeToggle from './LineageTreeToggle'
 import FamilyLineageRequests from './FamilyLineageRequests'
 import { loadFamilyLineageRequests } from '@/lib/familyLineageRequests'
-import LineageChainChips, { type ChainGen } from '@/app/admin/beneficiaries/[id]/LineageChainChips'
+import { type ChainGen } from '@/app/admin/beneficiaries/[id]/LineageChainChips'
+import FamilyLineageBlock from '@/app/admin/beneficiaries/[id]/FamilyLineageBlock'
+import { withSelfGen } from '@/lib/lineageSelfGen'
 import { getLineageMap, computeGenStatus, getLineagePath, buildMaternityGens } from '@/lib/maternityLineage'
 import { getApprovedRefLookup } from '@/lib/lineageApprovedRef'
 import WantsChoiceEditor from './WantsChoiceEditor'
@@ -266,8 +266,6 @@ export default async function MaternityDetailPage(
   const canApproveLineage = staff.role === 'admin'
     || roleAllows(staff.role, staff.permissions, 'lineage', 'edit')
   const lineageManual = Array.isArray(ben?.lineage_manual) ? (ben.lineage_manual as string[]) : []
-  // סימונים ידניים (override צבע) — כמו בכרטסת הצאצא
-  const manualMarks = ((ben as { lineage_manual_marks?: Record<string, 'red' | 'green'> } | undefined)?.lineage_manual_marks) ?? {}
   // כל צמתי העץ — לבורר "בחר צומת אחר לדור" (מה-Map הממוטמן, ללא רשת נוספת)
   const lineageNodesArr = isSupabaseConfigured() ? [...(await getLineageMap()).values()] : []
 
@@ -503,24 +501,20 @@ export default async function MaternityDetailPage(
                     <span className="text-xs font-semibold text-slate-500 uppercase">סדר הדורות</span>
                   </div>
                   <FamilyLineageRequests beneficiaryId={ben.id} requests={familyLineageRequests} canApprove={canApproveLineage} />
-                  {/* צ'יפים צבועים לפי סטטוס (ירוק=מאומת / אדום=סוטה / כתום=נוסף)
-                      + סימון ידני — זהה לכרטסת הצאצא. מקור אחד בלבד (chain או path),
-                      כדי שלא תחזור ההכפלה בין lineagePath ל-lineage_manual. */}
+                  {/* 🔴 15.12 (שלמה) — אותו בלוק בדיוק כמו בכרטסת הצאצא: אותו רכיב,
+                      הנרשם מודגש, בלי "תיקון סדר הדורות" ובלי "הצג עץ שושלת מלא". */}
                   {(() => {
-                    // 🔴 מקור אחד עם חלון התיק המהיר — lib/maternityLineage.
-                    const gens: ChainGen[] = buildMaternityGens({ typedChain, lineagePath, lineageManual, genStatus, approvedRef })
+                    const base: ChainGen[] = buildMaternityGens({ typedChain, lineagePath, lineageManual, genStatus, approvedRef })
+                    const terminal = ben.lineage_node_id ? lineageNodesArr.find(n => n.id === ben.lineage_node_id) ?? null : null
+                    const { gens, selfIsNode } = withSelfGen(base, {
+                      id: ben.id, id_number: ben.id_number, full_name: ben.full_name, spouse_name: ben.spouse_name,
+                      family_name: ben.family_name, lineage_chain: ben.lineage_chain,
+                    }, terminal ? { name: terminal.name, id_number: (terminal as { id_number?: string | null }).id_number ?? null } : null)
                     return (
-                      <>
-                        {gens.length > 0 && <LineageChainChips beneficiaryId={ben.id} gens={gens} initialMarks={manualMarks} />}
-                        <LineageChainEditButton beneficiaryId={ben.id} initialChain={gens.map(g => ({ generation: g.generation, name: g.name, relation: g.relation ?? null }))} />
-                      </>
+                      <FamilyLineageBlock beneficiaryId={ben.id} nodeId={ben.lineage_node_id ? String(ben.lineage_node_id) : null}
+                        gens={gens} selfIsNode={selfIsNode} eligibilityStatus={ben.eligibility_status} />
                     )
                   })()}
-                  {ben.lineage_node_id && (
-                    <div className="mt-3">
-                      <LineageTreeToggle nodeId={ben.lineage_node_id} />
-                    </div>
-                  )}
                 </div>
               )}
             </Card>
