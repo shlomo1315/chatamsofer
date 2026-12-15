@@ -21,6 +21,7 @@ import { applyChain } from '@/app/api/admin/lineage/requests/route'
 import { autoReleaseDeepReview } from '@/lib/deepReviewAutoRelease'
 import { invalidateLineageCache } from '@/lib/lineageSync'
 import { logActivity } from '@/lib/activityLog'
+import { beneficiaryNodeName, type BeneficiaryForNode } from '@/lib/beneficiaryNode'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -53,8 +54,10 @@ export async function POST(request: NextRequest) {
   const benIds = [...new Set(stuck.map(s => s.beneficiary_id).filter(Boolean))] as string[]
   const { data: allRows } = await db.from('lineage_review_suggestions')
     .select('id, beneficiary_id, created_at, status, payload').in('beneficiary_id', benIds)
-  const { data: bens } = await db.from('beneficiaries').select('id, lineage_chain, eligibility_status').in('id', benIds)
-  const benById = new Map((bens ?? []).map(b => [b.id as string, b as { id: string; lineage_chain: unknown; eligibility_status: string }]))
+  const { data: bens } = await db.from('beneficiaries')
+    .select('id, id_number, full_name, spouse_name, family_name, gender, lineage_chain, eligibility_status').in('id', benIds)
+  type Ben = BeneficiaryForNode & { lineage_chain: unknown; eligibility_status: string }
+  const benById = new Map((bens ?? []).map(b => [b.id as string, b as Ben]))
 
   const report: Record<string, unknown>[] = []
   for (const bid of benIds) {
@@ -69,7 +72,15 @@ export async function POST(request: NextRequest) {
     const later = ((allRows ?? []) as Sug[]).find(s => s.beneficiary_id === bid && s.created_at > target.created_at && !String(s.payload?.text ?? '').includes(STUCK))
     if (later) { row.result = `skip: יש בקשה מאוחרת יותר (${later.status})`; continue }
     // השם של המשפחה עצמה נלקח מהעץ (lib/lineageChainDiff proposedWithSelfName)
-    const proposed = proposedWithSelfName(extractProposedChain(target.payload), ben.lineage_chain)
+    let proposed = proposedWithSelfName(extractProposedChain(target.payload), ben.lineage_chain)
+    // 🔴 המשפחה מוסיפה את עצמה כדור חדש (השרשרת שלה נגמרת באב): הצומת שלה נוצר
+    // בניסוח האחיד של העץ ("רבי X ומרת Y משפחה"), לא "משפחה שם" מהקישור הישן.
+    {
+      const topOf = (c: unknown) => (Array.isArray(c) ? c : []).reduce((m: number, r: { generation?: unknown }) => Math.max(m, Number(r?.generation) || 0), 0)
+      const pTop = topOf(proposed)
+      const selfName = ben.full_name ? beneficiaryNodeName(ben) : ''
+      if (selfName && pTop > topOf(ben.lineage_chain)) proposed = proposed.map(r => Number(r.generation) === pTop ? { ...r, name: selfName } : r)
+    }
     if (!proposed.length) { row.result = 'skip: אין שרשרת בבקשה'; continue }
     const before = extractChainBefore(target.payload)
     const changed = before != null && key(before) !== key(ben.lineage_chain)
@@ -87,7 +98,16 @@ export async function POST(request: NextRequest) {
       continue
     }
     try {
+      // דור 2–5 חדש (מחוץ לקובץ המאושר) ⇒ בדיקה מעמיקה, כמו בכל תיקון אחר
+      const pre = already ? null : await applyChain(db, bid, proposed, { dryRun: true })
+      const early = (pre?.plan ?? []).find(p => !p.existingId && p.generation >= 2 && p.generation <= 5)
       const applied = already ? null : await applyChain(db, bid, proposed)
+      if (early && ben.eligibility_status === 'pending') {
+        await db.from('beneficiaries').update({
+          eligibility_status: 'deep_review', deep_review_reason: `דור 2–5 אינו בקובץ המאושר (דור ${early.generation}: ${early.name})`,
+        }).eq('id', bid)
+        row.toDeepReview = early.generation
+      }
       const done = new Date().toISOString()
       await db.from('lineage_review_suggestions').update({ status: 'approved', resolved_at: done, staff_note: NOTE, touched_at: done }).eq('id', target.id)
       for (const o of older) {
