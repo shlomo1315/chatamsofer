@@ -77,6 +77,9 @@
 .arr{height:22px;margin-inline-start:118px;border-inline-start:2px dashed var(--line2)}
 .nd{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-inline-start:4px solid var(--line2);border-radius:var(--r1);padding:9px 12px;text-align:start;width:100%;max-width:520px}
 .nd.ok{border-inline-start-color:var(--ok)}.nd.wait{border-inline-start-color:var(--wait)}.nd.no{border-inline-start-color:var(--no)}
+.ndT{flex:1;min-width:0}
+.pathLine{display:block;margin-top:4px}
+.nd .chip{flex:none}
 .ndN{font-weight:800;font-size:14.5px;line-height:1.35}
 .ndX{font-size:12px;color:var(--ink3)}
 .sp{flex:1}

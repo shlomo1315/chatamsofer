@@ -195,12 +195,13 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
     const tone = (x: number) => TONE[S[x]]
     const node = (x: number, me = false) => (
       <button key={x} type="button" onClick={() => go(x)} className={cx(s.nd, s[tone(x)], me && s.me, ONP.has(x) && s.op)}>
-        <span>
+        <span className={s.ndT}>
           <span className={cx(s.ndN, !me && T[tone(x)])}>{fullName(NM[x])}</span>
           <span className={s.ndX}> · דור {G[x]}{R[x] === 2 ? ' · חתן' : ''}{K[x].length ? ` · ${fmt(K[x].length)} ילדים` : ''}</span>
+          {/* ⚠️ בכרטיס צר (ילדים) התווית יורדת לשורה משלה — לידה היא נחתכה */}
+          {!me && ONP.has(x) && <span className={s.pathLine}><span className={s.path}>{isSelfNode(x) ? 'המשפחה הזאת' : 'בשרשרת המשפחה'}</span></span>}
         </span>
-        <span className={s.sp} />
-        {ONP.has(x) && <span className={s.path}>{isSelfNode(x) ? 'המשפחה הזאת' : 'בשרשרת המשפחה'}</span>}
+        {me && ONP.has(x) && <span className={s.path}>{isSelfNode(x) ? 'המשפחה הזאת' : 'בשרשרת המשפחה'}</span>}
         <span className={cx(s.chip, C[tone(x)])}>{ST[S[x]]}</span>
       </button>
     )
