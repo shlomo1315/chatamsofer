@@ -16,16 +16,16 @@ import type { FinancialAidRequest } from '@/types'
 import { identityFlag, IDENTITY_FLAG_LABEL } from '@/lib/aidWidows'
 import { registrationSourceLabel } from '@/lib/distributionSources'
 import {
-  ST, displayStatus, REASON_LABEL, aidPersonName, isGrandchild, grandchildLabel, missingDocsOf, pastAidOf,
+  ST, displayStatus, REASON_LABEL, aidPersonName, isGrandchild, grandchildLabel, missingDocsOf, pastAidOf, isInquiryReturned,
   asFamily, asIncome, totalIncome, souls, perCapita, ageFrom, fmtMoney, fmtDate, fmtDateTime, fmtShort,
   needsFamilyApproval, findPrevious, prevText, type DisplayStatus,
 } from '@/lib/aidDepartmentV2'
 import AidThreads, { type Channel } from './AidThreads'
 import FinancialAidDetail from './FinancialAidDetail'
-import { ManageBar, type AidRow } from '../FinancialAidClient'
+import { ManageBar, ReturnedTag, type AidRow } from '../FinancialAidClient'
 
 type Tab = 'overview' | 'family' | 'docs' | 'mail' | 'history'
-type Filter = 'all' | 'pending' | 'deep' | 'manager'
+type Filter = 'all' | 'pending' | 'deep' | 'manager' | 'inquiry'
 type Doc = { url: string; label: string; fileName: string }
 type Ben = NonNullable<AidRow['beneficiary']> & {
   community_affiliation?: string | null; registration_source?: string | null; spouse_name?: string | null
@@ -35,13 +35,14 @@ type Contacts = { rabbiName?: string; rabbiRole?: string; rabbiPhone?: string; a
 type Bank = { bankCode?: string; bankName?: string; branchCode?: string; branchName?: string; account?: string }
 
 const TABS: [Tab, string][] = [['overview', 'סקירה'], ['family', 'המבקש והמשפחה'], ['docs', 'מסמכים'], ['mail', 'התכתבות'], ['history', 'היסטוריה']]
-const FILTERS: [Filter, string][] = [['all', 'הכול'], ['pending', 'ממתין'], ['deep', 'מעמיקה'], ['manager', 'אצל המנהל']]
+// 🔴 16.12.2026 (שלמה): "הכול" בלי מה שבבירור — הבקשה יורדת מהתור עד שהמבקש משיב
+const FILTERS: [Filter, string][] = [['all', 'הכול'], ['pending', 'ממתין'], ['deep', 'מעמיקה'], ['manager', 'אצל המנהל'], ['inquiry', 'בבירור']]
 const OPEN: DisplayStatus[] = ['pending', 'deep', 'inquiry']
 const STEP: Record<DisplayStatus, number> = { pending: 0, deep: 1, inquiry: 1, manager: 2, back: 2, approved: 4, rejected: 4 }
 
 const inFilter = (r: AidRow, f: Filter) => {
-  if (f === 'all') return true
   const s = displayStatus(r)
+  if (f === 'all') return s !== 'inquiry'
   return f === 'manager' ? s === 'manager' || s === 'back' : s === f
 }
 const idOf = (r: AidRow) => String(r.beneficiary?.id_number || r.applicant_id_number || '')
@@ -231,6 +232,11 @@ export default function AidWorkspace({ requests, initialId, initialLineage }: { 
 
   // ── פס "הצעד הבא": פעולה אחת נכונה לפי מצב הבקשה ──
   const next = (() => {
+    if (isInquiryReturned(cur)) return {
+      tone: 'warn', ic: '↩', title: 'המבקש השיב לבירור',
+      sub: 'התשובה נמצאת בהתכתבות עם המגיש. אחרי שקוראים — שולחים לגורם המאשר או ממשיכים את הבירור.',
+      btn: { label: 'קריאת התשובה', run: () => openThread('applicant') },
+    }
     if (OPEN.includes(st) && missing.length) return {
       tone: 'warn', ic: '!', title: `חסר מסמך: ${missing.join(', ')}`,
       sub: 'יש להשלים את המסמך לפני השליחה לגורם המאשר.',
@@ -576,7 +582,7 @@ export default function AidWorkspace({ requests, initialId, initialLineage }: { 
                 <button id={`ws-q-${x.id}`} type="button" className={`ws-qi${x.id === cur.id ? ' sel' : ''}`} aria-current={x.id === cur.id ? 'true' : undefined} onClick={() => pick(x.id)}>
                   <div className="ws-l1"><b>{aidPersonName(x) || 'ללא שם'}</b><Pill st={xs} /></div>
                   <div className="ws-l2"><span><span className="num">{x.request_no ?? '—'}</span> · {REASON_LABEL[x.aid_type ?? ''] ?? 'סיוע'}</span><span className="num">{fmtDateTime(x.created_at)}</span></div>
-                  {(f?.miss || f?.past) && <div className="ws-ind">{f.miss && <i className="m">חסר מסמך</i>}{f.past && <i className="p">נעזר בעבר</i>}</div>}
+                  {(f?.miss || f?.past || isInquiryReturned(x)) && <div className="ws-ind"><ReturnedTag r={x} />{f?.miss && <i className="m">חסר מסמך</i>}{f?.past && <i className="p">נעזר בעבר</i>}</div>}
                 </button>
               </li>
             )
@@ -602,6 +608,7 @@ export default function AidWorkspace({ requests, initialId, initialLineage }: { 
               <h1 className="ws-h1">{name}</h1>
               <div className="ws-meta">
                 <Pill st={st} />
+                <ReturnedTag r={cur} />
                 <span className={`ws-chip ${isGrandchild(cur) ? 'grand' : 'notgrand'}`}>{grandchildLabel(cur)}</span>
                 <span className="ws-chip">{typeLabel}</span>
                 {cur.source === 'admin' && <span className="ws-chip">הוזנה במשרד</span>}

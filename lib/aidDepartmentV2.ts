@@ -22,32 +22,63 @@ export const PUBLIC_REASONS: [AidReason, string, string][] = [
 export const REASON_LABEL: Record<string, string> = Object.fromEntries(REASONS.map(([k, l]) => [k, l]))
 
 export const ID_CARD_DOC = 'צילום תעודת זהות עם ספח'
-// 🔴 15.12.2026 (שלמה): נשואים — חובה שני צילומים, של הבעל ושל האישה.
-// כל מצב אחר (אלמן/גרוש = הגבר, אלמנה/גרושה = האישה) — צילום אחד של המבקש/ת.
+// 🔴 15.12.2026 (שלמה): נשואים — חובה של הבעל ושל האישה.
+// כל מצב אחר (אלמן/גרוש = הגבר, אלמנה/גרושה = האישה) — של המבקש/ת בלבד.
 export const ID_CARD_HUSBAND_DOC = 'צילום תעודת זהות עם ספח - הבעל'
 export const ID_CARD_WIFE_DOC = 'צילום תעודת זהות עם ספח - האישה'
-export const ID_CARD_LABELS = [ID_CARD_DOC, ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC]
+// 🔴 16.12.2026 (שלמה): הת"ז והספח בשני קבצים נפרדים (ברירת המחדל),
+// ובמתג "בקובץ אחד" — שדה אחד לכל אדם, כמו קודם.
+export const ID_ONLY_DOC = 'צילום תעודת זהות'
+export const SEFACH_DOC = 'צילום ספח'
+type IdPerson = '' | 'הבעל' | 'האישה'
+const ofPerson = (base: string, p: IdPerson) => (p ? `${base} - ${p}` : base)
+const combinedIdLabel = (p: IdPerson) => ofPerson(ID_CARD_DOC, p)
+const splitIdLabels = (p: IdPerson) => [ofPerson(ID_ONLY_DOC, p), ofPerson(SEFACH_DOC, p)]
+export const ID_CARD_LABELS = (['', 'הבעל', 'האישה'] as IdPerson[]).flatMap(p => [combinedIdLabel(p), ...splitIdLabels(p)])
 export const isIdCardLabel = (label: string) => ID_CARD_LABELS.includes(label)
 const marriedStatus = (m: string | null | undefined) => /^נשו/.test(String(m ?? '').trim())
-/** צילומי תעודת הזהות שנדרשים לפי המצב המשפחתי */
-export const idDocsFor = (marital: string | null | undefined): string[] =>
-  marriedStatus(marital) ? [ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC] : [ID_CARD_DOC]
+const idPersons = (marital: string | null | undefined): IdPerson[] => (marriedStatus(marital) ? ['הבעל', 'האישה'] : [''])
+/** צילומי הזהות שנדרשים לפי המצב המשפחתי: ת"ז וספח בנפרד, או בקובץ אחד (combined) */
+export const idDocsFor = (marital: string | null | undefined, combined = false): string[] =>
+  idPersons(marital).flatMap(p => (combined ? [combinedIdLabel(p)] : splitIdLabels(p)))
+/**
+ * צילומי הזהות שחסרים. לכל אדם מספיק קובץ משולב (ת"ז עם ספח), או ת"ז וגם ספח בנפרד.
+ * העלה רק אחד מהשניים בנפרד ⇒ חסר השני. לא העלה כלום ⇒ "צילום תעודת זהות עם ספח".
+ */
+export function idDocsMissing(marital: string | null | undefined, have: Set<string>): string[] {
+  return idPersons(marital).flatMap(p => {
+    if (have.has(combinedIdLabel(p))) return []
+    const split = splitIdLabels(p)
+    return split.some(l => have.has(l)) ? split.filter(l => !have.has(l)) : [combinedIdLabel(p)]
+  })
+}
 /** רשימת המסמכים של הסיבה, עם צילומי הזהות לפי המצב המשפחתי */
-export const docsForRequest = (reason: AidReason, marital: string | null | undefined): string[] =>
-  NEED[reason].flatMap(d => (d === ID_CARD_DOC ? idDocsFor(marital) : [d]))
+export const docsForRequest = (reason: AidReason, marital: string | null | undefined, combinedId = false): string[] =>
+  NEED[reason].flatMap(d => (d === ID_CARD_DOC ? idDocsFor(marital, combinedId) : [d]))
 
 export const RABBI_RECOMMENDATION_DOC = 'המלצה מרב המכיר את המשפחה ואת המקרה (לא חובה)'
 
 export const TREATMENT_INVOICE_DOC = 'הצעת מחיר או חשבונית לטיפול (לא חובה)'
 
-// דפי הבנק הוסרו מהטופס הציבורי (02.12.2026): פרטי חשבון הבנק נאספים בשלב השליחה
+// 🔴 16.12.2026 (שלמה): בבקשת "אחר" — חובה דפי בנק של 3 החודשים האחרונים, ומסמך שמעיד על המקרה ועל העלות החריגה
+export const BANK_STATEMENTS_DOC = 'דפי חשבון בנק של 3 החודשים האחרונים'
+export const CASE_PROOF_DOC = 'מסמך המעיד על נכונות המקרה ועל העלות החריגה שלו'
+
 export const NEED: Record<AidReason, string[]> = {
   medical: [ID_CARD_DOC, 'סיכום רפואי או מכתב רופא', TREATMENT_INVOICE_DOC, RABBI_RECOMMENDATION_DOC],
   widow: [ID_CARD_DOC, 'תעודת פטירה', 'אישור קצבת שארים (לא חובה)'],
   orphans: [ID_CARD_DOC, 'תעודת פטירה', 'אישור קצבת שארים (לא חובה)'],
   econ: [ID_CARD_DOC, 'תלושי שכר או אישור הכנסה', 'דפי בנק של 3 חודשים', 'מכתב רב או ממליץ (לא חובה)'],
-  other: [ID_CARD_DOC, 'מסמך שמסביר את הצורך'],
+  other: [ID_CARD_DOC, BANK_STATEMENTS_DOC, CASE_PROOF_DOC],
 }
+
+// בקשות "אחר" שהוגשו לפני 16.12.2026 נדרשו רק במסמך הזה, ולא מסומנות כחסרות בדפי בנק ובמסמך המקרה
+export const LEGACY_OTHER_DOC = 'מסמך שמסביר את הצורך'
+export const OTHER_DOCS_FROM = '2026-12-16T15:00:00Z'
+
+/** מסמך שאפשר להעלות בכמה קבצים (דפי בנק: קובץ לכל חודש) */
+export const MULTI_FILE_DOCS = [BANK_STATEMENTS_DOC]
+export const MULTI_FILE_MAX = 3
 
 export const isOptionalDoc = (label: string) => label.includes('(לא חובה)')
 
@@ -57,6 +88,7 @@ export const isOptionalDoc = (label: string) => label.includes('(לא חובה)'
  */
 export function missingDocsOf(r: {
   aid_type?: string | null
+  created_at?: string | null
   applicant_details?: Record<string, unknown> | null
   beneficiary?: { marital_status?: string | null } | null
   documents?: { label?: string | null }[] | null
@@ -64,9 +96,13 @@ export function missingDocsOf(r: {
   const have = new Set((r.documents ?? []).map(d => d.label).filter((l): l is string => !!l))
   if (!have.size || !r.aid_type || !(r.aid_type in NEED)) return []
   const marital = r.beneficiary?.marital_status || String(r.applicant_details?.marital_status ?? '')
-  return docsForRequest(r.aid_type as AidReason, marital)
-    .filter(l => !(have.has(ID_CARD_DOC) && ID_CARD_LABELS.includes(l)))
-    .filter(l => !isOptionalDoc(l) && !have.has(l))
+  const legacyOther = r.aid_type === 'other'
+    && (have.has(LEGACY_OTHER_DOC) || (!!r.created_at && Date.parse(r.created_at) < Date.parse(OTHER_DOCS_FROM)))
+  const rest = legacyOther ? [LEGACY_OTHER_DOC] : NEED[r.aid_type as AidReason].filter(l => l !== ID_CARD_DOC)
+  return [
+    ...(have.has(ID_CARD_DOC) ? [] : idDocsMissing(marital, have)),
+    ...rest.filter(l => !isOptionalDoc(l) && !have.has(l)),
+  ]
 }
 
 // סטטוס לתצוגה: "אצל המנהל" מתפצל ל"חזר מהמנהל" כשהגיעה תשובה במייל.
@@ -312,8 +348,28 @@ export function aidBankLine(raw: unknown): string | null {
   return [bank, branch, `חשבון ${account}`].filter(Boolean).join(', ')
 }
 
-// לשונית "כללי" היא ברירת המחדל ומכילה את כל הבקשות, בכל סטטוס. שאר הלשוניות מסננות לפי סטטוס תצוגה.
+// לשונית "כללי" היא ברירת המחדל ומכילה את כל הבקשות, חוץ ממה שבבירור. שאר הלשוניות מסננות לפי סטטוס תצוגה.
+// 🔴 16.12.2026 (שלמה): בקשה שנשלח לה בירור יורדת מהמסך (רק בלשונית "בבירור"), וחוזרת
+// כשהמבקש משיב — עם תגית מהבהבת "חזר מבירור", כמו בהלוואות.
 export type AidTab = 'general' | DisplayStatus
 export const DEFAULT_AID_TAB: AidTab = 'general'
 export const inAidTab = (r: { status: string; decision_reply?: string | null }, tab: AidTab) =>
-  tab === 'general' || displayStatus(r) === tab
+  tab === 'general' ? displayStatus(r) !== 'inquiry' : displayStatus(r) === tab
+
+/**
+ * הבקשות שחזרו מבירור: בשרשור מול המבקש נשלחה הודעה מאיתנו, וההודעה האחרונה היא של המבקש.
+ * msgs — הודעות ערוץ המבקש (channel='applicant'), בכל סדר.
+ * התגית יורדת כשעונים לו שוב (חוזר לבירור) או כשהבקשה עוברת למנהל/להחלטה.
+ */
+export function inquiryReturnedIds(msgs: { request_id: string; direction: string; created_at: string }[]): Set<string> {
+  const last = new Map<string, { dir: string; at: string }>()
+  const asked = new Set<string>()
+  for (const m of msgs) {
+    if (m.direction === 'staff') asked.add(m.request_id)
+    const p = last.get(m.request_id)
+    if (!p || m.created_at > p.at) last.set(m.request_id, { dir: m.direction, at: m.created_at })
+  }
+  return new Set([...last].filter(([id, l]) => l.dir === 'applicant' && asked.has(id)).map(([id]) => id))
+}
+export const isInquiryReturned = (r: { status: string; inquiry_returned?: boolean }) =>
+  !!r.inquiry_returned && (r.status === 'pending' || r.status === 'deep_review')

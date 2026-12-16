@@ -1,5 +1,6 @@
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
 import { fetchAllRows } from '@/lib/fetchAllRows'
+import { inquiryReturnedIds } from '@/lib/aidDepartmentV2'
 import type { AidRow } from './FinancialAidClient'
 
 // כל בקשות הסיוע עם כרטיס הצאצא והמסמכים — לרשימה ולדף הבקשה (התור בצד).
@@ -13,8 +14,19 @@ export async function loadAidRequests(): Promise<AidRow[]> {
     .order('created_at', { ascending: false })
     .order('id', { ascending: true })
     .range(from, to) as unknown as PromiseLike<{ data: AidRow[] | null; error: { message: string } | null }>)
-  let res = await run(true)
+  type Msg = { request_id: string; direction: string; created_at: string }
+  const msgs = () => fetchAllRows<Msg>((from, to) => supabase
+    .from('aid_messages')
+    .select('request_id, direction, created_at')
+    .eq('source_table', 'financial_aid_requests').eq('channel', 'applicant')
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: true })
+    .range(from, to) as unknown as PromiseLike<{ data: Msg[] | null; error: { message: string } | null }>)
+  const [first, m] = await Promise.all([run(true), msgs()])
+  let res = first
   if (res.error) res = await run(false)
   if (res.error) throw new Error(res.error)
-  return res.rows
+  // "חזר מבירור": בלי ההודעות (שגיאה) — פשוט בלי תגית
+  const returned = m.error ? new Set<string>() : inquiryReturnedIds(m.rows)
+  return res.rows.map(r => (returned.has(r.id) ? { ...r, inquiry_returned: true } : r))
 }

@@ -8,12 +8,13 @@ import { getPortalBeneficiaryId } from '@/lib/portalSession'
 import { requirePermission } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
 import { verifyVerifyToken } from '@/lib/verifyToken'
-import { NEED, ID_CARD_DOC, ID_CARD_LABELS, TREATMENT_INVOICE_DOC, idDocsFor, isIdCardLabel, isOptionalDoc, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
+import { NEED, ID_CARD_DOC, ID_CARD_LABELS, TREATMENT_INVOICE_DOC, idDocsFor, idDocsMissing, isIdCardLabel, LEGACY_OTHER_DOC,
+  BANK_STATEMENTS_DOC, CASE_PROOF_DOC, MULTI_FILE_DOCS, MULTI_FILE_MAX, isOptionalDoc, sanitizeFamily, sanitizeIncome } from '@/lib/aidDepartmentV2'
 import {
   WIDOWS_VARIANT, WIDOW_MARITAL, DECEASED_MARITAL, widowAidType, validateWidowExtras, identityRecord, duplicateKeys,
   type SubmitterInput,
 } from '@/lib/aidWidows'
-import { CONTACT_REQUIRED_MSG, contactErrors, parseContacts } from '@/lib/aidContacts'
+import { firstContactError, parseContacts } from '@/lib/aidContacts'
 import { BANK_REQUIRED_MSG, parseBank } from '@/lib/aidBank'
 import type { BankBranch } from '@/lib/israelBanks'
 import BANK_BRANCHES from '@/lib/data/israelBankBranches.json'
@@ -47,9 +48,10 @@ const MEDICAL_DOCS = ['סיכום רפואי או מכתב רופא', TREATMENT_
 
 // מסמכים מהאשף: doc_<i> עם doc_label_<i> מתוך רשימת המסמכים של הסיבה. התווית נבדקת בשרת.
 function labeledDocs(f: FormData, aidType: keyof typeof NEED) {
-  const allowed = [...NEED[aidType], ...ID_CARD_LABELS, EXTRA_DOC, WEDDING_DOC]
+  // LEGACY_OTHER_DOC: דף "אחר" שנטען לפני 16.12.2026 ונשלח אחרי העדכון
+  const allowed = [...NEED[aidType], ...ID_CARD_LABELS, EXTRA_DOC, WEDDING_DOC, ...(aidType === 'other' ? [LEGACY_OTHER_DOC] : [])]
   const out: { f: File; kind: 'id_card' | 'medical' | 'other'; label: string }[] = []
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 14; i++) {
     const file = files(f, `doc_${i}`)[0]
     if (!file) continue
     const label = str(f, `doc_label_${i}`, 80)
@@ -89,7 +91,9 @@ export async function POST(request: NextRequest) {
   const family = sanitizeFamily(json(form, 'family'))
   // רב או עסקן שמכיר ומלווה את המקרה: חובה לפחות אחד שלם, בכל סוגי הבקשה
   const contacts = parseContacts(str(form, 'contacts', 1500))
-  if (Object.keys(contactErrors(contacts)).length) return NextResponse.json({ error: CONTACT_REQUIRED_MSG }, { status: 400 })
+  // טלפון אמיתי, ולא הטלפון של המבקש עצמו
+  const contactBad = firstContactError(contacts, [str(form, 'phone', 20), str(form, 'phone2', 20)])
+  if (contactBad) return NextResponse.json({ error: contactBad }, { status: 400 })
   // שתי שאלות החובה ופירוט "אחר": נבדקים תמיד בשרת, גם אם הדפדפן דילג
   const answers = parseAnswers(str(form, 'answers', 3000))
   const otherText = cleanOtherText(str(form, 'other_text', 400))
@@ -158,14 +162,25 @@ export async function POST(request: NextRequest) {
   ]
   const idCount = all.filter(d => d.kind === 'id_card').length
   const medicalCount = all.filter(d => d.kind === 'medical').length
-  if (idCount > 2 || all.length > MEDICAL_MAX_DOCS + 5) {
+  // צילומי זהות: עד 4 (ת"ז וספח בנפרד, של הבעל ושל האישה). דפי בנק: עד 3 קבצים.
+  const perLabel = new Map<string, number>()
+  for (const d of wizard) perLabel.set(d.label, (perLabel.get(d.label) ?? 0) + 1)
+  const overLabel = [...perLabel].some(([l, n]) => n > (MULTI_FILE_DOCS.includes(l) ? MULTI_FILE_MAX : 1))
+  if (overLabel || idCount > 4 || all.length > MEDICAL_MAX_DOCS + 8) {
     return NextResponse.json({ error: 'יותר מדי מסמכים בבקשה אחת' }, { status: 400 })
   }
-  // 🔴 15.12.2026 (שלמה): צילומי הזהות לפי המצב המשפחתי. נשואים — של הבעל ושל האישה, שניהם חובה.
-  // קישור האלמנות שולח גם בלי מסמך חסר (מסומן לצוות), ולכן נבדק רק בטופס הרגיל.
-  // צילום יחיד (לא נשואים) נבדק כמו קודם ב-validateMedical. דף ישן ששולח id_card — לא נחסם.
-  if (!widows && idDocsFor(input.maritalStatus).length > 1 && !files(form, 'id_card').length) {
-    const lack = idDocsFor(input.maritalStatus).filter(l => !presentLabels.has(l))
+  // 🔴 15–16.12.2026 (שלמה): צילומי הזהות לפי המצב המשפחתי (נשואים — של הבעל ושל האישה),
+  // לכל אחד קובץ משולב או ת"ז וספח בנפרד; ובבקשת "אחר" גם דפי בנק ומסמך המקרה.
+  // קישור האלמנות שולח גם בלי מסמך חסר (מסומן לצוות), ולכן נבדק רק בטופס הרגיל. דף ישן ששולח id_card — לא נחסם.
+  // צילום יחיד שלא הועלה כלל (לא נשואים) נבדק כמו קודם ב-validateMedical.
+  if (!widows && !files(form, 'id_card').length) {
+    const anyId = [...presentLabels].some(isIdCardLabel)
+    const married = idDocsFor(input.maritalStatus, true).length > 1
+    const legacyOther = presentLabels.has(LEGACY_OTHER_DOC)
+    const lack = [
+      ...(married || anyId ? idDocsMissing(input.maritalStatus, presentLabels) : []),
+      ...(input.aidType === 'other' && !legacyOther ? [BANK_STATEMENTS_DOC, CASE_PROOF_DOC].filter(l => !presentLabels.has(l)) : []),
+    ]
     if (lack.length) return NextResponse.json({ error: `חסר מסמך: ${lack.join(', ')}.` }, { status: 400 })
   }
   if (!office && input.idNumber.length >= 5 && !rateLimit(`medical-submit-id:${input.idNumber}`, 3, 24 * 60 * 60 * 1000)) {

@@ -27,10 +27,13 @@ const RABBI_DOC = 'המלצה מרב המכיר את המשפחה ואת המק�
 const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3])
 const contactsJson = (o: Record<string, string> = {}) => JSON.stringify({ rabbiName: '', rabbiRole: '', rabbiPhone: '', askanName: '', askanPhone: '', ...o })
 const BANK = JSON.stringify({ bankCode: '12', branchCode: '532', branchName: '', account: '123456' })
-const RABBI = { rabbiName: 'הרב דוגמה', rabbiPhone: '0501234567' }
-const ASKAN = { askanName: 'עסקן דוגמה', askanPhone: '0527654321' }
+const RABBI = { rabbiName: 'הרב דוגמה', rabbiPhone: '0527158493' }
+const ASKAN = { askanName: 'עסקן דוגמה', askanPhone: '0548293716' }
 // המלצת רב כמסמך מתויג (חובה בסיוע רפואי)
 const addRecommendation = (f: FormData) => { f.append('doc_0', new File([PDF_BYTES], 'rec.pdf')); f.set('doc_label_0', RABBI_DOC) }
+// 🔴 16.12.2026: בבקשת "אחר" חובה דפי בנק (עד 3 קבצים) ומסמך המעיד על המקרה
+const BANK_DOC = 'דפי חשבון בנק של 3 החודשים האחרונים', CASE_DOC = 'מסמך המעיד על נכונות המקרה ועל העלות החריגה שלו'
+const addOtherDocs = (f: FormData) => { [BANK_DOC, CASE_DOC].forEach((l, i) => { f.append(`doc_${i + 1}`, new File([PDF_BYTES], `o${i}.pdf`)); f.set(`doc_label_${i + 1}`, l) }) }
 
 describe('הגשת בקשה ציבורית', () => {
   beforeEach(() => {
@@ -83,6 +86,7 @@ describe('הגשת בקשה ציבורית', () => {
       f.set('answers', NO_ANSWERS)
       f.set('other_text', 'פירוט')
       if (type === 'medical') addRecommendation(f)
+      else addOtherDocs(f)
       f.set('family', JSON.stringify({ wife: null, kids: [], counts: null }))
       f.set('privacy_consent', '1')
       f.append('signature', new File([PNG], 'signature.png'))
@@ -124,6 +128,7 @@ describe('הגשת בקשה ציבורית', () => {
     else f.set('answers', JSON.stringify(answers))
     for (const [k, v] of Object.entries(extra)) f.set(k, v)
     if (f.get('aid_type') === 'medical') addRecommendation(f)
+    if (f.get('aid_type') === 'other') addOtherDocs(f)
     f.set('privacy_consent', '1')
     f.append('signature', new File([PNG], 'signature.png'))
     f.append('medical', new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3])], 'a.pdf'))
@@ -197,6 +202,36 @@ describe('הגשת בקשה ציבורית', () => {
     const [type, extra, answers] = KINDS[0]
     expect((await post(withKind(type, extra, answers, contactsJson({ rabbiName: 'הרב דוגמה' })), '5.5.4.1')).status).toBe(400)
     expect((await post(withKind(type, extra, answers, contactsJson({ rabbiName: 'הרב דוגמה', ...ASKAN })), '5.5.4.2')).status).toBe(400)
+  })
+
+  it('"אחר" בלי דפי בנק או בלי מסמך המקרה נדחה; דפי בנק בשלושה קבצים מתקבלים, ארבעה לא', async () => {
+    const other = (labels: string[], ip: string) => {
+      const f = base()
+      f.set('id_number', freshId()); f.set('reason', 'צריך סיוע'); f.set('aid_type', 'other'); f.set('other_text', 'פירוט')
+      f.set('privacy_consent', '1'); f.append('signature', new File([PNG], 'signature.png'))
+      labels.forEach((l, i) => { f.append(`doc_${i}`, new File([PDF_BYTES], `d${i}.pdf`)); f.set(`doc_label_${i}`, l) })
+      return post(f, ip)
+    }
+    const res = await other([BANK_DOC], '5.7.1.1')
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain(CASE_DOC)
+    expect((await other([CASE_DOC], '5.7.1.2')).status).toBe(400)
+    expect((await other([BANK_DOC, BANK_DOC, BANK_DOC, CASE_DOC], '5.7.1.3')).status).toBe(500)
+    expect((await other([BANK_DOC, BANK_DOC, BANK_DOC, BANK_DOC, CASE_DOC], '5.7.1.4')).status).toBe(400)
+  })
+
+  it('ת"ז וספח בנפרד: ת"ז בלי ספח נדחה, שניהם מתקבלים; נשואים בנפרד — ארבעה קבצים', async () => {
+    const withIds = (labels: string[], marital: string, ip: string) => {
+      const f = full({ hechal: 'no', extra: 'no', ...MED }, { marital_status: marital })
+      labels.forEach((l, i) => { f.append(`doc_${i + 5}`, new File([PDF_BYTES], `id${i}.pdf`)); f.set(`doc_label_${i + 5}`, l) })
+      return post(f, ip)
+    }
+    const res = await withIds(['צילום תעודת זהות'], 'רווק', '5.7.2.1')
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain('צילום ספח')
+    expect((await withIds(['צילום תעודת זהות', 'צילום ספח'], 'רווק', '5.7.2.2')).status).toBe(500)
+    expect((await withIds(['צילום תעודת זהות - הבעל', 'צילום ספח - הבעל', 'צילום תעודת זהות עם ספח - האישה'], 'נשואים', '5.7.2.3')).status).toBe(500)
+    expect((await withIds(['צילום תעודת זהות - הבעל', 'צילום ספח - הבעל', 'צילום תעודת זהות - האישה'], 'נשואים', '5.7.2.4')).status).toBe(400)
   })
 
   it('נשואים: חובה צילום ת"ז של הבעל ושל האישה', async () => {

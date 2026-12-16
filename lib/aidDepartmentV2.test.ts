@@ -128,12 +128,27 @@ describe('מייל למנהל', () => {
 })
 
 describe('צילומי תעודת זהות לפי מצב משפחתי', () => {
-  it('נשואים: הבעל והאישה, שניהם חובה. אחרת: צילום אחד', async () => {
-    const { idDocsFor, docsForRequest, ID_CARD_DOC, ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC } = await import('./aidDepartmentV2')
-    expect(idDocsFor('נשואים')).toEqual([ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC])
-    for (const m of ['אלמן', 'אלמנה', 'גרוש', 'גרושה', 'גרוש/ה', '']) expect(idDocsFor(m)).toEqual([ID_CARD_DOC])
-    expect(docsForRequest('other', 'נשואים')).toEqual([ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC, 'מסמך שמסביר את הצורך'])
-    expect(docsForRequest('other', 'אלמנה')).toEqual([ID_CARD_DOC, 'מסמך שמסביר את הצורך'])
+  it('נשואים: הבעל והאישה. ת"ז וספח בנפרד כברירת מחדל, או קובץ אחד במתג', async () => {
+    const { idDocsFor, docsForRequest, ID_CARD_DOC, ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC, BANK_STATEMENTS_DOC, CASE_PROOF_DOC } = await import('./aidDepartmentV2')
+    expect(idDocsFor('נשואים', true)).toEqual([ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC])
+    expect(idDocsFor('נשואים')).toEqual(['צילום תעודת זהות - הבעל', 'צילום ספח - הבעל', 'צילום תעודת זהות - האישה', 'צילום ספח - האישה'])
+    for (const m of ['אלמן', 'אלמנה', 'גרוש', 'גרושה', 'גרוש/ה', '']) {
+      expect(idDocsFor(m, true)).toEqual([ID_CARD_DOC])
+      expect(idDocsFor(m)).toEqual(['צילום תעודת זהות', 'צילום ספח'])
+    }
+    expect(docsForRequest('other', 'אלמנה', true)).toEqual([ID_CARD_DOC, BANK_STATEMENTS_DOC, CASE_PROOF_DOC])
+  })
+  it('כל תוויות הזהות מוכרות כצילום זהות', async () => {
+    const { isIdCardLabel, idDocsFor } = await import('./aidDepartmentV2')
+    for (const l of [...idDocsFor('נשואים'), ...idDocsFor('נשואים', true), ...idDocsFor(''), ...idDocsFor('', true)]) expect(isIdCardLabel(l)).toBe(true)
+    expect(isIdCardLabel('דפי חשבון בנק של 3 החודשים האחרונים')).toBe(false)
+  })
+  it('חסרים: קובץ משולב מספיק, ת"ז בלי ספח ⇒ חסר הספח, כלום ⇒ ת"ז עם ספח', async () => {
+    const { idDocsMissing, ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC, ID_CARD_DOC } = await import('./aidDepartmentV2')
+    expect(idDocsMissing('נשואים', new Set([ID_CARD_HUSBAND_DOC, 'צילום תעודת זהות - האישה']))).toEqual(['צילום ספח - האישה'])
+    expect(idDocsMissing('נשואים', new Set(['צילום תעודת זהות - הבעל', 'צילום ספח - הבעל']))).toEqual([ID_CARD_WIFE_DOC])
+    expect(idDocsMissing('רווק', new Set())).toEqual([ID_CARD_DOC])
+    expect(idDocsMissing('רווק', new Set(['צילום ספח']))).toEqual(['צילום תעודת זהות'])
   })
 })
 
@@ -162,9 +177,10 @@ describe('לשונית כללי', () => {
 
 describe('מסמכי חובה חסרים (תור הבקשות ודף הבקשה)', () => {
   const doc = (label: string) => ({ label })
-  it('נשואים: חסר צילום האישה', async () => {
+  const OLD = '2026-12-10T10:00:00+00:00'
+  it('נשואים: חסר צילום האישה (בקשה ישנה)', async () => {
     const { missingDocsOf, ID_CARD_HUSBAND_DOC, ID_CARD_WIFE_DOC } = await import('./aidDepartmentV2')
-    expect(missingDocsOf({ aid_type: 'other', beneficiary: { marital_status: 'נשואים' }, documents: [doc(ID_CARD_HUSBAND_DOC), doc('מסמך שמסביר את הצורך')] }))
+    expect(missingDocsOf({ aid_type: 'other', created_at: OLD, beneficiary: { marital_status: 'נשואים' }, documents: [doc(ID_CARD_HUSBAND_DOC), doc('מסמך שמסביר את הצורך')] }))
       .toEqual([ID_CARD_WIFE_DOC])
   })
   it('בקשה ישנה עם צילום ת"ז אחד אינה חסרה בצילומי הבעל/האישה; מסמך "לא חובה" לא נספר', async () => {
@@ -176,8 +192,36 @@ describe('מסמכי חובה חסרים (תור הבקשות ודף הבקשה)
     expect(missingDocsOf({ aid_type: 'other', documents: [] })).toEqual([])
     expect(missingDocsOf({ aid_type: null, documents: [doc('x')] })).toEqual([])
   })
-  it('רווק: צילום ת"ז אחד ומסמך הצורך חסר', async () => {
-    const { missingDocsOf, ID_CARD_DOC } = await import('./aidDepartmentV2')
-    expect(missingDocsOf({ aid_type: 'other', beneficiary: { marital_status: 'רווק' }, documents: [doc(ID_CARD_DOC)] })).toEqual(['מסמך שמסביר את הצורך'])
+  it('"אחר" לפני 16.12: רק מסמך הצורך. מ-16.12: דפי בנק ומסמך המקרה', async () => {
+    const { missingDocsOf, ID_CARD_DOC, BANK_STATEMENTS_DOC, CASE_PROOF_DOC } = await import('./aidDepartmentV2')
+    expect(missingDocsOf({ aid_type: 'other', created_at: OLD, beneficiary: { marital_status: 'רווק' }, documents: [doc(ID_CARD_DOC)] })).toEqual(['מסמך שמסביר את הצורך'])
+    const NEW = '2026-12-17T08:00:00+00:00'
+    expect(missingDocsOf({ aid_type: 'other', created_at: NEW, beneficiary: { marital_status: 'רווק' }, documents: [doc('צילום תעודת זהות'), doc(BANK_STATEMENTS_DOC)] }))
+      .toEqual(['צילום ספח', CASE_PROOF_DOC])
+  })
+})
+
+describe('בירור: יורד מהמסך וחוזר עם "חזר מבירור" (16.12.2026)', () => {
+  it('"כללי" בלי מה שבבירור; לשונית "בבירור" מציגה אותו', async () => {
+    const { inAidTab } = await import('./aidDepartmentV2')
+    expect(inAidTab({ status: 'inquiry' }, 'general')).toBe(false)
+    expect(inAidTab({ status: 'inquiry' }, 'inquiry')).toBe(true)
+    expect(inAidTab({ status: 'pending' }, 'general')).toBe(true)
+  })
+  it('חזר מבירור = שאלנו, וההודעה האחרונה של המבקש', async () => {
+    const { inquiryReturnedIds } = await import('./aidDepartmentV2')
+    const m = (request_id: string, direction: string, created_at: string) => ({ request_id, direction, created_at })
+    const ids = inquiryReturnedIds([
+      m('a', 'applicant', '2026-12-16T10:00:00Z'), m('a', 'staff', '2026-12-15T10:00:00Z'),   // שאלנו והוא ענה
+      m('b', 'staff', '2026-12-16T10:00:00Z'), m('b', 'applicant', '2026-12-15T10:00:00Z'),   // ענינו שוב — שוב בבירור
+      m('c', 'applicant', '2026-12-16T10:00:00Z'),                                            // כתב מעצמו, בלי בירור
+    ])
+    expect([...ids]).toEqual(['a'])
+  })
+  it('התגית רק בממתין או במעמיקה', async () => {
+    const { isInquiryReturned } = await import('./aidDepartmentV2')
+    expect(isInquiryReturned({ status: 'pending', inquiry_returned: true })).toBe(true)
+    expect(isInquiryReturned({ status: 'awaiting_decision', inquiry_returned: true })).toBe(false)
+    expect(isInquiryReturned({ status: 'pending' })).toBe(false)
   })
 })
