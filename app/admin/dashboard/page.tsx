@@ -235,6 +235,7 @@ export default async function DashboardPage() {
     const HOME: Partial<Record<SectionKey, string>> = {
       book_fair:     '/admin/book-fair',
       kvitel:        '/admin/kvitel',
+      shas:          '/admin/shas',
       gilyonot:      '/admin/gilyonot',
       beneficiaries: '/admin/beneficiaries',
       lineage:       '/admin/lineage/new-tree', // 🔴 (15.12) העץ הישן הוסתר
