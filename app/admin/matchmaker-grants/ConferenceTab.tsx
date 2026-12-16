@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Download, Loader2, Pause, Play, RotateCw, Sparkles } from 'lucide-react'
+import { Check, Download, Loader2, MoreHorizontal, Pause, Play, RotateCw, Sparkles } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import VoicesPanel from './VoicesPanel'
 import type { TlVoiceState, VoiceMap } from '@/lib/matchmaker/conferenceVoices'
@@ -17,7 +17,9 @@ import type { AttendState } from '@/lib/matchmaker/conferenceAttend'
 const API = '/api/admin/matchmaker-grants/conference'
 const inputCls = 'h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-gold/40'
 const btnCls = 'h-10 px-4 inline-flex items-center gap-2 rounded-lg font-bold text-sm disabled:opacity-50'
-const linkCls = 'text-[13px] underline disabled:opacity-50'
+/** שדה בטבלה: נראה כטקסט עד ריחוף/מיקוד, כדי שהטבלה לא תהיה רשת של תיבות */
+const cellInputCls = 'h-9 w-full min-w-0 rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-ink hover:border-line focus:border-navy focus:bg-white focus:outline-none focus:ring-2 focus:ring-gold/40 placeholder:text-ink-soft/70 placeholder:font-normal'
+const menuItemCls = 'w-full text-right px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-50'
 const fmtAt = (s: string) => new Date(s).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'short' })
 
 type Filter = 'all' | 'review' | 'approved' | 'waiting' | 'dups'
@@ -36,13 +38,11 @@ function AttendBadge({ r }: { r: ConfRegistration }) {
   const s = attendStatus(r)
   const when = r.attend_at ? fmtAt(r.attend_at) : r.attend_called_at && s === 'no_answer' ? `נשלח ${fmtAt(r.attend_called_at)}` : ''
   return (
-    <div className="space-y-1">
-      <span className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-extrabold ${ATTEND_CLS[s]}`}>
-        {s === 'yes' && <Check className="w-4 h-4" aria-hidden />}{ATTEND_LABEL[s]}
+    <div title={[r.attend_via ? ATTEND_VIA_LABEL[r.attend_via] : '', when].filter(Boolean).join(' · ')}>
+      <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-extrabold ${ATTEND_CLS[s]}`}>
+        {s === 'yes' && <Check className="w-3.5 h-3.5" aria-hidden />}{ATTEND_LABEL[s]}
       </span>
-      {(r.attend_via || when) && (
-        <div className="text-[11px] text-ink-soft">{r.attend_via ? ATTEND_VIA_LABEL[r.attend_via] : ''}{r.attend_via && when ? ' · ' : ''}{when}</div>
-      )}
+      {r.attend_at && <div className="mt-0.5 text-[11px] text-ink-soft tabular-nums whitespace-nowrap">{fmtAt(r.attend_at)}</div>}
     </div>
   )
 }
@@ -125,12 +125,12 @@ type Player = ReturnType<typeof usePlayer>
 function PlayButton({ r, kind, player }: { r: ConfRegistration; kind: ConfKind; player: Player }) {
   const key = `${r.id}:${kind}`
   const label = kind === 'name' ? 'השם' : 'העיר'
-  if (!hasAudio(r, kind)) return <span className="w-9 h-9 shrink-0" aria-hidden />
+  if (!hasAudio(r, kind)) return <span className="w-8 h-8 shrink-0" aria-hidden />
   const isPlaying = player.playing === key
   return (
     <button type="button" onClick={() => player.toggle(r.id, kind)} disabled={player.loading === key}
       aria-label={isPlaying ? `עצירת הקלטת ${label}` : `השמעת הקלטת ${label}`} title={`השמעת הקלטת ${label}`}
-      className={`w-9 h-9 shrink-0 rounded-full inline-flex items-center justify-center border ${isPlaying ? 'bg-navy text-white border-navy' : 'bg-white text-navy border-line hover:border-navy'}`}>
+      className={`w-8 h-8 shrink-0 rounded-full inline-flex items-center justify-center border ${isPlaying ? 'bg-navy text-white border-navy' : 'bg-white text-navy border-line hover:border-navy'}`}>
       {player.loading === key ? <Loader2 className="w-4 h-4 animate-spin" /> : isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
     </button>
   )
@@ -145,21 +145,21 @@ function FieldCell({ r, kind, value, onChange, onEnter, canEdit, player }: {
   const suggested = kind === 'city' ? r.city_suggested : ''
   const label = kind === 'name' ? 'שם' : 'עיר'
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center gap-2">
+    <div className="space-y-0.5">
+      <div className="flex items-center gap-1.5">
         <PlayButton r={r} kind={kind} player={player} />
         {canEdit
-          ? <input className={`${inputCls} w-full min-w-0`} value={value} maxLength={200} aria-label={`${label} — ${r.phone}`}
+          ? <input className={cellInputCls} value={value} maxLength={200} aria-label={`${label} — ${r.phone}`}
               placeholder={transcript === null ? 'ממתין לתמלול…' : `הקלידו ${label}`}
               onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') onEnter() }} />
           : <span className="font-medium">{value || '—'}</span>}
       </div>
-      {transcript === '' && <div className="text-xs text-amber-800">לא זוהה דיבור בהקלטה — האזינו והקלידו ידנית</div>}
+      {transcript === '' && !value.trim() && <div className="text-[11px] text-amber-800 pr-10">לא זוהה דיבור — האזינו והקלידו</div>}
       {transcript && cleanTranscript(transcript) !== value.trim() && (
-        <div className="text-xs text-ink-soft break-words">ElevenLabs שמע: «{transcript}»</div>
+        <div className="text-[11px] text-ink-soft break-words pr-10">נשמע: «{transcript}»</div>
       )}
       {canEdit && suggested && suggested !== value.trim() && (
-        <button type="button" onClick={() => onChange(suggested)} className="text-xs text-navy underline inline-flex items-center gap-1">
+        <button type="button" onClick={() => onChange(suggested)} className="text-[11px] text-navy underline inline-flex items-center gap-1 mr-10">
           <Sparkles className="w-3 h-3" aria-hidden />להחליף ביישוב הרשמי: {suggested}
         </button>
       )}
@@ -327,40 +327,36 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
     const s = regStatus(r)
     const dirty = isDirty(r)
     const working = busy === r.id
+    const close = (e: React.MouseEvent) => (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open')
     return (
-      <div className="flex flex-col items-start gap-2">
-        <div className="flex flex-wrap gap-2">
-          {s !== 'approved' && (
-            <button type="button" onClick={() => approve(r)} disabled={working}
-              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg text-sm font-bold bg-emerald-600 text-white disabled:opacity-50">
-              <Check className="w-4 h-4" aria-hidden />{dirty ? 'שמירה ואישור' : 'אישור'}
-            </button>
-          )}
-          {dirty && (
-            <button type="button" onClick={() => save(r)} disabled={working}
-              className="h-9 px-3 rounded-lg text-sm font-bold bg-navy text-white disabled:opacity-50">שמירה</button>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-x-3 gap-y-1">
-          {s === 'approved' && <button type="button" onClick={() => unapprove(r)} disabled={working} className={`${linkCls} text-navy`}>ביטול אישור</button>}
-          {!isWebRegistration(r) && (
-            <button type="button" onClick={() => retranscribe(r)} disabled={working} className={`${linkCls} text-navy inline-flex items-center gap-1`}>
-              {working ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden /> : <RotateCw className="w-3 h-3" aria-hidden />}תמלול מחדש
-            </button>
-          )}
-          <button type="button" onClick={() => { setEditing(r); setPhoneDraft(r.phone) }} className={`${linkCls} text-navy`}>עריכת נייד</button>
-          <button type="button" onClick={() => remove(r)} className={`${linkCls} text-red-700`}>מחיקה</button>
-        </div>
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-ink-soft">
-          <span>השתתפות:</span>
-          {r.attend !== 'yes' && <button type="button" onClick={() => setAttendManual(r, 'yes')} disabled={working} className={`${linkCls} text-emerald-700`}>מגיע</button>}
-          {r.attend !== 'no' && <button type="button" onClick={() => setAttendManual(r, 'no')} disabled={working} className={`${linkCls} text-red-700`}>לא מגיע</button>}
-          {r.attend && <button type="button" onClick={() => setAttendManual(r, '')} disabled={working} className={`${linkCls} text-navy`}>ניקוי</button>}
-        </div>
-        {r.transcribe_error && <div className="text-xs text-red-700 break-words">{r.transcribe_error}</div>}
-        {s === 'approved' && r.reviewed_at && (
-          <div className="text-xs text-ink-soft">אושר {fmtAt(r.reviewed_at)}{r.reviewed_by ? ` · ${r.reviewed_by.split('@')[0]}` : ''}</div>
+      <div className="flex items-center justify-end gap-1.5">
+        {dirty && (
+          <button type="button" onClick={() => save(r)} disabled={working}
+            className="h-8 px-2.5 rounded-md text-xs font-bold border border-navy text-navy bg-white disabled:opacity-50">שמירה</button>
         )}
+        {s !== 'approved' && (
+          <button type="button" onClick={() => approve(r)} disabled={working}
+            className="h-8 px-2.5 inline-flex items-center gap-1 rounded-md text-xs font-bold bg-emerald-600 text-white disabled:opacity-50">
+            {working ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Check className="w-3.5 h-3.5" aria-hidden />}{dirty ? 'שמירה ואישור' : 'אישור'}
+          </button>
+        )}
+        <details className="relative">
+          <summary aria-label={`פעולות נוספות — ${r.phone}`} title="פעולות נוספות"
+            className="list-none [&::-webkit-details-marker]:hidden cursor-pointer w-8 h-8 inline-flex items-center justify-center rounded-md border border-line bg-white text-navy hover:border-navy">
+            <MoreHorizontal className="w-4 h-4" aria-hidden />
+          </summary>
+          <div className="absolute left-0 z-20 mt-1 w-48 rounded-lg border border-line bg-white py-1 shadow-lg text-ink">
+            <div className="px-3 pt-1 pb-0.5 text-[11px] font-bold text-ink-soft">השתתפות</div>
+            {r.attend !== 'yes' && <button type="button" onClick={(e) => { close(e); void setAttendManual(r, 'yes') }} disabled={working} className={`${menuItemCls} text-emerald-700`}>סימון: מגיע</button>}
+            {r.attend !== 'no' && <button type="button" onClick={(e) => { close(e); void setAttendManual(r, 'no') }} disabled={working} className={`${menuItemCls} text-red-700`}>סימון: לא מגיע</button>}
+            {r.attend && <button type="button" onClick={(e) => { close(e); void setAttendManual(r, '') }} disabled={working} className={menuItemCls}>ניקוי תשובה</button>}
+            <div className="my-1 border-t border-line" />
+            {s === 'approved' && <button type="button" onClick={(e) => { close(e); void unapprove(r) }} disabled={working} className={menuItemCls}>ביטול אישור</button>}
+            {!isWebRegistration(r) && <button type="button" onClick={(e) => { close(e); void retranscribe(r) }} disabled={working} className={menuItemCls}>תמלול מחדש</button>}
+            <button type="button" onClick={(e) => { close(e); setEditing(r); setPhoneDraft(r.phone) }} className={menuItemCls}>עריכת נייד</button>
+            <button type="button" onClick={(e) => { close(e); void remove(r) }} className={`${menuItemCls} text-red-700`}>מחיקה</button>
+          </div>
+        </details>
       </div>
     )
   }
@@ -482,29 +478,32 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
           <table className="w-full table-fixed text-sm break-words">
             <thead>
               <tr className="bg-navy text-white text-right">
-                <th scope="col" className="px-3 py-3 font-medium w-12">#</th>
-                <th scope="col" className="px-3 py-3 font-medium w-[24%]">שם</th>
-                <th scope="col" className="px-3 py-3 font-medium w-[16%]">עיר</th>
-                <th scope="col" className="px-3 py-3 font-medium w-36">אישור השתתפות</th>
-                <th scope="col" className="px-3 py-3 font-medium w-32">נייד ותאריך</th>
-                <th scope="col" className="px-3 py-3 font-medium w-32">מצב</th>
-                {canEdit && <th scope="col" className="px-3 py-3 font-medium">פעולות</th>}
+                <th scope="col" className="px-3 py-2.5 font-medium w-14">#</th>
+                <th scope="col" className="px-2 py-2.5 font-medium">שם</th>
+                <th scope="col" className="px-2 py-2.5 font-medium w-[18%]">עיר</th>
+                <th scope="col" className="px-3 py-2.5 font-medium w-32">נייד</th>
+                <th scope="col" className="px-3 py-2.5 font-medium w-36">השתתפות</th>
+                <th scope="col" className="px-3 py-2.5 font-medium w-28">תמלול</th>
+                {canEdit && <th scope="col" className="px-3 py-2.5 font-medium w-48 text-left">פעולות</th>}
               </tr>
             </thead>
             <tbody>
               {pg.rows.map((r) => (
-                <tr key={r.id} className={`border-t border-line align-top ${regStatus(r) === 'approved' ? 'bg-emerald-50/30' : ''}`}>
-                  <td className="px-3 py-3 tabular-nums font-bold text-ink-soft">{seq.get(r.id)}</td>
-                  <td className="px-3 py-3">{cell(r, 'name')}</td>
-                  <td className="px-3 py-3">{cell(r, 'city')}</td>
-                  <td className="px-3 py-3"><AttendBadge r={r} /></td>
-                  <td className="px-3 py-3">
-                    <div className="tabular-nums" dir="ltr" style={{ textAlign: 'right' }}>{r.phone}</div>
-                    <div className="flex flex-wrap gap-1"><WebBadge r={r} /><DupBadge d={dups.get(r.id)} seq={seq} onShow={() => setFilter('dups')} /></div>
-                    <div className="text-xs text-ink-soft tabular-nums mt-1">{fmtAt(r.created_at)}</div>
+                <tr key={r.id} className="border-t border-line align-middle odd:bg-white even:bg-slate-50/60 hover:bg-gold/5">
+                  <td className="px-3 py-2 tabular-nums font-bold text-ink-soft whitespace-nowrap">{seq.get(r.id)}</td>
+                  <td className="px-2 py-2">{cell(r, 'name')}</td>
+                  <td className="px-2 py-2">{cell(r, 'city')}</td>
+                  <td className="px-3 py-2">
+                    <div className="tabular-nums font-medium whitespace-nowrap" dir="ltr" style={{ textAlign: 'right' }}>{r.phone}</div>
+                    <div className="text-[11px] text-ink-soft tabular-nums whitespace-nowrap" title="תאריך ההרשמה">{fmtAt(r.created_at)}</div>
+                    {(isWebRegistration(r) || dups.get(r.id)) && <div className="mt-0.5 flex flex-wrap gap-1"><WebBadge r={r} /><DupBadge d={dups.get(r.id)} seq={seq} onShow={() => setFilter('dups')} /></div>}
                   </td>
-                  <td className="px-3 py-3"><StatusBadge r={r} /></td>
-                  {canEdit && <td className="px-3 py-3">{actions(r)}</td>}
+                  <td className="px-3 py-2"><AttendBadge r={r} /></td>
+                  <td className="px-3 py-2">
+                    <StatusBadge r={r} />
+                    {r.transcribe_error && <div className="mt-0.5 text-[11px] text-red-700 break-words" title={r.transcribe_error}>תקלה בתמלול</div>}
+                  </td>
+                  {canEdit && <td className="px-3 py-2">{actions(r)}</td>}
                 </tr>
               ))}
               {empty && <tr><td colSpan={canEdit ? 7 : 6} className="px-4 py-10 text-center text-ink-soft">{emptyText}</td></tr>}
