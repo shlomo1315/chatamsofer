@@ -15,11 +15,26 @@
 import { normalizeName } from './lineageChainDiff'
 import { EARLY_DEPTH } from './lineageDeviation'
 import { isTooFewReason } from './minGenerations'
-import { isOutOfRefReason } from './outOfRefReason'
+import { isOutOfRefReason, OUT_OF_REF_FAMILY_TEXT } from './outOfRefReason'
+
+/**
+ * 🔴 17.12 (שלמה: "תשחרר את המשפחות שננעלו לפני התיקון"): משפחה ששמרה תיקון לפני #1073
+ * קיבלה סיבת "בדיקה מעמיקה", והטריגר beneficiary_keep_rejected החזיר אותה לנדחה עם
+ * נוסח "מחוץ לקובץ" של הצומת. בלי הסיבה האוטומטית היא נראתה כדחייה ידנית — נעולה,
+ * וגם נחסמה בכניסה לקו החגים. נוסח הדחייה הזה נכתב רק בדחייה האוטומטית (הצומת או
+ * המשפחה) ולעולם לא בדחייה של המשרד, ולכן גם הוא מסמן דחייה אוטומטית.
+ */
+function isOutOfRefFamilyText(rejectionReason: string | null | undefined): boolean {
+  return String(rejectionReason ?? '').trim() === OUT_OF_REF_FAMILY_TEXT
+}
+
+function autoRejectReason(reason: string | null | undefined, rejectionReason: string | null | undefined): boolean {
+  return isTooFewReason(reason) || isOutOfRefReason(reason) || isOutOfRefFamilyText(rejectionReason)
+}
 
 /** האם המשפחה רשאית לתקן כעת את סדר הדורות שלה. */
-export function familyCanEditLineage(status: string | null | undefined, reason?: string | null): boolean {
-  return status === 'pending' || status === 'deep_review' || (status === 'rejected' && (isTooFewReason(reason) || isOutOfRefReason(reason)))
+export function familyCanEditLineage(status: string | null | undefined, reason?: string | null, rejectionReason?: string | null): boolean {
+  return status === 'pending' || status === 'deep_review' || (status === 'rejected' && autoRejectReason(reason, rejectionReason))
 }
 
 /**
@@ -27,8 +42,8 @@ export function familyCanEditLineage(status: string | null | undefined, reason?:
  * שאינו בקובץ המאושר. המשפחה מתקנת בעצמה (גם באזור האישי). כל דחייה אחרת היא ידנית
  * (המשרד, או יחד עם דור שהמשרד דחה) — נעולה, והמשפחה רואה רק את הסיבה.
  */
-export function isAutoRejection(status: string | null | undefined, reason?: string | null): boolean {
-  return status === 'rejected' && (isTooFewReason(reason) || isOutOfRefReason(reason))
+export function isAutoRejection(status: string | null | undefined, reason?: string | null, rejectionReason?: string | null): boolean {
+  return status === 'rejected' && autoRejectReason(reason, rejectionReason)
 }
 
 /** ההודעה למשפחה כשהעריכה נעולה. */

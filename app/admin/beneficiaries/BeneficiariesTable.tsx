@@ -44,11 +44,11 @@ const STATUS_CHIP: Record<string, string> = {
 }
 // 🔴 15.12 (שלמה): נדחה אוטומטית (חסרים דורות / דור 2–5 מחוץ לקובץ) — המשפחה מתקנת בעצמה.
 // נבדל בתווית ובגוון מדחייה ידנית של המשרד, שנעולה.
-const statusText = (status: string, reason?: string | null) =>
-  isAutoRejection(status, reason) ? 'נדחה אוטומטית' : (ELIGIBILITY_LABELS[status as keyof typeof ELIGIBILITY_LABELS] ?? status)
-const StatusChip = ({ status, reason }: { status: string; reason?: string | null }) => (
-  <span className={`inline-block max-w-full rounded-full px-2.5 py-1 leading-snug text-xs font-medium ring-1 ${isAutoRejection(status, reason) ? 'bg-rose-50 text-rose-700 ring-rose-300' : (STATUS_CHIP[status] ?? 'bg-slate-100 text-slate-700 ring-slate-200')}`}>
-    {statusText(status, reason)}
+const statusText = (status: string, reason?: string | null, rejectionReason?: string | null) =>
+  isAutoRejection(status, reason, rejectionReason) ? 'נדחה אוטומטית' : (ELIGIBILITY_LABELS[status as keyof typeof ELIGIBILITY_LABELS] ?? status)
+const StatusChip = ({ status, reason, rejectionReason }: { status: string; reason?: string | null; rejectionReason?: string | null }) => (
+  <span className={`inline-block max-w-full rounded-full px-2.5 py-1 leading-snug text-xs font-medium ring-1 ${isAutoRejection(status, reason, rejectionReason) ? 'bg-rose-50 text-rose-700 ring-rose-300' : (STATUS_CHIP[status] ?? 'bg-slate-100 text-slate-700 ring-slate-200')}`}>
+    {statusText(status, reason, rejectionReason)}
   </span>
 )
 
@@ -262,7 +262,7 @@ export const buildColumns = (onEmail: (row: Beneficiary) => void, sentIds?: Read
     formatValue: (v) => ELIGIBILITY_LABELS[v as keyof typeof ELIGIBILITY_LABELS] ?? v,
     header: 'סטטוס',
     sortable: true,
-    render: (row) => <StatusChip status={row.eligibility_status} reason={row.deep_review_reason} />,
+    render: (row) => <StatusChip status={row.eligibility_status} reason={row.deep_review_reason} rejectionReason={row.rejection_reason} />,
   },
   {
     key: 'registration_source',

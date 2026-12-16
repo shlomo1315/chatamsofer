@@ -94,13 +94,13 @@ export async function POST(request: NextRequest) {
 
   const { data: ben } = await admin
     .from('beneficiaries')
-    .select('id, full_name, family_name, lineage_node_id, lineage_chain, eligibility_status, deep_review_reason')
+    .select('id, full_name, family_name, lineage_node_id, lineage_chain, eligibility_status, deep_review_reason, rejection_reason')
     .eq('id', beneficiaryId)
     .maybeSingle()
   if (!ben) return NextResponse.json({ error: 'לא נמצאה כרטסת' }, { status: 404 })
 
   // 🔴 15.12 (שלמה): משפחה מאושרת לא עורכת את סדר הדורות. רק ממתין / בדיקה מעמיקה.
-  if (!familyCanEditLineage(ben.eligibility_status, ben.deep_review_reason)) {
+  if (!familyCanEditLineage(ben.eligibility_status, ben.deep_review_reason, ben.rejection_reason)) {
     return NextResponse.json({ error: familyEditLockedMessage(ben.eligibility_status), locked: true }, { status: 403 })
   }
 

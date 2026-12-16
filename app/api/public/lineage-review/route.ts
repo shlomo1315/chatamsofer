@@ -129,7 +129,7 @@ export async function GET(request: NextRequest) {
   let lockedMessage: string | null = null
   if (inv.beneficiary_id) {
     const { data: ben } = await admin.from('beneficiaries')
-      .select('full_name, family_name, spouse_name, marital_status, id_number, phone, address, city, gender, lineage_chain, lineage_node_id, eligibility_status, deep_review_reason')
+      .select('full_name, family_name, spouse_name, marital_status, id_number, phone, address, city, gender, lineage_chain, lineage_node_id, eligibility_status, deep_review_reason, rejection_reason')
       .eq('id', inv.beneficiary_id).maybeSingle()
     if (ben) {
       // ⚠️ ת"ז מוסתרת חלקית: הדף ציבורי ונפתח מקישור במייל, ואין סיבה לחשוף
@@ -144,7 +144,7 @@ export async function GET(request: NextRequest) {
       savedChain = Array.isArray(ben.lineage_chain) ? ben.lineage_chain : []
       // 🔴 15.12 — אותו כלל כמו באזור האישי ובשמירה (lib/familyLineageEdit)
       selfName = familyChainSelfName(ben as Parameters<typeof familyChainSelfName>[0])
-      canEdit = familyCanEditLineage(ben.eligibility_status as string | null, ben.deep_review_reason as string | null)
+      canEdit = familyCanEditLineage(ben.eligibility_status as string | null, ben.deep_review_reason as string | null, ben.rejection_reason as string | null)
       if (!canEdit) lockedMessage = familyEditLockedMessage(ben.eligibility_status as string | null)
       if (ben.lineage_node_id) {
         chain = pathToRoot(nodes, ben.lineage_node_id as string)

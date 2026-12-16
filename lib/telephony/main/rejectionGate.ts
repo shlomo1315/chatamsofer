@@ -28,7 +28,7 @@ export function spokenRejectReason(raw: string | null | undefined): string {
 
 export function rejectionGate(ben: RejectFields): RejectGate {
   if (ben.eligibility_status !== 'rejected') return { kind: 'none' }
-  if (isAutoRejection(ben.eligibility_status, ben.deep_review_reason)) return { kind: 'auto' }
+  if (isAutoRejection(ben.eligibility_status, ben.deep_review_reason, ben.rejection_reason)) return { kind: 'auto' }
   return { kind: 'manual', reason: spokenRejectReason(ben.rejection_reason) }
 }
 

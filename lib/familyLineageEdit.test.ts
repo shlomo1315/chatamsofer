@@ -61,3 +61,23 @@ describe('familyChainSelfName — אותו שם בכל המסכים', () => {
     expect(familyChainSelfName({ full_name: 'יוסף', family_name: 'כהן', marital_status: 'רווק' })).toBe('יוסף כהן')
   })
 })
+
+describe('17.12 — משפחה שננעלה לפני התיקון (#1073) משתחררת', async () => {
+  const { isAutoRejection } = await import('./familyLineageEdit')
+  const { OUT_OF_REF_FAMILY_TEXT } = await import('./outOfRefReason')
+  const early = familyEarlyEditReason(4)
+  it('נדחה עם נוסח "מחוץ לקובץ" וסיבת בדיקה מעמיקה — אוטומטי ורשאית לתקן', () => {
+    expect(isAutoRejection('rejected', early, OUT_OF_REF_FAMILY_TEXT)).toBe(true)
+    expect(familyCanEditLineage('rejected', early, OUT_OF_REF_FAMILY_TEXT)).toBe(true)
+    expect(familyCanEditLineage('rejected', null, `  ${OUT_OF_REF_FAMILY_TEXT}\n`)).toBe(true)
+  })
+  it('דחייה ידנית של המשרד — נשארת נעולה', () => {
+    expect(isAutoRejection('rejected', early, 'לא צאצא')).toBe(false)
+    expect(familyCanEditLineage('rejected', null, 'לא צאצא')).toBe(false)
+    expect(isAutoRejection('rejected', null, null)).toBe(false)
+  })
+  it('מאושר עם הנוסח (שארית) — לא נחשב נדחה', () => {
+    expect(isAutoRejection('approved', null, OUT_OF_REF_FAMILY_TEXT)).toBe(false)
+    expect(familyCanEditLineage('approved', null, OUT_OF_REF_FAMILY_TEXT)).toBe(false)
+  })
+})
