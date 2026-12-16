@@ -42,6 +42,7 @@ export const PHONE_MAP: MapExt[] = [
     id: 'main/holidays', press: '1', name: 'חלוקות חגים', how: 'תפריט ראשי · 1', source: 'holiday',
     // 🔴 הסדר כאן = סדר ההשמעה בשלב הנוכחי (בחירת מוקדים, חנוכה תשפ"ז): מקש 1 בחירת מוקד, מקש 2 זכאות.
     stages: [
+      { title: 'בכניסה לשלוחה: משפחה שנדחתה', when: 'מ-16.12, לפי מספר המתקשר, לפני התפריט. נדחה אוטומטית (סדר הדורות): ההודעה ואחריה התפריט הרגיל, ואפשר לשייך כרטיס. נדחה ידנית: "הרישום נדחה" עם הסיבה מהכרטסת, וניתוק', keys: ['lineage_fault_notice', 'family_rejected_reason', 'family_rejected_noreason'] },
       { title: 'שלב "החלוקה פתוחה": פתיחת השלוחה', when: 'מ-06.12: תפריט 4 מקשים — 1 שיוך כרטיס, 2 המוקד וימי החלוקה, 3 כתובת המייל, 4 שובר בפקס', keys: ['phase_menu_dist'] },
       { title: 'שלב "החלוקה פתוחה" · מקש 1 שיוך כרטיס', when: 'רק מהטלפון הרשום, ואז ת״ז של הבעל או האשה', keys: ['card_phone_unknown', 'activation_ask_id', 'activation_ask_id_single'] },
       { title: 'שלב "החלוקה פתוחה" · מקש 2 המוקד שלכם', when: 'זיהוי לפי הטלפון (ת״ז רק בטלפון משותף או לא מזוהה), ואז המוקד, הכתובת והימים בשבוע — משפט מוקלט לכל מוקד — והאזהרה', keys: ['center_ask_id', 'center_ask_id_multi', 'center_postponed', 'center_assigned', 'center_strict_warning', 'center_none'] },
