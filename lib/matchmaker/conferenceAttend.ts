@@ -44,13 +44,15 @@ async function writeAttendState(db: SupabaseClient, s: AttendState) {
   if (error) throw new Error(error.message)
 }
 
+export type Registered = { id: string; phone: string; attend?: string | null; attend_via?: string | null; attend_at?: string | null }
+
 /** הנרשם לפי הנייד: קודם הנייד שנרשם, ואחר כך הנייד שממנו התקשר בהרשמה. */
-export async function findRegistered(db: SupabaseClient, phone: string): Promise<{ id: string; phone: string } | null> {
+export async function findRegistered(db: SupabaseClient, phone: string): Promise<Registered | null> {
   if (!MOBILE_RE.test(phone)) return null
-  const own = await db.from(TABLE).select('id, phone').eq('phone', phone).maybeSingle()
-  if (own.data) return own.data as { id: string; phone: string }
-  const viaCaller = await db.from(TABLE).select('id, phone').eq('caller_phone', phone).order('created_at', { ascending: true }).limit(1)
-  return (viaCaller.data?.[0] as { id: string; phone: string } | undefined) ?? null
+  const own = await db.from(TABLE).select('id, phone, attend, attend_via, attend_at').eq('phone', phone).maybeSingle()
+  if (own.data) return own.data as Registered
+  const viaCaller = await db.from(TABLE).select('id, phone, attend, attend_via, attend_at').eq('caller_phone', phone).order('created_at', { ascending: true }).limit(1)
+  return (viaCaller.data?.[0] as Registered | undefined) ?? null
 }
 
 /** שמירת התשובה. מחזיר false אם לא נמצא נרשם או שהשמירה נכשלה. */
@@ -109,7 +111,7 @@ export async function sendAttend(
     if (opts.onlyUnanswered) q = q.eq('attend', '')
     const { data, error } = await q
     if (error) return { ok: false, error: 'שליפת הנרשמים נכשלה', status: 500 }
-    const rows = (data ?? []) as { id: string; phone: string }[]
+    const rows = (data ?? []) as Registered[]
     phones = [...new Set(rows.map((r) => r.phone).filter((p) => MOBILE_RE.test(p)))]
     ids = rows.map((r) => r.id)
   }
