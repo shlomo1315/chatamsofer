@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # בנייה ל-AWS ECS Fargate. Debian (ולא alpine) בגלל ה-binding הנייטיב של @napi-rs/canvas.
 FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS deps
 WORKDIR /app
