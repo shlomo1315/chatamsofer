@@ -8,6 +8,7 @@ import WelcomeModal from '@/components/ui/WelcomeModal'
 import DeployBanner from '@/components/ui/DeployBanner'
 import NameChangeAlert from '@/components/admin/NameChangeAlert'
 import LoanPortalNoteAlert from '@/components/admin/LoanPortalNoteAlert'
+import AidReplyAlert from '@/components/admin/AidReplyAlert'
 import { roleAllows } from '@/lib/permissions'
 import { ToastProvider } from '@/components/ui/Toast'
 import { StaffPermissionsProvider } from '@/components/StaffPermissions'
@@ -47,6 +48,9 @@ export default async function DashboardLayout({
       {/* הערות מפורטל הביצוע על הלוואות — קופצת למזכירות ההלוואות בכניסה. */}
       <LoanPortalNoteAlert enabled={!!profile && (profile.role === 'admin'
         || roleAllows(profile.role, profile.permissions, 'loans', 'view'))} />
+      {/* תשובה חדשה ממבקש סיוע — חלונית צפה בצד, עם קישור להתכתבות ולכרטסת. */}
+      <AidReplyAlert enabled={!!profile && (profile.role === 'admin'
+        || roleAllows(profile.role, profile.permissions, 'financial_aid', 'view'))} />
       <Sidebar
         isAdmin={profile?.role === 'admin'}
         role={profile?.role}
