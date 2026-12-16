@@ -512,7 +512,7 @@ export default async function MaternityDetailPage(
                     }, terminal ? { name: terminal.name, id_number: (terminal as { id_number?: string | null }).id_number ?? null, generation: (terminal as { generation?: number | null }).generation ?? null } : null)
                     return (
                       <FamilyLineageBlock beneficiaryId={ben.id} nodeId={ben.lineage_node_id ? String(ben.lineage_node_id) : null}
-                        gens={gens} selfIsNode={selfIsNode} eligibilityStatus={ben.eligibility_status} />
+                        gens={gens} selfIsNode={selfIsNode} eligibilityStatus={ben.eligibility_status} allowMaternityEdit />
                     )
                   })()}
                 </div>
