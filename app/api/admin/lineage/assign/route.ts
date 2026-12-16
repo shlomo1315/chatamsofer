@@ -4,6 +4,7 @@ import { fetchAllRows } from '@/lib/fetchAllRows'
 import { attachGenerationsBelow } from '@/lib/lineageAssignBelow'
 import { invalidateLineageCache } from '@/lib/lineageSync'
 import { autoSendLineageFixLink } from '@/lib/lineageInquiry'
+import { isSpecialFamily } from '@/lib/specialNoLineage'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,6 +32,12 @@ export async function POST(request: NextRequest) {
   const { beneficiaryId, nodeId, atGeneration } = body
   if (!beneficiaryId) return NextResponse.json({ error: 'חסר מזהה נרשם' }, { status: 400 })
   if (!nodeId) return NextResponse.json({ error: 'חסר מזהה צומת' }, { status: 400 })
+
+  // 🔴 16.12 (שלמה): חריג לא משויך לעץ, לעולם (lib/specialNoLineage).
+  const { data: sp } = await db.from('beneficiaries').select('is_special').eq('id', String(beneficiaryId)).maybeSingle()
+  if (isSpecialFamily(sp as { is_special?: boolean | null } | null)) {
+    return NextResponse.json({ error: 'אישור מיוחד: לא משייכים לעץ הדורות' }, { status: 400 })
+  }
 
   type Node = { id: string; name: string; parent_id: string | null; generation: number; relation: string | null; status: string }
   type ChainEntry = { generation: number; name: string; relation: string | null }

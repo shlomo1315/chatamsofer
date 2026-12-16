@@ -98,3 +98,13 @@ describe('autoSendSkipReason', () => {
     expect(autoSendSkipReason({ ...base, eligibility_status: 'pending' }, NOW)).toBe('לא בבדיקה מעמיקה')
   })
 })
+
+// 🔴 16.12 (שלמה): לחריג אין שום קשר לסדר הדורות — לא שולחים לו קישור תיקון.
+describe('sendLineageFixLink לחריג', () => {
+  it('נחסם, ולא נוצרת הזמנה', async () => {
+    const { db, inserted } = fakeDb([{ id: 'a', name: 'רבי אברהם כהן', generation: 4, parent_id: null }])
+    const res = await sendLineageFixLink(db, { id: 'x', full_name: 'יוסי', email: 'a@b.co', lineage_node_id: 'a', is_special: true })
+    expect(res.ok).toBe(false)
+    expect(inserted).toHaveLength(0)
+  })
+})

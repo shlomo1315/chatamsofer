@@ -124,3 +124,19 @@ describe('החלפת ת.ז. ↔ דרכון בעריכת כרטסת', () => {
     expect(calls).toHaveLength(0)
   })
 })
+
+// 🔴 16.12 (שלמה): סימון כחריג מנתק מהעץ ומוחק את הדורות, בלי בדיקת שושלת ובלי קישור.
+describe('שמירת חריג — בלי שום קשר לסדר הדורות', () => {
+  it('סימון כחריג מאפס שיוך, שרשרת ודורות ידניים, ומתעלם מדורות שנשלחו', async () => {
+    staff = { role: 'admin', permissions: {} }
+    const res = await POST(req({ action: 'save', id: 'b1', payload: { is_special: true, lineage_node_id: 'n9', lineage_manual: ['רבי פלוני'] } }))
+    expect(res.status).toBe(200)
+    expect(written).toMatchObject({ is_special: true, lineage_node_id: null, lineage_chain: null, lineage_manual: null, lineage_fix_required: false })
+  })
+  it('צאצא רגיל — הדורות שנשלחו נשמרים כרגיל', async () => {
+    staff = { role: 'admin', permissions: {} }
+    await POST(req({ action: 'save', id: 'b1', payload: { is_special: false, lineage_node_id: 'n9' } }))
+    expect(written).toMatchObject({ lineage_node_id: 'n9' })
+    expect(written).not.toHaveProperty('lineage_chain')
+  })
+})

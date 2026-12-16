@@ -6,6 +6,7 @@ import { maybeMarkDocsReturned } from '@/lib/docsReturnCheck'
 import { normalizeLineageNodeName, lineageIdentityKey } from '@/lib/lineageNameFormat'
 import { earlyManualBlocked } from '@/lib/lineageFixApply'
 import { latinChainError } from '@/lib/lineageChainEdit'
+import { isSpecialFamily, SPECIAL_NO_LINEAGE_MESSAGE } from '@/lib/specialNoLineage'
 
 export const dynamic = 'force-dynamic'
 
@@ -65,10 +66,12 @@ export async function POST(request: NextRequest) {
 
   const { data: ben } = await admin
     .from('beneficiaries')
-    .select('id, eligibility_status, lineage_fix_required, lineage_chain, lineage_chain_before_fix')
+    .select('id, eligibility_status, lineage_fix_required, lineage_chain, lineage_chain_before_fix, is_special')
     .eq('id', beneficiaryId)
     .maybeSingle()
   if (!ben) return NextResponse.json({ error: 'צאצא לא נמצא' }, { status: 404 })
+  // 🔴 16.12 (שלמה): לחריג אין שום קשר לסדר הדורות (lib/specialNoLineage).
+  if (isSpecialFamily(ben)) return NextResponse.json({ error: SPECIAL_NO_LINEAGE_MESSAGE, locked: true }, { status: 403 })
   if (ben.eligibility_status !== 'docs_pending' || !ben.lineage_fix_required) {
     return NextResponse.json({ error: 'לא התבקש תיקון דורות' }, { status: 400 })
   }
