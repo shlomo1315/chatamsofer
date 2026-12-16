@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { CornerDownLeft, MessagesSquare, IdCard, X, Minus } from 'lucide-react'
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 🔴 16.12.2026 (שלמה): חלונית צפה בצד — מבקש סיוע השיב (בדרך כלל לבירור).
+// 🔴 16.12.2026 (שלמה): חלונית צפה בצד — מבקש סיוע שחזר מבירור (שלחנו לו הודעה והוא השיב).
 // לכל תשובה: קישור ישיר להתכתבות (נפתחת לשונית המבקש) ולכרטסת הצאצא.
 //
 // נעלמת מעצמה כשפותחים את ההתכתבות (ההודעה מסומנת כנקראה בשרת, לכל הצוות).
@@ -94,7 +94,7 @@ export default function AidReplyAlert({ enabled }: { enabled: boolean }) {
     if (v) setFresh(new Set())
     try { if (v) sessionStorage.setItem(MIN_KEY, '1'); else sessionStorage.removeItem(MIN_KEY) } catch { /* ignore */ }
   }
-  const title = shown.length === 1 ? 'תשובה חדשה ממבקש' : `${shown.length} תשובות חדשות ממבקשים`
+  const title = shown.length === 1 ? 'חזר מבירור — תשובה חדשה' : `${shown.length} חזרו מבירור — תשובות חדשות`
 
   if (min) {
     return (

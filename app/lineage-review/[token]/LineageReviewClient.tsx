@@ -59,6 +59,7 @@ export default function LineageReviewClient({ token }: { token: string }) {
   // ולכן יש כאן מסלול לבקשת קישור חדש ישירות מהדף.
   const [expired, setExpired] = useState(false)
   const [renewState, setRenewState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle')
+  const [renewError, setRenewError] = useState('')
 
   const requestNew = useCallback(async () => {
     setRenewState('sending')
@@ -67,6 +68,7 @@ export default function LineageReviewClient({ token }: { token: string }) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token }),
       })
+      if (!r.ok) setRenewError(String((await r.json().catch(() => ({}))).error ?? ''))
       setRenewState(r.ok ? 'sent' : 'failed')
     } catch { setRenewState('failed') }
   }, [token])
@@ -227,7 +229,7 @@ export default function LineageReviewClient({ token }: { token: string }) {
           )}
           {renewState === 'failed' && (
             <p className="mt-2 text-xs leading-relaxed text-rose-600">
-              שליחת הבקשה נכשלה. ניתן לפנות למשרד ולבקש קישור חדש.
+              {renewError || 'שליחת הבקשה נכשלה. ניתן לפנות למשרד ולבקש קישור חדש.'}
             </p>
           )}
         </div>

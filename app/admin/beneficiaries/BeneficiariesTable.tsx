@@ -564,10 +564,11 @@ export default function BeneficiariesTable({ data: serverData, counts: serverCou
               <Eye size={14} />
               כרטסת
             </button>
-            {/* שליחת קישור תיקון סדר הדורות ישירות מהשורה — בלי להיכנס לכרטסת */}
-            <SendLineageLinkButton beneficiaryId={row.id} name={row.full_name ?? row.family_name ?? ''} email={row.email} variant="icon" />
+            {/* שליחת קישור תיקון סדר הדורות ישירות מהשורה — בלי להיכנס לכרטסת.
+                🔴 16.12 (שלמה): לא בדף החריגים — לחריגים אין שום קשר לסדר הדורות. */}
+            {!special && <SendLineageLinkButton beneficiaryId={row.id} name={row.full_name ?? row.family_name ?? ''} email={row.email} variant="icon" />}
             {/* למשפחה שעונה "הכול תקין": מה המערכת רואה עכשיו ובאיזה דור */}
-            {row.eligibility_status === 'deep_review' && <LineageFaultButton beneficiaryId={row.id} variant="icon" />}
+            {!special && row.eligibility_status === 'deep_review' && <LineageFaultButton beneficiaryId={row.id} variant="icon" />}
           </div>
         )}
       />

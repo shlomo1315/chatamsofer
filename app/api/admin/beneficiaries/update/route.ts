@@ -4,6 +4,7 @@ import { roleAllows } from '@/lib/permissions'
 import type { UserPermissions } from '@/types'
 import { recheckAfterLineageEdit } from '@/lib/lineageEditRecheck'
 import { autoSendLineageFixLink } from '@/lib/lineageInquiry'
+import { isSpecialFamily } from '@/lib/specialNoLineage'
 import { checkDocFields } from '@/lib/idDocValidation'
 export const dynamic = 'force-dynamic'
 
@@ -69,16 +70,36 @@ export async function POST(request: NextRequest) {
     if (dup) return NextResponse.json({ error: payload.id_doc_type === 'passport' ? 'דרכון זה כבר קיים במערכת — לא ניתן לרשום אותו שוב' : 'תעודת זהות זו כבר קיימת במערכת — לא ניתן לרשום אותה שוב' }, { status: 409 })
   }
 
+  // 🔴 16.12 (שלמה): לחריג אין שום קשר לסדר הדורות ולעץ (lib/specialNoLineage).
+  // סימון כחריג (או עריכת חריג קיים) מנתק אותו מהעץ ומוחק את הדורות שלו, ולא
+  // מריץ בדיקת שושלת ולא שולח קישור תיקון.
+  let special = payload.is_special === true
+  if (payload.is_special === undefined) {
+    const { data: cur } = await admin.from('beneficiaries').select('is_special').eq('id', id).maybeSingle()
+    special = isSpecialFamily(cur as { is_special?: boolean | null } | null)
+  }
+  if (special) {
+    delete payload.lineage_node_id
+    delete payload.lineage_manual
+  }
+
   // שינוי שושלת: השרשרת, הסטטוס והסיבה מחושבים מחדש — ראו lib/lineageEditRecheck.
   let lineageExtra: Record<string, unknown> = {}
-  try { lineageExtra = await recheckAfterLineageEdit(admin, id, payload) }
-  catch (e) { console.error('[beneficiaries/update] בדיקת השושלת מחדש נכשלה:', e instanceof Error ? e.message : e) }
+  if (special) {
+    lineageExtra = {
+      lineage_node_id: null, lineage_chain: null, lineage_manual: null, lineage_manual_marks: null,
+      lineage_fix_required: false, lineage_fix_note: null,
+    }
+  } else {
+    try { lineageExtra = await recheckAfterLineageEdit(admin, id, payload) }
+    catch (e) { console.error('[beneficiaries/update] בדיקת השושלת מחדש נכשלה:', e instanceof Error ? e.message : e) }
+  }
 
   const { error } = await admin.from('beneficiaries').update({ ...payload, ...lineageExtra, updated_at: new Date().toISOString() }).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   // שינוי שושלת שהשאיר בבדיקה מעמיקה בגלל אי-התאמה לקובץ → קישור לתיקון (ראו lib/lineageInquiry).
-  if ('lineage_node_id' in payload || 'lineage_manual' in payload || 'eligibility_status' in payload) {
+  if (!special && ('lineage_node_id' in payload || 'lineage_manual' in payload || 'eligibility_status' in payload)) {
     await autoSendLineageFixLink(admin, id, staff.userId)
   }
 

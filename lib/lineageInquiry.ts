@@ -12,6 +12,7 @@ import { isOutOfRefReason } from '@/lib/outOfRefReason'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { readChain, suggestNode, indexNodesByName, type TreeNode } from '@/lib/unlinkedSuggest'
 import { LINEAGE_LINK_DAYS, linkSentRecently, type InquiryRow } from '@/lib/lineageInquiryTag'
+import { isSpecialFamily } from '@/lib/specialNoLineage'
 
 // ── בירור סדר הדורות: שליחת הקישור לתיקון וסימון התשובה ──
 // התווית עצמה ("נשלח לבירור" / "חזר מבירור") ב-lib/lineageInquiryTag.
@@ -45,7 +46,7 @@ export function autoSendSkipReason(ben: AutoSendBen, now = Date.now()): string |
   return null
 }
 
-const BEN_COLUMNS = 'id, full_name, family_name, spouse_name, marital_status, email, lineage_node_id, lineage_chain, eligibility_status, deep_review_reason, lineage_link_sent_at, lineage_inquiry_returned_at'
+const BEN_COLUMNS = 'id, full_name, family_name, spouse_name, marital_status, email, lineage_node_id, lineage_chain, eligibility_status, deep_review_reason, lineage_link_sent_at, lineage_inquiry_returned_at, is_special'
 
 /**
  * שורש ההזמנה לצאצא שאין לו שיוך: ההתאמה העמוקה ביותר של השרשרת שהזין (רק אם
@@ -67,6 +68,7 @@ type BenRow = AutoSendBen & {
   lineage_chain?: unknown
   id: string; full_name: string | null; family_name?: string | null
   spouse_name?: string | null; marital_status?: string | null
+  is_special?: boolean | null
 }
 
 export type SendLinkResult =
@@ -83,6 +85,8 @@ export async function sendLineageFixLink(
   ben: BenRow,
   opts: { email?: string; userId?: string | null; auto?: boolean; reminder?: boolean } = {},
 ): Promise<SendLinkResult> {
+  // 🔴 16.12 (שלמה): לחריג אין שום קשר לסדר הדורות, ולכן לא שולחים לו קישור תיקון (lib/specialNoLineage).
+  if (isSpecialFamily(ben)) return { ok: false, error: 'אישור מיוחד: אין סדר דורות לתקן', status: 400 }
   const email = (opts.email ?? '').trim() || (ben.email ?? '').trim()
   if (!email || !isValidEmail(email)) return { ok: false, error: 'לצאצא אין כתובת מייל תקינה — יש להזין אחת', status: 400 }
   // 🔴 צאצא בלי lineage_node_id עדיין יכול לקבל קישור: שורש הענף נלקח מהשרשרת

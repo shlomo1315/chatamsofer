@@ -11,6 +11,7 @@ import { yeridSale } from './yerid/sale'
 import { credits } from './yerid/credits'
 import { kvitel } from './main/kvitel'
 import { centerLoad } from './main/centerLoad'
+import { kvitelLine } from './kvitel/line'
 import { campaignHanukkah, CAMPAIGN_EXT } from './campaigns/hanukkah'
 
 register('main', 'menu', mainMenu)
@@ -25,5 +26,6 @@ register('yerid', 'credits', credits)
 register('distributors', 'menu', distributors)
 register('matchmakers', 'menu', conference)
 register('matchmakers', ATTEND_EXT, attendKey)
+register('kvitel', 'menu', kvitelLine)
 
 export { dispatch }

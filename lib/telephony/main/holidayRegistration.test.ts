@@ -48,7 +48,7 @@ vi.mock('@/lib/holidayPhoneMessages', () => ({
   getHolidayMessages: async () => Object.fromEntries(Object.entries({
     main_menu: 'תפריט ראשי', reg_main_menu: 'שלוחת חנוכה: רישום 1 זכאות 2 מוקד 3', reg_notice: 'הודעה מקדימה',
     reg_welcome: 'ברוכים הבאים', reg_ask_id: 'הקישו תעודת זהות', id_invalid: 'מספר שגוי', not_found: 'לא נמצאתם',
-    not_eligible: 'אינכם זכאים', family_rejected: 'הרישום שלכם אינו מאושר', reg_deep_review: 'פנו למשרד', reg_ask_birth: 'הקישו תאריך לידה', reg_ask_birth_couple: 'תאריך לידה של הבעל או של האשה',
+    not_eligible: 'אינכם זכאים', family_rejected: 'הרישום שלכם אינו מאושר', family_rejected_noreason: 'הרישום שלכם אינו מאושר', family_rejected_reason: 'הרישום נדחה. סיבה: {reason}', lineage_fault_notice: 'עדכנו שוב את סדר הדורות', reg_deep_review: 'פנו למשרד', reg_ask_birth: 'הקישו תאריך לידה', reg_ask_birth_couple: 'תאריך לידה של הבעל או של האשה',
     reg_id_not_found: 'מספר זהות זה אינו מופיע במערכת. בהצלחה', reg_final_plural: 'הרשמתכם התקבלה בהצלחה במערכת',
     reg_already_received: 'הרישום שלכם כבר נקלט במערכת',
     reg_birth_mismatch: 'תאריך לא תואם', reg_ask_id_full: 'הקישו ת"ז כולל ספרת ביקורת',

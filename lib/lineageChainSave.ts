@@ -26,6 +26,7 @@ import { generationsStatus, registrantGeneration, tooFewGenerations, tooFewReaso
 import { FIX_PENDING_PREFIX, FIX_MISMATCH_PREFIX, isAutoDeepReason } from './earlyLineageGate'
 import { familyCanEditLineage, familyEditLockedMessage, earlyGenerationsTouched, familyEarlyEditReason, isFamilyEarlyEditReason } from './familyLineageEdit'
 import { OUT_OF_REF_FAMILY_TEXT, OUT_OF_REF_NODE_REASON, outOfRefReason } from './outOfRefReason'
+import { isSpecialFamily, SPECIAL_NO_LINEAGE_MESSAGE } from './specialNoLineage'
 
 type ApplyChain = (admin: SupabaseClient, beneficiaryId: string, chain: ChainStep[]) => Promise<{ createdNodes: number; movedTo: string | null }>
 type TreeNode = ChainNode & { name: string; relation?: string | null }
@@ -92,11 +93,12 @@ interface BenRow {
   lineage_node_id: string | null
   eligibility_status: string | null
   deep_review_reason?: string | null
+  is_special?: boolean | null
 }
 
 async function loadBen(admin: SupabaseClient, id: string): Promise<BenRow | null> {
   const { data } = await admin.from('beneficiaries')
-    .select('id, lineage_chain, lineage_chain_before_fix, lineage_node_id, eligibility_status, deep_review_reason')
+    .select('id, lineage_chain, lineage_chain_before_fix, lineage_node_id, eligibility_status, deep_review_reason, is_special')
     .eq('id', id).maybeSingle()
   return (data as BenRow | null) ?? null
 }
@@ -209,6 +211,8 @@ export async function saveChainByStaff(
 ): Promise<SaveResult> {
   const ben = await loadBen(admin, beneficiaryId)
   if (!ben) return { ok: false, error: 'הכרטסת לא נמצאה' }
+  // 🔴 16.12 (שלמה): לחריג אין שום קשר לסדר הדורות ולעץ, גם לא בשמירה של הצוות (lib/specialNoLineage).
+  if (isSpecialFamily(ben)) return { ok: false, error: SPECIAL_NO_LINEAGE_MESSAGE, locked: true }
   let out
   try {
     out = await applyAndRefresh(admin, deps, ben, chain, {}, { relations: opts.canEditTree ? 'all' : 'none', renameAll: opts.canEditTree })
@@ -291,6 +295,8 @@ export async function saveFamilyChain(
 ): Promise<SaveResult> {
   const ben = await loadBen(admin, who.beneficiary_id)
   if (!ben) return { ok: false, error: 'הכרטסת לא נמצאה' }
+  // 🔴 16.12 (שלמה): לחריג אין שום קשר לסדר הדורות, גם לא בתיקון של הצוות (lib/specialNoLineage).
+  if (isSpecialFamily(ben)) return { ok: false, error: SPECIAL_NO_LINEAGE_MESSAGE, locked: true }
   if (!opts.staffReviewed && !familyCanEditLineage(ben.eligibility_status, ben.deep_review_reason)) {
     return { ok: false, error: familyEditLockedMessage(ben.eligibility_status), locked: true }
   }
@@ -372,7 +378,10 @@ export async function saveFamilyChain(
   // כאן היא נשארת "נדחה אוטומטית" (ניתנת לתיקון) ומקבלת הודעה מה עדיין שגוי.
   const blocker = await stillOutOfRef(admin, out.nodeId).catch(() => null)
   if (blocker) {
+    // ⚠️ (16.12 ערב) הסטטוס במפורש: הטריגר מחזיר ל-rejected רק כשהצומת של המשפחה עצמו
+    // צאצא של צומת שנדחה. בלי זה משפחה נשארה "בדיקה מעמיקה" עם סיבת "מחוץ לקובץ".
     await admin.from('beneficiaries').update({
+      eligibility_status: 'rejected',
       deep_review_reason: outOfRefReason(blocker.generation, blocker.name),
       rejection_reason: OUT_OF_REF_FAMILY_TEXT,
     }).eq('id', ben.id)

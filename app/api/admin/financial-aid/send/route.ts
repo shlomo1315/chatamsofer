@@ -54,7 +54,7 @@ async function loadAttachments(admin: SupabaseClient, docs: { url: string; name?
 export async function POST(request: NextRequest) {
   const staff = await requirePermission('financial_aid', 'edit')
   if (!staff) return forbidden()
-  const { id, remind, preview, note, followup, docUrls } = await request.json()
+  const { id, remind, resend, preview, note, followup, docUrls } = await request.json()
   if (!id) return NextResponse.json({ error: 'חסר מזהה' }, { status: 400 })
 
   const admin = getAdminClient()
@@ -80,6 +80,15 @@ export async function POST(request: NextRequest) {
   const docs = (docRows ?? []) as DocRow[]
   const docName = (d: DocRow) => d.label || d.file_name || 'מסמך'
 
+  // 🔴 16.12.2026 (שלמה): מייל הגורם המאשר דינמי — תמיד הכתובת שמוגדרת עכשיו בהגדרות,
+  // גם לתזכורת ולהודעת המשך על בקשה שנשלחה פעם לכתובת הקודמת.
+  const { data: setting } = await admin.from('app_settings').select('value').eq('key', 'financial_aid_decision_email').maybeSingle()
+  const decisionEmail = String(setting?.value ?? '').trim()
+  const target = decisionEmail || r.decision_email || ''
+  const syncEmail = async () => {
+    if (decisionEmail && decisionEmail !== r.decision_email) await admin.from('financial_aid_requests').update({ decision_email: decisionEmail }).eq('id', id)
+  }
+
   const replyTo = preview ? null : await decisionReplyAddress(admin, id)
   if (!replyTo && !preview) return NextResponse.json({ error: 'שגיאת שרת ביצירת כתובת התשובה' }, { status: 500 })
 
@@ -93,7 +102,7 @@ export async function POST(request: NextRequest) {
     const attachments = await loadAttachments(admin, chosen.map(d => ({ url: d.file_url, name: d.file_name || docName(d) })))
     const headers = await managerThreadHeaders(admin, id)
     const subject = `Re: ${financialAidManagerEmail(managerMailData(row, null, [])).subject}`
-    const sent = await deliverMail(r.decision_email, subject, aidManagerFollowupEmail(text), attachments.length ? attachments : undefined, {
+    const sent = await deliverMail(target, subject, aidManagerFollowupEmail(text), attachments.length ? attachments : undefined, {
       ...mailFor('aid'), fromName: AID_MANAGER_SIGNATURE, replyTo: replyTo!, gmailPriority: 'never', expectsReply: true, transactional: true,
       sentBy: staffName, ...headers,
     })
@@ -101,6 +110,7 @@ export async function POST(request: NextRequest) {
       console.error('financial-aid followup error:', sent.error)
       return NextResponse.json({ error: 'שליחת ההודעה למנהל נכשלה. נסו שוב.' }, { status: 500 })
     }
+    await syncEmail()
     await recordManagerOutgoing(admin, id, {
       body: text, senderId: staff.userId, senderName: AID_MANAGER_SIGNATURE,
       attachments: chosen.map(d => ({ filename: docName(d), url: d.file_url })),
@@ -115,7 +125,7 @@ export async function POST(request: NextRequest) {
     }
     const mail = financialAidManagerEmail({ ...managerMailData(row, null, docs.map(docName)), lineage, reminder: true })
     const headers = await managerThreadHeaders(admin, id)
-    const sent = await deliverMail(r.decision_email, `Re: ${mail.subject.replace(/^תזכורת: /, '')}`, mail.html, undefined, {
+    const sent = await deliverMail(target, `Re: ${mail.subject.replace(/^תזכורת: /, '')}`, mail.html, undefined, {
       ...mailFor('aid'), fromName: senderName(row), replyTo: replyTo!, gmailPriority: 'never', expectsReply: true, transactional: true,
       sentBy: staffName, ...headers,
     })
@@ -124,7 +134,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'שליחת התזכורת נכשלה. נסו שוב.' }, { status: 500 })
     }
     const now = new Date().toISOString()
-    await admin.from('financial_aid_requests').update({ reminder_sent_at: now, updated_at: now }).eq('id', id)
+    await admin.from('financial_aid_requests').update({ reminder_sent_at: now, updated_at: now, ...(decisionEmail ? { decision_email: decisionEmail } : {}) }).eq('id', id)
     await recordManagerOutgoing(admin, id, { body: 'תזכורת: הבקשה עדיין ממתינה לתשובתך.', senderId: staff.userId, senderName: senderName(row) })
     return NextResponse.json({ ok: true })
   }
@@ -137,8 +147,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'בבקשה חסרים פרטי חשבון בנק, ולא ניתן לשלוח אותה לגורם המאשר. יש לבקש מהמבקש להשלים אותם.' }, { status: 400 })
   }
 
-  const { data: setting } = await admin.from('app_settings').select('value').eq('key', 'financial_aid_decision_email').maybeSingle()
-  const decisionEmail = (setting?.value ?? '').trim()
+  // שליחה מחדש של המכתב המלא — רק כשממתינים לתשובה (הגורם המאשר לא ראה / לא קלט)
+  if (resend && (r.status !== 'awaiting_decision' || r.decision_reply)) {
+    return NextResponse.json({ error: 'אפשר לשלוח מחדש רק בקשה שממתינה לתשובת הגורם המאשר' }, { status: 400 })
+  }
   if (!decisionEmail && !preview) return NextResponse.json({ error: 'לא הוגדר מייל המנהל. הגדירו אותו בראש הדף.' }, { status: 400 })
 
   // "הגיש בעבר": פנימי, מוצג רק למנהל

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { requirePermission, getServiceClient } from '@/lib/apiAuth'
 import { newRepliesOf, aidPersonName, REASON_LABEL, type AidReplyMsg } from '@/lib/aidDepartmentV2'
 
-// 🔴 16.12.2026 (שלמה): החלונית הצפה בצד — תשובות חדשות של מבקשים שעוד לא נקראו.
+// 🔴 16.12.2026 (שלמה): החלונית הצפה בצד — מי שחזר מבירור ותשובתו עוד לא נקראה.
 // נעלמת מעצמה כשפותחים את ההתכתבות (is_read). רק בקשות סיוע (לא אלמנות).
 export const dynamic = 'force-dynamic'
 
@@ -36,7 +36,8 @@ export async function GET() {
       .order('created_at', { ascending: true }).limit(2000),
     db.from(SRC)
       .select('id, request_no, aid_type, beneficiary_id, applicant_name, beneficiary:beneficiaries(full_name, family_name)')
-      .in('id', ids),
+      // כמו תגית "חזר מבירור": רק בקשה שחזרה לטיפול (ממתין / בדיקה מעמיקה)
+      .in('id', ids).in('status', ['pending', 'deep_review']),
   ])
   if (e2 || e3) return NextResponse.json({ error: 'שגיאה בטעינה' }, { status: 500 })
 

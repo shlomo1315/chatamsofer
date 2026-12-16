@@ -46,6 +46,7 @@ import {
 } from 'lucide-react'
 import NameChangeRequest from '@/components/portal/NameChangeRequest'
 import { LineageCheckCard } from '@/components/portal/LineageCheckCard'
+import { isSpecialFamily } from '@/lib/specialNoLineage'
 import { familyChainSelfName } from '@/lib/familyLineageEdit'
 import { useFailedGeneration } from '@/components/portal/useFailedGeneration'
 import { RequestShell,RequestSection, UploadBox, CenterAlert, ChoiceTile, type FamilyInfo, type SummaryRow } from '@/components/portal/RequestShell'
@@ -112,6 +113,8 @@ interface FoundBeneficiary {
   // "ממתין לתיקון" — נשלח בירור סדר הדורות (lib/awaitingFix)
   lineage_link_sent_at?: string | null
   lineage_inquiry_returned_at?: string | null
+  /** 🔴 16.12 אישור מיוחד: אין שום קשר לסדר הדורות (lib/specialNoLineage). */
+  is_special?: boolean | null
   created_at: string
 }
 
@@ -3535,7 +3538,8 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
   // ── מעגל תיקונים: תיקון עץ הדורות מהאזור האישי ──
   // המזכירות סימנה שהדורות דורשים תיקון; הצאצא בונה מחדש את השרשרת באותו מבורר
   // כמו בהרשמה, והתיקון נשלח לשרת (השרשרת הישנה נשמרת שם להשוואה).
-  const lineageFixNeeded = !!beneficiary?.lineage_fix_required && !beneficiary?.lineage_fixed_at
+  // 🔴 16.12: לחריג אין תיקון דורות בכלל (lib/specialNoLineage).
+  const lineageFixNeeded = !isSpecialFamily(beneficiary) && !!beneficiary?.lineage_fix_required && !beneficiary?.lineage_fixed_at
   // רק הדור שהבדיקה קבעה כשגוי מסומן באדום, כל השאר בלי צבע
   const failedLineageGen = useFailedGeneration(lineageFixNeeded, JSON.stringify(beneficiary?.lineage_chain ?? null))
 
@@ -3864,7 +3868,8 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
   // פרטי המשפחה לפאנל הכחול של טופסי הבקשה
   // בדיקת סדר הדורות בטפסי לידה והלוואה: הודעה, הצגה וכפתור תיקון.
   // השרת דוחה בפועל סדר דורות שגוי — ראו lib/lineageGate.
-  const lineageCheckCard = beneficiary ? (
+  // 🔴 16.12: לחריג אין כרטיס בדיקת דורות בטפסים (lib/specialNoLineage).
+  const lineageCheckCard = beneficiary && !isSpecialFamily(beneficiary) ? (
     <LineageCheckCard
       chain={beneficiary.lineage_chain}
       selfName={fixSelfName}

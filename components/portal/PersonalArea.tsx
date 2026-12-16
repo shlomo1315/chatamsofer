@@ -9,12 +9,13 @@ import { displayChain } from '@/lib/lineageDisplayChain'
 import { DELETE_CONFIRM_WORD } from '@/lib/portalDeletion'
 import {
   Baby, Landmark, HeartPulse, Gift, Plus, Pencil, FileText, GitBranch, LayoutGrid, List, Users, Trash2,
-  X, TriangleAlert, Check, ChevronLeft, ChevronRight, Lock,
+  X, TriangleAlert, Check, ChevronLeft, ChevronRight, Lock, ShieldCheck, Minus,
 } from 'lucide-react'
 import { REQUEST_STAGES, type RequestProgress } from '@/lib/requestStages'
 import { formatBirthDate, type BirthDateWho } from '@/lib/portalBirthDate'
 import HebrewDatePicker from '@/components/ui/HebrewDatePicker'
 import HolidayVoucherCard from '@/components/portal/HolidayVoucherCard'
+import { isSpecialFamily } from '@/lib/specialNoLineage'
 
 interface PortalRequest {
   id: string; kind: string; kindLabel: string; statusLabel: string
@@ -42,6 +43,15 @@ export interface PersonalAreaBeneficiary {
   lineage_manual?: string[] | null
   lineage_fix_required?: boolean
   lineage_fixed_at?: string | null
+  /** 🔴 16.12 אישור מיוחד: אין שום קשר לסדר הדורות (lib/specialNoLineage). */
+  is_special?: boolean | null
+}
+
+// 🔴 16.12 (שלמה, מוקאפ special-portal "כיוון א + חלון פתיחה של ג"): חלון ההסבר
+// נפתח פעם אחת לכל משפחה בדפדפן. אחריו נשארים הפס העליון, התג וכרטיס המסלול.
+const SPECIAL_WELCOME_KEY = (id: string) => `pa-special-welcome:${id}`
+function specialWelcomePending(id: string): boolean {
+  try { return typeof window !== 'undefined' && !window.localStorage.getItem(SPECIAL_WELCOME_KEY(id)) } catch { return false }
 }
 
 interface Props {
@@ -109,6 +119,13 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
   const [bdBusy, setBdBusy] = useState(false)
   const [bdErr, setBdErr] = useState('')
   const [bdSaved, setBdSaved] = useState<Partial<Record<BirthDateWho, string>>>({})
+  // 🔴 16.12 — אישור מיוחד: בלי אילן יוחסין בכלל, ובמקומו פס זהות, תג וכרטיס "מסלול הרישום".
+  const special = isSpecialFamily(b)
+  const [welcomeOpen, setWelcomeOpen] = useState(() => special && specialWelcomePending(b.id))
+  const closeWelcome = () => {
+    try { window.localStorage.setItem(SPECIAL_WELCOME_KEY(b.id), new Date().toISOString()) } catch { /* דפדפן בלי אחסון — החלון ייפתח שוב בכניסה הבאה */ }
+    setWelcomeOpen(false)
+  }
 
   useEffect(() => {
     let alive = true
@@ -144,12 +161,12 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
   }
 
   useEffect(() => {
-    if (!newOpen && !delOpen && !bdWho) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (delOpen) closeDel(); else if (bdWho) closeBirth(); else closeNew() } }
+    if (!newOpen && !delOpen && !bdWho && !welcomeOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (delOpen) closeDel(); else if (bdWho) closeBirth(); else if (welcomeOpen) closeWelcome(); else closeNew() } }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [newOpen, delOpen, delBusy, delDone, bdWho, bdBusy])
+  }, [newOpen, delOpen, delBusy, delDone, bdWho, bdBusy, welcomeOpen])
 
   // 🔴 אותה שרשרת כמו בכרטסת בניהול ובכל המסכים (displayChain): ממוינת, בלי כפילויות דור,
   // ועם האבות הידניים. ⚠️ עד כה כאן מוינה השרשרת הגולמית לבד, והמשפחה ראתה סדר אחר מהמשרד.
@@ -159,15 +176,15 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
   // מד השלמה: כל פריט הוא שדה שחסר או מסמך שלא הועלה
   const checks = useMemo(() => [
     { ok: !!b.phone }, { ok: !!b.email }, { ok: !!b.address }, { ok: !!b.spouse_name },
-    { ok: hasChildren }, { ok: chain.length > 0 }, { ok: docsCount > 0 },
-  ], [b, hasChildren, chain.length, docsCount])
+    { ok: hasChildren }, ...(special ? [] : [{ ok: chain.length > 0 }]), { ok: docsCount > 0 },
+  ], [b, hasChildren, chain.length, docsCount, special])
   const pct = Math.round((checks.filter(c => c.ok).length / checks.length) * 100)
 
   const isClosed = (r: PortalRequest) => (r.progress ? r.progress.stage === 3 || r.progress.stage === -1 : false)
   const openCount = (requests ?? []).filter(r => !isClosed(r)).length
   const closedCount = (requests ?? []).filter(isClosed).length
   const shown = (requests ?? []).filter(r => (filter === 'all' ? true : filter === 'done' ? isClosed(r) : !isClosed(r)))
-  const lineageNeedsFix = !!b.lineage_fix_required && !b.lineage_fixed_at
+  const lineageNeedsFix = !special && !!b.lineage_fix_required && !b.lineage_fixed_at
 
   // שורות האילן: כולל דורות חסרים בין הראשון לאחרון
   const maxGen = chain.length ? chain[chain.length - 1].generation : 0
@@ -185,7 +202,7 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
   // הפריט החסר הראשון: מוצג במד ההשלמה בסרגל הצד
   const nextMissing =
     docsCount === 0 ? { label: 'חסרים מסמכים', fix: onOpenDocs }
-    : chain.length === 0 || gapCount > 0 ? { label: 'חסר אילן יוחסין', fix: openTreeEdit }
+    : !special && (chain.length === 0 || gapCount > 0) ? { label: 'חסר אילן יוחסין', fix: openTreeEdit }
     : !b.phone || !b.email || !b.address || !b.spouse_name || !hasChildren ? { label: 'חסרים פרטים', fix: onEditDetails }
     : null
 
@@ -216,7 +233,10 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
       <style>{CSS}</style>
       <div className="wrap">
         <aside className="card side" aria-label="האזור האישי">
-          <div className="who"><small>שלום,</small><h1>משפחת {familyName}</h1></div>
+          <div className="who">
+            <small>שלום,</small><h1>משפחת {familyName}</h1>
+            {special && <span className="sp-badge"><ShieldCheck size={15} aria-hidden="true" />רשומים באישור מיוחד</span>}
+          </div>
           <div className="meter">
             <div className="bar" role="img" aria-label={`התיק מלא ב-${pct} אחוז`}><i style={{ width: `${pct}%` }} /></div>
             <p><b className="num">{pct}%</b> מהתיק מלא{nextMissing ? <> · <button type="button" className="fix" onClick={nextMissing.fix}>{nextMissing.label}</button></> : ' · תודה!'}</p>
@@ -226,7 +246,9 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
             <li><button type="button" aria-current={active === 'pa-requests'} onClick={() => goTo('pa-requests')}><List size={18} aria-hidden="true" />הבקשות שלי<em>{requests?.length ?? 0}</em></button></li>
             <li><button type="button" aria-current={active === 'pa-family'} onClick={() => goTo('pa-family')}><Users size={18} aria-hidden="true" />פרטי המשפחה</button></li>
             <li><button type="button" onClick={onOpenDocs}><FileText size={18} aria-hidden="true" />מסמכים בתיק<em>{docsCount}</em></button></li>
-            <li><button type="button" aria-current={active === 'pa-tree'} onClick={() => goTo('pa-tree')}><GitBranch size={18} aria-hidden="true" />אילן היוחסין<em>{chain.length}/{treeTotal}</em></button></li>
+            {special
+              ? <li><button type="button" className="sp-nav" aria-current={active === 'pa-route'} onClick={() => goTo('pa-route')}><ShieldCheck size={18} aria-hidden="true" />מסלול הרישום</button></li>
+              : <li><button type="button" aria-current={active === 'pa-tree'} onClick={() => goTo('pa-tree')}><GitBranch size={18} aria-hidden="true" />אילן היוחסין<em>{chain.length}/{treeTotal}</em></button></li>}
           </ul>
           <div className="div" />
           <div className="side-del">
@@ -236,10 +258,26 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
         </aside>
 
         <div className="main">
+          {/* 🔴 16.12 (שלמה): פס זהות עליון — "רשומים באישור מיוחד", ולא בסדר הדורות. */}
+          {special && (
+            <section className="sp-hero" aria-labelledby="pa-sp-h">
+              <div className="sp-seal"><ShieldCheck size={30} aria-hidden="true" /></div>
+              <div className="sp-in">
+                <span className="sp-ey">מסלול הרישום שלכם</span>
+                <h2 id="pa-sp-h">אתם רשומים באיגוד באישור מיוחד</h2>
+                <p>התיק שלכם מנוהל במסלול האישורים המיוחדים של המשרד, ולא לפי סדר הדורות של צאצאי מרן החתם סופר זי״ע. אין צורך למלא אילן יוחסין.</p>
+                <div className="sp-facts">
+                  <span><Check size={14} aria-hidden="true" />אפשר להגיש בקשות כרגיל</span>
+                  <span><Check size={14} aria-hidden="true" />חלוקות החגים פתוחות לכם</span>
+                  <span><Minus size={14} aria-hidden="true" />בלי אילן יוחסין</span>
+                </div>
+              </div>
+            </section>
+          )}
           <HolidayVoucherCard onPickCenter={onPickCenter} />
           <section id="pa-act" className="card panel" aria-label="פעולות">
             <div className="p-head"><span className="eyebrow">מה תרצו לעשות?</span></div>
-            <div className="grid1">
+            <div className={`grid1${special ? ' g3' : ''}`}>
               {openDepartments.length > 0 && (
                 <button type="button" className="tile main" onClick={() => { setPicked(null); setNewOpen(true) }}>
                   <span className="ic"><Plus size={22} aria-hidden="true" /></span>
@@ -255,10 +293,12 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
                 <span className="ic"><FileText size={20} aria-hidden="true" /></span>
                 <b>העלאת מסמך</b><small className="num">{docsCount} מסמכים בתיק</small>
               </button>
-              <button type="button" className="tile" onClick={() => goTo('pa-tree')}>
-                <span className="ic"><GitBranch size={20} aria-hidden="true" /></span>
-                <b>אילן היוחסין</b><small className="num">{chain.length} מתוך {treeTotal} דורות</small>
-              </button>
+              {!special && (
+                <button type="button" className="tile" onClick={() => goTo('pa-tree')}>
+                  <span className="ic"><GitBranch size={20} aria-hidden="true" /></span>
+                  <b>אילן היוחסין</b><small className="num">{chain.length} מתוך {treeTotal} דורות</small>
+                </button>
+              )}
             </div>
           </section>
 
@@ -335,6 +375,33 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
             <p className="note"><Lock size={12} aria-hidden="true" /><span>ת״ז לא משתנה. שינוי שם באישור המשרד. טלפון ומייל מתעדכנים אחרי קוד אימות. תאריך לידה אפשר לתקן כאן.</span></p>
           </section>
 
+          {special ? (
+            // 🔴 16.12 — במקום אילן היוחסין: כרטיס "מסלול הרישום". בלי שום רכיב דורות.
+            <section id="pa-route" className="card sec" aria-labelledby="pa-route-h">
+              <div className="sp-route">
+                <div>
+                  <span className="sp-ey2">במקום אילן היוחסין</span>
+                  <h2 id="pa-route-h">מסלול הרישום: אישור מיוחד</h2>
+                  <p>המשרד אישר את הרישום שלכם באופן מיוחד. לכן לא מוצג כאן אילן יוחסין, ואין צורך להשלים או לתקן דורות.</p>
+                  <ul>
+                    <li><Check size={18} aria-hidden="true" />הגשת בקשות בכל המחלקות הפתוחות</li>
+                    <li><Check size={18} aria-hidden="true" />השתתפות בחלוקות החגים ובחירת מוקד</li>
+                    <li><Check size={18} aria-hidden="true" />עדכון פרטים והעלאת מסמכים</li>
+                    <li className="no"><Minus size={18} aria-hidden="true" />אילן יוחסין: לא נדרש במסלול הזה</li>
+                  </ul>
+                  {contacts.length > 0 && (
+                    <div className="help">
+                      <b>שאלה על מסלול הרישום?</b>
+                      {contacts.map(c => (
+                        <div key={c.email}><span className="muted">{c.label}</span> <a href={`mailto:${c.email}`} dir="ltr">{c.email}</a></div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="sp-stamp" aria-hidden="true">אישור<br />מיוחד<br />✓</div>
+              </div>
+            </section>
+          ) : (
           <section id="pa-tree" className="card sec tree-c">
             {/* 🔴 (02.12) אותו רכיב כמו בטפסים, ברישום ובקישור התיקון: תצוגה בעיצוב הכרטסת
                 ותיקון בבורר מהרשימה המאושרת. כאן ישבו רשימה משלו ושדות טקסט חופשיים לכל דור. */}
@@ -357,6 +424,7 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
               </div>
             )}
           </section>
+          )}
 
           <div className="m-del">
             <span>לא רוצים להיות רשומים באיגוד?</span>
@@ -422,7 +490,7 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
                     <TriangleAlert size={22} aria-hidden="true" />
                     <div>
                       <b>אתם בטוחים שאתם רוצים להימחק מהמאגר?</b>
-                      אחרי המחיקה <strong>אין אפשרות להירשם מחדש</strong> לאיגוד. פרטי המשפחה, אילן היוחסין והמסמכים שבתיק יימחקו.
+                      אחרי המחיקה <strong>אין אפשרות להירשם מחדש</strong> לאיגוד. {special ? 'פרטי המשפחה והמסמכים שבתיק יימחקו.' : 'פרטי המשפחה, אילן היוחסין והמסמכים שבתיק יימחקו.'}
                     </div>
                   </div>
                   <label className="chk"><input type="checkbox" checked={delChk} onChange={e => setDelChk(e.target.checked)} /><span>הבנתי שאי אפשר להירשם מחדש אחרי המחיקה</span></label>
@@ -444,6 +512,22 @@ export default function PersonalArea({ beneficiary: b, docsCount, contacts, open
                 <button type="button" className="btn btn-ghost" onClick={closeDel}>סגירה</button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* 🔴 16.12 — חלון הפתיחה (כיוון ג במוקאפ): פעם אחת, באמצע המסך, עם טשטוש מאחור. */}
+      {welcomeOpen && (
+        <div className="ov sp-ov" onClick={e => { if (e.target === e.currentTarget) closeWelcome() }}>
+          <div className="md sp-md" role="dialog" aria-modal="true" aria-labelledby="pa-sw-t" aria-describedby="pa-sw-d">
+            <div className="sp-seal"><ShieldCheck size={34} aria-hidden="true" /></div>
+            <h2 id="pa-sw-t">אתם רשומים באיגוד באישור מיוחד</h2>
+            <p id="pa-sw-d">המשרד אישר את הרישום שלכם באופן מיוחד, ולא לפי סדר הדורות. לכן אין צורך למלא אילן יוחסין.</p>
+            <ul>
+              <li><Check size={18} aria-hidden="true" />אפשר להגיש בקשות כרגיל</li>
+              <li><Check size={18} aria-hidden="true" />חלוקות החגים פתוחות לכם</li>
+            </ul>
+            <button type="button" className="btn btn-pri sp-go" onClick={closeWelcome} autoFocus>הבנתי, להמשיך לאזור האישי</button>
           </div>
         </div>
       )}
@@ -677,6 +761,49 @@ const CSS = `
   .pa .tree.editing .node{flex-wrap:wrap}
   .pa .tree.editing .edit{width:100%;padding-inline-start:52px}
   .pa .fx{padding-inline-start:0}
+}
+/* 🔴 16.12 — אישור מיוחד (מוקאפ special-portal-2026-12-16: כיוון א + חלון ג) */
+.pa .sp-badge{display:inline-flex;align-items:center;gap:6px;margin-top:10px;background:var(--gold-50);border:1px solid var(--gold-2);color:#6E4A0C;border-radius:99px;padding:5px 12px 5px 10px;font-size:12.5px;font-weight:800}
+.pa .sp-badge svg{color:var(--gold)}
+.pa .nav .sp-nav{color:#6E4A0C}.pa .nav .sp-nav svg{color:var(--gold)}
+.pa .sp-hero{position:relative;overflow:hidden;background:var(--navy);color:#fff;border-radius:var(--r2);padding:26px 28px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center}
+.pa .sp-hero::after{content:"";position:absolute;inset-inline-start:-60px;top:-60px;width:220px;height:220px;border-radius:50%;border:1px solid rgba(201,162,90,.25);box-shadow:0 0 0 30px rgba(201,162,90,.05),0 0 0 60px rgba(201,162,90,.03);pointer-events:none}
+.pa .sp-seal{width:64px;height:64px;border-radius:50%;background:var(--gold);color:var(--navy);display:grid;place-items:center;box-shadow:0 0 0 6px rgba(201,162,90,.18);flex:none}
+.pa .sp-in{position:relative;z-index:1;min-width:0}
+.pa .sp-ey{font-size:var(--t1);font-weight:800;color:var(--gold-2);letter-spacing:.04em}
+.pa .sp-hero h2{font-size:var(--t5);font-weight:900;line-height:1.25;margin:2px 0 6px;text-wrap:balance}
+.pa .sp-hero p{color:#D9D6EA;font-size:14.5px;max-width:62ch}
+.pa .sp-facts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.pa .sp-facts span{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:6px 12px;font-size:13px;font-weight:700}
+.pa .sp-facts svg{color:var(--gold-2)}
+.pa .sp-route{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:start}
+.pa .sp-ey2{font-size:var(--t1);font-weight:800;color:var(--amb)}
+.pa .sp-route h2{font-size:21px;font-weight:900;margin:2px 0 8px}
+.pa .sp-route p{color:var(--mut);max-width:60ch}
+.pa .sp-route ul{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:10px}
+.pa .sp-route li{display:flex;gap:10px;align-items:flex-start;font-size:14.5px}
+.pa .sp-route li svg{flex:none;margin-top:2px;color:var(--ok)}
+.pa .sp-route li.no svg{color:var(--soft)}
+.pa .sp-stamp{width:112px;height:112px;border-radius:50%;border:2px dashed var(--gold);display:grid;place-items:center;text-align:center;color:#6E4A0C;font-weight:900;font-size:13px;line-height:1.3;background:var(--gold-50);transform:rotate(-8deg)}
+.pa .sp-ov{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.pa .sp-md{width:min(520px,100%);padding:32px 30px 26px;text-align:center}
+.pa .sp-md .sp-seal{margin:0 auto 16px;width:76px;height:76px}
+.pa .sp-md h2{font-size:var(--t5);font-weight:900;line-height:1.25}
+.pa .sp-md p{color:var(--mut);margin-top:10px}
+.pa .sp-md ul{list-style:none;padding:0;margin:18px 0 22px;display:grid;gap:8px;text-align:right}
+.pa .sp-md li{display:flex;gap:10px;align-items:center;background:#FBFAF7;border:1px solid var(--line-2);border-radius:12px;padding:10px 14px;font-weight:700;font-size:14.5px}
+.pa .sp-md li svg{flex:none;color:var(--ok)}
+.pa .sp-go{width:100%;min-height:50px;font-size:16px}
+@media (min-width:821px){.pa .grid1.g3{grid-template-columns:2fr 1fr 1fr}}
+@media (max-width:820px){
+  .pa .sp-hero{grid-template-columns:1fr;padding:22px 20px;gap:12px}
+  .pa .sp-hero .sp-seal{width:52px;height:52px}
+  .pa .sp-hero h2{font-size:21px}
+  .pa .sp-route{grid-template-columns:1fr}
+  .pa .sp-stamp{display:none}
+  .pa .grid1.g3{grid-template-columns:1fr 1fr}
+  .pa .sp-ov{align-items:center;padding:var(--s4)}
+  .pa .sp-md{border-radius:22px;padding:26px 20px 20px}
 }
 @media (prefers-reduced-motion:reduce){.pa *,.pa *::before{animation:none!important;transition:none!important}}
 /* אילן היוחסין */
