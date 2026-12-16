@@ -2,6 +2,8 @@
 // ברירות המחדל זהות ל-literals שבקוד ה-render (lib/maternityVoucher.ts,
 // lib/instructionsSheet.ts). המפתחות מקובצים לפי שובר, לתצוגה במסך ההגדרות.
 
+import { CARD_STORES_NOTICE } from './cardStoresNotice'
+
 export interface VoucherTextField {
   key: string
   label: string
@@ -37,8 +39,9 @@ export const VOUCHER_TEXT_GROUPS: VoucherTextGroup[] = [
       // מודגשת ולא נבלעת בהערת התוקף.
       // ⚠️ הטקסט חייב להיכנס בשתי שורות: תחתית השובר צפופה, וטקסט ארוך
       // יותר דורך על הברכה. ראו voucherStoreWarning.test.ts.
+      // 16.12: נוסח שלמה — זהה לתיבה במייל (lib/cardStoresNotice).
       { key: 'card.stores', label: 'אזהרת חנויות (מודגש)', multiline: true,
-        default: 'לפני הרכישה ודאו עם המוכרים ובעלי החנות שהם מקבלים את הכרטיס. שינויים ברשימת החנויות נעשים מפעם לפעם, ועל מנת למנוע עגמת נפש ודאו לפני הרכישה שהחנות מקבלת את הכרטיס!' },
+        default: CARD_STORES_NOTICE },
       { key: 'card.blessing', label: 'ברכת סיום', default: 'בברכת מזל טוב ורוב נחת' },
       { key: 'card.signature', label: 'חתימה', default: 'אגף עזר ליולדות · היכל החתם סופר' },
     ],

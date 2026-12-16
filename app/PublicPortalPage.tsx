@@ -50,6 +50,7 @@ import { familyChainSelfName } from '@/lib/familyLineageEdit'
 import { useFailedGeneration } from '@/components/portal/useFailedGeneration'
 import { RequestShell,RequestSection, UploadBox, CenterAlert, ChoiceTile, type FamilyInfo, type SummaryRow } from '@/components/portal/RequestShell'
 import { displayPurpose } from '@/lib/emailRequestForms'
+import { canSubmitBirthFromPortal, BIRTH_NOT_MARRIED_MESSAGE } from '@/lib/birthEligibility'
 
 // ─── Types ───
 
@@ -2972,14 +2973,20 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
   // האם עדיין חסרים מסמכים נדרשים (לכרטיס "העלאת מסמכים נדרשים" בדשבורד)
   const docsMissing = !!beneficiary && requiredDocs.some(d => !existingDocs[d])
 
-  // בקשת הבראה ליולדת — זמינה רק לרשומים במצב נשואים
-  const canRequestBirth = !!beneficiary?.marital_status && MARRIED_STATUSES.includes(beneficiary.marital_status)
+  // בקשת הבראה ליולדת — זמינה רק לרשומים במצב נשואים.
+  // 16.12: לא נשואים רואים את האפשרות, ובלחיצה מקבלים הפניה למייל המחלקה
+  // (המזכירות פותחת להם לידה בניהול). ראו lib/birthEligibility.
+  const canRequestBirth = canSubmitBirthFromPortal(beneficiary?.marital_status)
+  const showBirthNotMarried = () => {
+    setError(BIRTH_NOT_MARRIED_MESSAGE)
+    setTimeout(() => document.getElementById('portal-dashboard-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+  }
 
   // מחזירה true רק אם הטופס אכן נפתח — הקפיצה האוטומטית מסתמכת על זה
   // כדי לא לאבד את הכוונה כשהנתונים עדיין לא נטענו.
   const goToBirthForm = (): boolean => {
     if (!gateAllows('maternity', 'עזר יולדות')) return false
-    if (!canRequestBirth) { setError('בקשת הבראה ליולדת זמינה לרשומים במצב נשואים בלבד.'); return false }
+    if (!canRequestBirth) { showBirthNotMarried(); return false }
     if (isDocsPending) { setDocsGateModal(true); return false }
     setError(''); setBabyIdError(''); setNoBabyName(false)
     setIsTwins(false); setBaby2({ baby_gender: '', baby_name: '', baby_id_number: '', baby_id_type: 'id' }); setNoBaby2Name(false); setBaby2IdError('')
@@ -3068,7 +3075,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
 
   const goToSilentBirthForm = () => {
     if (!gateAllows('maternity', 'עזר יולדות')) return
-    if (!canRequestBirth) { setError('בקשה זו זמינה לרשומים במצב נשואים בלבד.'); return }
+    if (!canRequestBirth) { showBirthNotMarried(); return }
     if (isDocsPending) { setDocsGateModal(true); return }
     setError(''); setShowSilentInfo(false)
     setSilentForm({ birth_date: '', recovery_home: '', notes: '' })
@@ -5608,7 +5615,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
               docsCount={Object.keys(existingDocs).length}
               contacts={PORTAL_CONTACTS}
               openDepartments={[
-                ...(gateAllows('maternity') && canRequestBirth ? ['maternity' as const] : []),
+                ...(gateAllows('maternity') ? ['maternity' as const] : []),
                 ...(gateAllows('gemach') || closedMessages.gemach ? ['gemach' as const] : []),
                 ...(gateAllows('financial_aid') ? ['financial_aid' as const] : []),
                 ...(holiday?.open && !holiday.registered && !holiday.phoneOnly ? ['holidays' as const] : []),
@@ -5632,7 +5639,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
             />
 
 
-            {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{error}</div>}
+            {error && <div id="portal-dashboard-error" className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{error}</div>}
 
             {/* תזכורת — השלמת שם הילד ללידות שסומנו ללא שם */}
             {pendingNames.length > 0 && (

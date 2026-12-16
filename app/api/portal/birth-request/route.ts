@@ -15,6 +15,7 @@ import { defaultRecoveryDays, type BabyEntry } from '@/lib/maternity'
 import { rateLimit } from '@/lib/rateLimit'
 import { MATERNITY_SUBMIT_DAYS } from '@/lib/emailRequestForms'
 import { isDepartmentAccessible, departmentClosedMessage } from '@/lib/departmentGates'
+import { canSubmitBirthFromPortal, BIRTH_NOT_MARRIED_MESSAGE } from '@/lib/birthEligibility'
 
 export const dynamic = 'force-dynamic'
 
@@ -96,6 +97,11 @@ export async function POST(request: NextRequest) {
     const { data: benRow } = await admin.from('beneficiaries')
       .select('marital_status').eq('id', String(beneficiary_id)).maybeSingle()
     const ms = (benRow as { marital_status?: string | null } | null)?.marital_status ?? ''
+    // 🔴 16.12 — מהפורטל: נשואים בלבד. לא נשואים פונים למחלקה במייל, והמזכירות
+    // פותחת להם לידה במסך הניהול. ראו lib/birthEligibility.
+    if (!canSubmitBirthFromPortal(ms)) {
+      return NextResponse.json({ error: BIRTH_NOT_MARRIED_MESSAGE }, { status: 403 })
+    }
     const needed = ms === 'נשואים' ? ['id_husband', 'id_husband_appx', 'id_wife', 'id_wife_appx']
       : ['גרושה', 'אלמנה'].includes(ms) ? ['id_wife', 'id_wife_appx']
       : ['id_husband', 'id_husband_appx']

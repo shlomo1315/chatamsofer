@@ -1,3 +1,4 @@
+import { BIRTH_NOT_MARRIED_MESSAGE } from './birthEligibility'
 // ── הכרעת כוונת deep-link מקישורי המייל (?action=birth|loan|aid|docs|details|holiday) ──
 //
 // 🔴 למה זה קובץ נפרד ובדוק: הלוגיקה הזו הפילה לשוניות בייצור.
@@ -49,7 +50,7 @@ export function resolveDeepLinkAction(action: DeepLinkAction, s: DeepLinkState):
     // ⚠️ מחלקה סגורה — חסימה שקטה (בקשת המנהל: לא מזכירים מחלקה סגורה).
     if (!s.gateOpen) return { open: null, clearIntent: true }
     if (!s.canRequestBirth) {
-      return { open: null, clearIntent: true, error: 'בקשת הבראה ליולדת זמינה לרשומים במצב נשואים בלבד.' }
+      return { open: null, clearIntent: true, error: BIRTH_NOT_MARRIED_MESSAGE }
     }
     if (s.isDocsPending) return { open: 'docs-gate-modal', clearIntent: true }
     return { open: 'birth-form', clearIntent: true }

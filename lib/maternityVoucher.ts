@@ -10,6 +10,7 @@ import { toVisual } from './pdfBidi'
 import { loadVoucherTexts, vtext } from './voucherTextsStore'
 import { cardWindowEnd, recoveryWindowEnd } from './maternity'
 import type { MailAttachment } from './sendMail'
+import { CARD_STORES_NOTICE } from './cardStoresNotice'
 
 // מיוצאים לשימוש חוזר בשוברים נוספים (lib/gratitudeVoucher.ts) — אותו עיצוב בדיוק.
 export const W = 595.28
@@ -523,7 +524,7 @@ async function drawFoodCard(input: VoucherInput, rowH: number, split: boolean): 
   // להיקרא לפני הכניסה לחנות, ולא הערה שנסרקת בדיעבד.
   {
     const FS = 9
-    const storesText = vtext('card.stores', 'לפני הרכישה ודאו עם המוכרים ובעלי החנות שהם מקבלים את הכרטיס. שינויים ברשימת החנויות נעשים מפעם לפעם, ועל מנת למנוע עגמת נפש ודאו לפני הרכישה שהחנות מקבלת את הכרטיס!')
+    const storesText = vtext('card.stores', CARD_STORES_NOTICE)
     const lines = wrapText(storesText, W - MX * 2, s => c.font.widthOfTextAtSize(toVisual(s), FS))
     let sy = 92
     for (const ln of lines) { boldRightText(c, ln, W - MX, sy, FS, RED); sy -= FS + 2 }
