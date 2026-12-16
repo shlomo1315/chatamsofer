@@ -5,13 +5,14 @@ import Modal from '@/components/ui/Modal'
 import VoicesPanel from './VoicesPanel'
 import type { TlVoiceState, VoiceMap } from '@/lib/matchmaker/conferenceVoices'
 import {
-  STATUS_LABEL, cleanTranscript, hasAudio, matchesSearch, regStatus,
-  type ConfKind, type ConfRegistration, type ConfStatus,
+  ATTEND_LABEL, ATTEND_VIA_LABEL, DUP_REASON_LABEL, STATUS_LABEL, attendStatus, cleanTranscript, findDuplicates, hasAudio, matchesSearch, regStatus,
+  type AttendStatus, type ConfKind, type ConfRegistration, type ConfStatus, type DupInfo,
 } from '@/lib/matchmaker/conference'
 import { scrambleBytes, DOC_CIPHER_ID } from '@/lib/docCipher'
 import { useTablePagination } from '@/lib/useTablePagination'
 import Pagination from '@/components/ui/Pagination'
 import { isWebRegistration } from '@/lib/matchmaker/conferenceWeb'
+import type { AttendState } from '@/lib/matchmaker/conferenceAttend'
 
 const API = '/api/admin/matchmaker-grants/conference'
 const inputCls = 'h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-gold/40'
@@ -19,8 +20,32 @@ const btnCls = 'h-10 px-4 inline-flex items-center gap-2 rounded-lg font-bold te
 const linkCls = 'text-[13px] underline disabled:opacity-50'
 const fmtAt = (s: string) => new Date(s).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'short' })
 
-type Filter = 'all' | 'review' | 'approved' | 'waiting'
+type Filter = 'all' | 'review' | 'approved' | 'waiting' | 'dups'
 type Draft = { name: string; city: string }
+type AttendFilter = 'any' | AttendStatus
+
+// ── אישור השתתפות (16.12): תג גדול לכל נרשם ──
+const ATTEND_CLS: Record<AttendStatus, string> = {
+  yes: 'bg-emerald-600 text-white',
+  no: 'bg-red-600 text-white',
+  no_answer: 'bg-amber-100 text-amber-900 border border-amber-300',
+  not_sent: 'bg-slate-100 text-slate-600',
+}
+
+function AttendBadge({ r }: { r: ConfRegistration }) {
+  const s = attendStatus(r)
+  const when = r.attend_at ? fmtAt(r.attend_at) : r.attend_called_at && s === 'no_answer' ? `נשלח ${fmtAt(r.attend_called_at)}` : ''
+  return (
+    <div className="space-y-1">
+      <span className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-extrabold ${ATTEND_CLS[s]}`}>
+        {s === 'yes' && <Check className="w-4 h-4" aria-hidden />}{ATTEND_LABEL[s]}
+      </span>
+      {(r.attend_via || when) && (
+        <div className="text-[11px] text-ink-soft">{r.attend_via ? ATTEND_VIA_LABEL[r.attend_via] : ''}{r.attend_via && when ? ' · ' : ''}{when}</div>
+      )}
+    </div>
+  )
+}
 
 const STATUS_CLS: Record<ConfStatus, string> = {
   pending: 'bg-slate-100 text-slate-700',
@@ -37,6 +62,18 @@ function StatusBadge({ r }: { r: ConfRegistration }) {
       {s === 'pending' && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}
       {STATUS_LABEL[s]}
     </span>
+  )
+}
+
+/** כפול חשוד: מספרי השורות המקבילות. לחיצה מציגה את כל הכפולים זה ליד זה. */
+function DupBadge({ d, seq, onShow }: { d?: DupInfo; seq: Map<string, number>; onShow: () => void }) {
+  if (!d) return null
+  const nums = d.others.map((id) => seq.get(id)).filter(Boolean).join(', ')
+  return (
+    <button type="button" onClick={onShow} title={d.reasons.map((x) => DUP_REASON_LABEL[x]).join(' · ')}
+      className="inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold bg-orange-50 text-orange-800 border border-orange-200 hover:border-orange-400">
+      כפול חשוד: #{nums}
+    </button>
   )
 }
 
@@ -139,6 +176,10 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
   const [view, setView] = useState<'list' | 'voices'>('list')
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const [attendFilter, setAttendFilter] = useState<AttendFilter>('any')
+  const [attend, setAttend] = useState<AttendState>({ open: false })
+  const [testPhone, setTestPhone] = useState('')
+  const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loaded, setLoaded] = useState(false)
@@ -152,7 +193,7 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
     const res = await fetch(API, { cache: 'no-store' })
     if (!res.ok) { setError('שגיאה בטעינת הנרשמים'); return }
     const d = await res.json()
-    setRows(d.registrations); setVoices(d.voices ?? {}); setTl(d.tl ?? null); setTranscribing(!!d.transcribing); setLoaded(true)
+    setRows(d.registrations); setVoices(d.voices ?? {}); setTl(d.tl ?? null); setTranscribing(!!d.transcribing); setAttend(d.attend ?? { open: false }); setLoaded(true)
   }, [])
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t) }, [load])
 
@@ -173,20 +214,33 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
     return () => clearInterval(t)
   }, [pendingCount, transcribing, load])
 
-  const shown = useMemo(() => rows.filter((r) => {
-    if (!matchesSearch(r, q)) return false
-    const s = regStatus(r)
-    if (filter === 'review') return s === 'review'
-    if (filter === 'approved') return s === 'approved'
-    if (filter === 'waiting') return s === 'pending' || s === 'error'
-    return true
-  }), [rows, q, filter])
+  const dups = useMemo(() => findDuplicates(rows), [rows])
+  const shown = useMemo(() => {
+    const list = rows.filter((r) => {
+      if (!matchesSearch(r, q)) return false
+      if (attendFilter !== 'any' && attendStatus(r) !== attendFilter) return false
+      if (filter === 'dups') return dups.has(r.id)
+      const s = regStatus(r)
+      if (filter === 'review') return s === 'review'
+      if (filter === 'approved') return s === 'approved'
+      if (filter === 'waiting') return s === 'pending' || s === 'error'
+      return true
+    })
+    // בכפולים: כל קבוצה ברצף, לפי סדר ההרשמה בתוכה
+    if (filter === 'dups') list.sort((a, b) => dups.get(a.id)!.group - dups.get(b.id)!.group || a.created_at.localeCompare(b.created_at))
+    return list
+  }, [rows, q, filter, dups, attendFilter])
+  const attendCounts = useMemo(() => {
+    const c: Record<AttendStatus, number> = { yes: 0, no: 0, no_answer: 0, not_sent: 0 }
+    for (const r of rows) c[attendStatus(r)]++
+    return c
+  }, [rows])
   // מספור לפי סדר ההרשמה (הראשון שנרשם = 1), קבוע גם בחיפוש ובדפדוף
   const seq = useMemo(() => {
     const byTime = [...rows].sort((a, b) => a.created_at.localeCompare(b.created_at))
     return new Map(byTime.map((r, i) => [r.id, i + 1]))
   }, [rows])
-  const pg = useTablePagination(shown, { resetKey: `${q}|${filter}` })
+  const pg = useTablePagination(shown, { resetKey: `${q}|${filter}|${attendFilter}` })
 
   const draftOf = (r: ConfRegistration): Draft => drafts[r.id] ?? { name: r.name_text, city: r.city_text }
   const isDirty = (r: ConfRegistration) => {
@@ -240,6 +294,30 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
     setRows((all) => all.filter((x) => x.id !== r.id))
   }
 
+  // ── שליחת ההודעה הקולית: ניסיון למספר אחד, או לכולם / למי שלא ענה, רק אחרי חלון אישור ──
+  async function sendAttend(mode: 'test' | 'all' | 'unanswered') {
+    setError(''); setNotice('')
+    const phone = testPhone.replace(/\D/g, '')
+    if (mode === 'test' && !/^05\d{8}$/.test(phone)) { setError('נא להזין נייד תקין לשיחת הניסיון'); return }
+    const n = mode === 'all' ? rows.length : attendCounts.not_sent + attendCounts.no_answer
+    const ask = mode === 'test' ? `לשלוח שיחת ניסיון ל-${phone}?`
+      : mode === 'all' ? `לשלוח את ההודעה הקולית לכל ${n} הנרשמים?\nהשיחות יוצאות מיד ואי אפשר לעצור אותן.`
+        : `לשלוח שוב את ההודעה ל-${n} נרשמים שעוד לא ענו?`
+    if (!window.confirm(ask)) return
+    setSending(true)
+    try {
+      const res = await fetch(`${API}/attend`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: true, ...(mode === 'test' ? { test_phone: phone } : {}), ...(mode === 'unanswered' ? { only_unanswered: true } : {}) }),
+      })
+      const d = await res.json().catch(() => null)
+      if (!res.ok) { setError(d?.error ?? 'השליחה נכשלה'); return }
+      setNotice(mode === 'test' ? `שיחת ניסיון יצאה ל-${phone}` : `ההודעה יצאה ל-${d.phones} נרשמים`)
+      await load()
+    } finally { setSending(false) }
+  }
+  const setAttendManual = (r: ConfRegistration, v: '' | 'yes' | 'no') => patch(r, { attend: v })
+
   async function savePhone() {
     if (editing && await patch(editing, { phone: phoneDraft.trim() })) setEditing(null)
   }
@@ -273,6 +351,12 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
           <button type="button" onClick={() => { setEditing(r); setPhoneDraft(r.phone) }} className={`${linkCls} text-navy`}>עריכת נייד</button>
           <button type="button" onClick={() => remove(r)} className={`${linkCls} text-red-700`}>מחיקה</button>
         </div>
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-ink-soft">
+          <span>השתתפות:</span>
+          {r.attend !== 'yes' && <button type="button" onClick={() => setAttendManual(r, 'yes')} disabled={working} className={`${linkCls} text-emerald-700`}>מגיע</button>}
+          {r.attend !== 'no' && <button type="button" onClick={() => setAttendManual(r, 'no')} disabled={working} className={`${linkCls} text-red-700`}>לא מגיע</button>}
+          {r.attend && <button type="button" onClick={() => setAttendManual(r, '')} disabled={working} className={`${linkCls} text-navy`}>ניקוי</button>}
+        </div>
         {r.transcribe_error && <div className="text-xs text-red-700 break-words">{r.transcribe_error}</div>}
         {s === 'approved' && r.reviewed_at && (
           <div className="text-xs text-ink-soft">אושר {fmtAt(r.reviewed_at)}{r.reviewed_by ? ` · ${r.reviewed_by.split('@')[0]}` : ''}</div>
@@ -290,6 +374,7 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
 
   const FILTERS: [Filter, string, number][] = [
     ['all', 'הכל', counts.all], ['review', 'לבדיקה', counts.review], ['approved', 'אושרו', counts.approved], ['waiting', 'ממתינים / תקלה', counts.waiting],
+    ...(dups.size ? [['dups', 'כפולים חשודים', dups.size] as [Filter, string, number]] : []),
   ]
   const empty = loaded && shown.length === 0
   const emptyText = rows.length ? 'אין נרשמים שמתאימים לסינון.' : 'עוד אין נרשמים לכנס.'
@@ -311,6 +396,41 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
       {view === 'voices' && <VoicesPanel voices={voices} tl={tl} canEdit={canEdit} onChanged={load} />}
 
       {view === 'list' && <>
+        <div className="rounded-xl border-2 border-navy/20 bg-paper p-4 space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-base font-extrabold text-navy">אישור השתתפות בכינוס</h3>
+            <span className="text-xs text-ink-soft">
+              {attend.sentAt ? `ההודעה נשלחה ${fmtAt(attend.sentAt)} ל-${attend.phones ?? '?'} נרשמים · נרשם שמתקשר בחזרה שומע אותה ומקיש 1/2` : 'ההודעה עוד לא נשלחה לנרשמים'}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="סינון לפי אישור השתתפות">
+            {([['any', 'הכל', rows.length], ['yes', 'אישרו', attendCounts.yes], ['no', 'ביטלו', attendCounts.no], ['no_answer', 'לא ענו', attendCounts.no_answer], ['not_sent', 'טרם נשלח', attendCounts.not_sent]] as [AttendFilter, string, number][]).map(([k, label, n]) => (
+              <button key={k} type="button" aria-pressed={attendFilter === k} onClick={() => setAttendFilter(k)}
+                className={`h-10 px-4 rounded-lg text-sm font-bold border ${attendFilter === k ? 'bg-navy text-white border-navy' : 'bg-white text-navy border-line hover:border-navy'}`}>
+                {label} <span className="tabular-nums text-base">{n}</span>
+              </button>
+            ))}
+          </div>
+          {canEdit && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+              <input className={`${inputCls} w-36`} dir="ltr" inputMode="numeric" maxLength={10} placeholder="05XXXXXXXX" value={testPhone}
+                onChange={(e) => setTestPhone(e.target.value)} aria-label="נייד לשיחת ניסיון" />
+              <button type="button" onClick={() => sendAttend('test')} disabled={sending} className={`${btnCls} border border-navy bg-white text-navy`}>שיחת ניסיון</button>
+              {!attend.sentAt && (
+                <button type="button" onClick={() => sendAttend('all')} disabled={sending || !rows.length} className={`${btnCls} bg-navy text-white`}>
+                  {sending && <Loader2 className="w-4 h-4 animate-spin" />}שליחה לכל הנרשמים ({rows.length})
+                </button>
+              )}
+              {attend.sentAt && attendCounts.not_sent + attendCounts.no_answer > 0 && (
+                <button type="button" onClick={() => sendAttend('unanswered')} disabled={sending} className={`${btnCls} bg-navy text-white`}>
+                  {sending && <Loader2 className="w-4 h-4 animate-spin" />}שליחה חוזרת למי שלא ענה ({attendCounts.not_sent + attendCounts.no_answer})
+                </button>
+              )}
+              {attend.testAt && <span className="text-xs text-ink-soft">ניסיון אחרון: {attend.testPhone} · {fmtAt(attend.testAt)}</span>}
+            </div>
+          )}
+        </div>
+
         <div className="rounded-xl border border-line bg-paper p-3 space-y-3">
           <div className="flex flex-wrap gap-2" role="group" aria-label="סינון לפי מצב">
             {FILTERS.map(([k, label, n]) => (
@@ -331,8 +451,9 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
             {canEdit && <a href={`${API}/export`} className={`${btnCls} bg-gold text-navy-dark hover:brightness-105`}><Download className="w-4 h-4" />ייצוא לאקסל</a>}
           </div>
           <p className="text-xs text-ink-soft">
-            השם והעיר מתומללים אוטומטית ב-ElevenLabs מיד אחרי ההרשמה בטלפון. נרשמים מהאתר (מסומנים "אתר") הקלידו בעצמם ואין להם הקלטה. האזינו להקלטה, תקנו אם צריך ולחצו <b>אישור</b>.
+            השם והעיר מתומללים אוטומטית ב-ElevenLabs מיד אחרי ההרשמה בטלפון. נרשמים מהאתר (מסומנים &quot;אתר&quot;) הקלידו בעצמם ואין להם הקלטה. האזינו להקלטה, תקנו אם צריך ולחצו <b>אישור</b>.
             {' '}תיקון ידני לא נדרס בתמלול חוזר.
+            {filter === 'dups' && <> <b>כפולים חשודים:</b> אותו שם (גם בסדר הפוך או עם שגיאת תמלול קטנה), או שיחה מנייד של נרשם אחר. שום דבר לא נמחק אוטומטית: בדקו ומחקו את הכפול.</>}
           </p>
         </div>
 
@@ -341,9 +462,10 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
           {pg.rows.map((r) => (
             <div key={r.id} className="rounded-xl border border-line bg-paper p-3 space-y-3 text-sm">
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2"><b className="tabular-nums text-ink-soft">{seq.get(r.id)}.</b><span className="tabular-nums" dir="ltr">{r.phone}</span><WebBadge r={r} /></span>
+                <span className="flex items-center gap-2"><b className="tabular-nums text-ink-soft">{seq.get(r.id)}.</b><span className="tabular-nums" dir="ltr">{r.phone}</span><WebBadge r={r} /><DupBadge d={dups.get(r.id)} seq={seq} onShow={() => setFilter('dups')} /></span>
                 <StatusBadge r={r} />
               </div>
+              <AttendBadge r={r} />
               <div><div className="text-xs text-ink-soft mb-1">שם</div>{cell(r, 'name')}</div>
               <div><div className="text-xs text-ink-soft mb-1">עיר</div>{cell(r, 'city')}</div>
               <div className="flex items-end justify-between gap-2 border-t border-line pt-2">
@@ -361,8 +483,9 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
             <thead>
               <tr className="bg-navy text-white text-right">
                 <th scope="col" className="px-3 py-3 font-medium w-12">#</th>
-                <th scope="col" className="px-3 py-3 font-medium w-[30%]">שם</th>
-                <th scope="col" className="px-3 py-3 font-medium w-[22%]">עיר</th>
+                <th scope="col" className="px-3 py-3 font-medium w-[24%]">שם</th>
+                <th scope="col" className="px-3 py-3 font-medium w-[16%]">עיר</th>
+                <th scope="col" className="px-3 py-3 font-medium w-36">אישור השתתפות</th>
                 <th scope="col" className="px-3 py-3 font-medium w-32">נייד ותאריך</th>
                 <th scope="col" className="px-3 py-3 font-medium w-32">מצב</th>
                 {canEdit && <th scope="col" className="px-3 py-3 font-medium">פעולות</th>}
@@ -374,16 +497,17 @@ export default function ConferenceTab({ canEdit }: { canEdit: boolean }) {
                   <td className="px-3 py-3 tabular-nums font-bold text-ink-soft">{seq.get(r.id)}</td>
                   <td className="px-3 py-3">{cell(r, 'name')}</td>
                   <td className="px-3 py-3">{cell(r, 'city')}</td>
+                  <td className="px-3 py-3"><AttendBadge r={r} /></td>
                   <td className="px-3 py-3">
                     <div className="tabular-nums" dir="ltr" style={{ textAlign: 'right' }}>{r.phone}</div>
-                    <WebBadge r={r} />
+                    <div className="flex flex-wrap gap-1"><WebBadge r={r} /><DupBadge d={dups.get(r.id)} seq={seq} onShow={() => setFilter('dups')} /></div>
                     <div className="text-xs text-ink-soft tabular-nums mt-1">{fmtAt(r.created_at)}</div>
                   </td>
                   <td className="px-3 py-3"><StatusBadge r={r} /></td>
                   {canEdit && <td className="px-3 py-3">{actions(r)}</td>}
                 </tr>
               ))}
-              {empty && <tr><td colSpan={canEdit ? 6 : 5} className="px-4 py-10 text-center text-ink-soft">{emptyText}</td></tr>}
+              {empty && <tr><td colSpan={canEdit ? 7 : 6} className="px-4 py-10 text-center text-ink-soft">{emptyText}</td></tr>}
             </tbody>
           </table>
         </div>

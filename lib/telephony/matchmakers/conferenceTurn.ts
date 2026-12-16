@@ -26,12 +26,22 @@ export const TZINTUK_DECLINED = 'לא אושרה קבלת צינתוקים מה�
 export const THANKS = 'ההרשמה נקלטה בהצלחה. שלום'
 export const ALREADY = 'נרשמת כבר במערכת בהצלחה. שלום'
 export const FAIL = 'שגיאת שרת. נא להתקשר שוב מאוחר יותר'
+// אישור השתתפות (16.12). הנוסח כפי שאושר; ההקלטה עצמה הועלתה (Herzl Ben), הטקסט רק לגיבוי.
+export const ATTEND_MSG = 'שלום וברכה. הודעה לנרשמים לכינוס בהצלחה. בסיום ההודעה תתבקשו לאשר את השתתפותכם. '
+  + 'הכינוס יתקיים בעזרת השם ביום ראשון הקרוב, מוצאי צום עשרה בטבת, באולמי שמחת ירושלים, רחוב אהרון פישל 8, ירושלים, בשעה שמונה בערב. '
+  + 'הכניסה לגברים בלבד. מקומכם יישמר עד לשעה שמונה ועשרים. לאחר מכן אין אנו אחראים למקומכם. '
+  + 'שימו לב, עקב עומס נרשמים ורצון לאפשר לעוד אנשים להשתתף בכינוס, הנכם מתבקשים שבאם לא יתאפשר לכם להגיע, נא בטלו השתתפותכם בהקשה על הספרה 2. בהצלחה! '
+  + 'לאישור השתתפות הקישו 1 כעת. באם נבצר מכם להשתתף הקישו 2.'
+export const ATTEND_ASK = 'לאישור השתתפות הקישו 1 כעת. באם נבצר מכם להשתתף הקישו 2.'
+export const ATTEND_YES = 'תודה, השתתפותכם בכינוס אושרה. בהצלחה!'
+export const ATTEND_NO = 'תודה, השתתפותכם בוטלה. בהצלחה!'
 
 /** הטקסט הזמני של כל הודעה: מושמע כשלא הועלתה הקלטה. */
 export const VOICE_TEXTS: Record<VoiceId, string> = {
   intro: INTRO, enter: ENTER, not_entered: NOT_ENTERED, ask_mobile: ASK_MOBILE, bad_mobile: BAD_MOBILE, no_caller: NO_CALLER, give_up: GIVE_UP,
   ask_name: ASK_NAME, ask_city: ASK_CITY, terms: TERMS_DEFAULT, terms_confirm: TERMS_CONFIRM,
   not_approved: NOT_APPROVED, tzintuk_confirm: TZINTUK_CONFIRM, tzintuk_declined: TZINTUK_DECLINED, thanks: THANKS, already: ALREADY, fail: FAIL,
+  attend_msg: ATTEND_MSG, attend_ask: ATTEND_ASK, attend_yes: ATTEND_YES, attend_no: ATTEND_NO,
 }
 
 /** ההקלטות של השיחה: המפה השמורה, ומה כבר הועלה לשלוחה שממנה פונים (ext = PBXextensionId). */
@@ -142,4 +152,27 @@ export function conferenceTurn(params: TlParams, callerPhone: string, voices: Vo
 
   // 6. אושר: שמירה וסיום
   return { mobile, save: { mobile, nameAudio, cityAudio, nameFileId: fileIdOf(params, 'name'), cityFileId: fileIdOf(params, 'city') }, result: bye(voices, 'thanks') }
+}
+
+// ── אישור השתתפות בהתקשרות חזרה (16.12) ──
+// נרשם שמתקשר לקו (אחרי שההודעה נשלחה) שומע את ההודעה ומקיש 1 או 2. מי שלא נרשם עובר לרישום הרגיל.
+// אין הקשה → בקשת ההקשה לבד, עוד פעם אחת, ואז ניתוק בלי שינוי.
+export type AttendTurn = { answer?: 'yes' | 'no'; result: TlResult }
+
+const attendMenu = (voices: Voices, name: string, ids: VoiceId[]): TlResponse => ({
+  type: 'simpleMenu', name, enabledKeys: '1,2', times: 1, timeout: 8, errorReturn: 'ERROR', files: msg(voices, ...ids),
+})
+
+export function attendTurn(params: TlParams, voices: Voices = NO_VOICES): AttendTurn {
+  const first = params.attend
+  if (first === undefined) return { result: attendMenu(voices, 'attend', ['attend_msg']) }
+  let d = String(first).trim()
+  if (d !== '1' && d !== '2') {
+    const again = params.attend2
+    if (again === undefined) return { result: attendMenu(voices, 'attend2', ['attend_ask']) }
+    d = String(again).trim()
+  }
+  if (d === '1') return { answer: 'yes', result: bye(voices, 'attend_yes') }
+  if (d === '2') return { answer: 'no', result: bye(voices, 'attend_no') }
+  return { result: [hangup()] }
 }

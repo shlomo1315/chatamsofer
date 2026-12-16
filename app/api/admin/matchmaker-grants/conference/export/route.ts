@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import ExcelJS from 'exceljs'
 import { requirePermission, getServiceClient, forbidden } from '@/lib/apiAuth'
-import { REG_COLS, STATUS_LABEL, regStatus, sheetCell, type ConfRegistration } from '@/lib/matchmaker/conference'
+import { ATTEND_LABEL, attendStatus, REG_COLS, STATUS_LABEL, regStatus, sheetCell, type ConfRegistration } from '@/lib/matchmaker/conference'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,7 +19,7 @@ export async function GET() {
   ws.columns = [
     { header: '#', key: 'n', width: 6 },
     { header: 'שם', key: 'name', width: 24 }, { header: 'עיר', key: 'city', width: 18 },
-    { header: 'נייד', key: 'phone', width: 14 }, { header: 'מצב', key: 'status', width: 14 },
+    { header: 'נייד', key: 'phone', width: 14 }, { header: 'אישור השתתפות', key: 'attend', width: 16 }, { header: 'מצב', key: 'status', width: 14 },
     { header: 'תמלול השם (ElevenLabs)', key: 'nameT', width: 30 }, { header: 'תמלול העיר (ElevenLabs)', key: 'cityT', width: 22 },
     { header: 'תאריך ושעה', key: 'at', width: 18 }, { header: 'אישור תקנון', key: 'terms', width: 18 },
   ]
@@ -28,7 +28,7 @@ export async function GET() {
   const heard = (t: string | null) => (t === null ? '' : t || '(לא זוהה דיבור)')
   for (const [i, r] of ((data ?? []) as unknown as ConfRegistration[]).entries()) {
     ws.addRow({
-      n: i + 1, name: sheetCell(r.name_text), city: sheetCell(r.city_text), phone: sheetCell(r.phone),
+      n: i + 1, name: sheetCell(r.name_text), city: sheetCell(r.city_text), phone: sheetCell(r.phone), attend: ATTEND_LABEL[attendStatus(r)],
       status: STATUS_LABEL[regStatus(r)], nameT: sheetCell(heard(r.name_transcript)), cityT: sheetCell(heard(r.city_transcript)),
       at: fmt(r.created_at), terms: fmt(r.terms_accepted_at),
     })

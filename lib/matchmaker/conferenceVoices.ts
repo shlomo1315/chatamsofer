@@ -27,6 +27,11 @@ export const VOICE_MESSAGES = [
   { id: 'thanks', label: 'אישור: ההרשמה נקלטה' },
   { id: 'already', label: 'נרשם כבר' },
   { id: 'fail', label: 'שגיאת שרת (נא להתקשר שוב)' },
+  // אישור השתתפות (16.12): ההקלטה שאושרה בקול Herzl Ben, ואחריה בקשת ההקשה לבד (חוזרת כשלא הקישו)
+  { id: 'attend_msg', label: 'אישור השתתפות: ההודעה המלאה (גם בשיחה היוצאת)' },
+  { id: 'attend_ask', label: 'אישור השתתפות: בקשת ההקשה (חזרה)' },
+  { id: 'attend_yes', label: 'אישור השתתפות: הוקש 1' },
+  { id: 'attend_no', label: 'אישור השתתפות: הוקש 2' },
 ] as const
 
 export type VoiceId = (typeof VOICE_MESSAGES)[number]['id']
