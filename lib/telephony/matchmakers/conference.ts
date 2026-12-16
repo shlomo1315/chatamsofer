@@ -10,11 +10,48 @@ import {
 } from '@/lib/matchmaker/conferenceVoices'
 import { kickConferenceVoiceSync, toGenerate } from '@/lib/matchmaker/conferenceVoiceSync'
 import { kickConferenceTranscribe } from '@/lib/matchmaker/conferenceTranscribe'
-import type { TlHandler } from '../types'
-import { bye, conferenceTurn, type Voices } from './conferenceTurn'
+import { findRegistered, readAttendState, saveAttend } from '@/lib/matchmaker/conferenceAttend'
+import { attendFromDigit } from '@/lib/matchmaker/conference'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { TlHandler, TlParams } from '../types'
+import { attendTurn, bye, conferenceTurn, type Voices } from './conferenceTurn'
 
 const TABLE = 'matchmaker_conference_registrations'
 const NO_VOICES: Voices = { map: {} }
+
+/** ההקלטות של השיחה (תקלה בטעינה = טקסטים זמניים, השיחה לא נופלת). */
+async function loadVoices(db: SupabaseClient, params: TlParams): Promise<Voices> {
+  const { data: settings } = await db.from('app_settings').select('key, value').in('key', [VOICES_SETTING_KEY, TL_SETTING_KEY])
+  const valueOf = (k: string) => (settings ?? []).find((s: { key: string }) => s.key === k)?.value as string | undefined
+  const ext = String(params.PBXextensionId ?? '').trim()
+  return { map: parseVoiceMap(valueOf(VOICES_SETTING_KEY)), tl: { state: parseTlState(valueOf(TL_SETTING_KEY)), ext } }
+}
+
+/** צעד באישור ההשתתפות של נרשם, ושמירת התשובה כשהוקשה. */
+async function attendStep(db: SupabaseClient, regId: string, params: TlParams, voices: Voices, callId: string) {
+  const t = attendTurn(params, voices)
+  if (t.answer && !(await saveAttend(db, regId, t.answer, 'callback'))) {
+    console.error(`[telephony:matchmakers] attend save failed callId=${callId}`)
+    return bye(voices, 'fail')
+  }
+  return t.result
+}
+
+/**
+ * הקשה מתוך השיחה היוצאת (keysAction → apiUrl). הנייד הוא המספר שאליו התקשרנו.
+ * 🔴 הקשה ממספר שאינו נרשם (ניסיון למספר אחר) לא נשמרת, רק מקבלת את התודה.
+ */
+export const attendKey: TlHandler = async ({ phone, params, callId }) => {
+  const db = getServiceClient()
+  if (!db) return bye(NO_VOICES, 'fail')
+  const voices = await loadVoices(db, params)
+  const answer = attendFromDigit(params.digit ?? params.Digit ?? params.key)
+  if (!answer) return bye(voices, 'attend_ask')
+  const reg = await findRegistered(db, normalizePhone(phone) ?? '')
+  if (reg && !(await saveAttend(db, reg.id, answer, 'call'))) return bye(voices, 'fail')
+  if (!reg) console.warn(`[telephony:matchmakers] attend key from unregistered number callId=${callId}`)
+  return bye(voices, answer === 'yes' ? 'attend_yes' : 'attend_no')
+}
 
 export const conference: TlHandler = async ({ phone, params, callId }) => {
   const caller = normalizePhone(phone) ?? ''
@@ -23,15 +60,19 @@ export const conference: TlHandler = async ({ phone, params, callId }) => {
   const db = getServiceClient()
   if (!db) return bye(NO_VOICES, 'fail')
 
-  // תקלה בטעינת ההקלטות לא מפילה את השיחה: ממשיכים עם הטקסטים הזמניים
-  const { data: settings } = await db.from('app_settings').select('key, value').in('key', [VOICES_SETTING_KEY, TL_SETTING_KEY])
-  const valueOf = (k: string) => (settings ?? []).find((s: { key: string }) => s.key === k)?.value as string | undefined
-  const map = parseVoiceMap(valueOf(VOICES_SETTING_KEY))
-  const state = parseTlState(valueOf(TL_SETTING_KEY))
-  const ext = String(params.PBXextensionId ?? '').trim()
-  const voices: Voices = { map, tl: { state, ext } }
+  const voices = await loadVoices(db, params)
+  const { map, tl } = voices
+  const ext = tl!.ext
   // יש מה ליצור או להעלות לשלוחה הזו → ברקע (המתקשר הנוכחי שומע טקסט עד שזה מוכן)
-  kickConferenceVoiceSync(ext, pendingUploads(map, state, ext).length > 0 || toGenerate(map, state).length > 0)
+  kickConferenceVoiceSync(ext, pendingUploads(map, tl!.state, ext).length > 0 || toGenerate(map, tl!.state).length > 0)
+
+  // 16.12 אישור השתתפות: נרשם שמתקשר (אחרי השליחה) שומע את ההודעה ומקיש 1/2, לפני הרישום.
+  // מי שלא נרשם, או שמספרו חסוי, ממשיך לרישום כרגיל.
+  if (params.enter === undefined) {
+    const attendOpen = params.attend !== undefined || (await readAttendState(db).catch(() => ({ open: false }))).open
+    const reg = attendOpen ? await findRegistered(db, caller) : null
+    if (reg) return attendStep(db, reg.id, params, voices, callId)
+  }
 
   const turn = conferenceTurn(params, caller, voices)
   if (!turn.mobile) return turn.result
@@ -39,7 +80,12 @@ export const conference: TlHandler = async ({ phone, params, callId }) => {
   // נרשם כבר: לא ממשיכים ולא יוצרים שורה נוספת. אותה שיחה ששולחת שוב את הצעד האחרון מקבלת את תודת הסיום.
   const { data: existing, error: lookupErr } = await db.from(TABLE).select('id, call_id').eq('phone', turn.mobile).maybeSingle()
   if (lookupErr) { console.error(`[telephony:matchmakers] lookup failed callId=${callId}:`, lookupErr.message); return bye(voices, 'fail') }
-  if (existing) return bye(voices, turn.save && callId && existing.call_id === callId ? 'thanks' : 'already')
+  if (existing) {
+    if (turn.save && callId && existing.call_id === callId) return bye(voices, 'thanks')
+    // נרשם שהגיע לכאן בהקשת הנייד (מספר חסוי או נייד אחר): אישור ההשתתפות במקום "נרשמת כבר"
+    if ((await readAttendState(db).catch(() => ({ open: false }))).open) return attendStep(db, existing.id, params, voices, callId)
+    return bye(voices, 'already')
+  }
 
   if (!turn.save) return turn.result
   const { error } = await db.from(TABLE).insert({

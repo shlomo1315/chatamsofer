@@ -14,8 +14,14 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   if (!z.string().uuid().safeParse(id).success) return NextResponse.json({ error: 'מזהה לא תקין' }, { status: 400 })
   const parsed = registrationPatchSchema.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'קלט לא תקין' }, { status: 400 })
-  const { approve, ...fields } = parsed.data
+  const { approve, attend, ...fields } = parsed.data
   const update: Record<string, unknown> = { ...fields, updated_at: new Date().toISOString() }
+  // אישור השתתפות שעודכן במשרד (שיחה טלפונית וכד')
+  if (attend !== undefined) {
+    update.attend = attend
+    update.attend_at = attend ? new Date().toISOString() : null
+    update.attend_via = attend ? 'admin' : ''
+  }
   if (approve === true) { update.reviewed_at = new Date().toISOString(); update.reviewed_by = staff.email ?? '' }
   if (approve === false) { update.reviewed_at = null; update.reviewed_by = '' }
   const db = getServiceClient()

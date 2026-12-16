@@ -23,7 +23,12 @@ type Db = NonNullable<ReturnType<typeof getServiceClient>>
 const LOCK_KEY = 'matchmakers_voices_sync_lock'
 const LOCK_TTL_MS = 10 * 60 * 1000
 /** הודעות שלא נוצרות בקול המשובט (מקום שמור לטקסט אמיתי). */
-const NO_GENERATE = new Set<VoiceId>(['terms'])
+// 16.12: ההודעה ובקשת ההקשה של אישור ההשתתפות הן ההקלטה ששלמה אישר בדיוק (Herzl Ben), והועלו כקבצים.
+const NO_GENERATE = new Set<VoiceId>(['terms', 'attend_msg', 'attend_ask'])
+/** קול ElevenLabs Herzl Ben (ספריית הקולות, עברית מקצועי) — שנבחר להודעת אישור ההשתתפות. */
+export const HERZL_VOICE_ID = '6Ijsl5024dyMrE00loVE'
+/** הודעות שנוצרות בקול אחר מהקול המשובט, כדי שיישמעו כהמשך של אותה הודעה. */
+const VOICE_OVERRIDE: Partial<Record<VoiceId, string>> = { attend_yes: HERZL_VOICE_ID, attend_no: HERZL_VOICE_ID }
 
 export type ConferenceVoiceSync = {
   ok: boolean
@@ -60,7 +65,7 @@ async function generateMissing(db: Db, state: TlVoiceState): Promise<{ created: 
   if (!voiceId) return { created: 0, error: 'לא נמצא ב-ElevenLabs קול בשם my voice' }
   let created = 0
   for (const id of ids) {
-    const gen = await generateSpeech(VOICE_TEXTS[id], { voiceId, outputFormat: 'pcm_8000' })
+    const gen = await generateSpeech(VOICE_TEXTS[id], { voiceId: VOICE_OVERRIDE[id] ?? voiceId, outputFormat: 'pcm_8000' })
     if (!gen.ok || !gen.audio) return { created, error: gen.error ?? 'היצירה ב-ElevenLabs נכשלה' }
     const buf = new Uint8Array(gen.audio)
     const check = checkWav(buf)

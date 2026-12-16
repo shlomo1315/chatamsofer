@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // מסד בזיכרון: נרשמים והגדרות. מדמה את הקריאות של המטפל, כולל אילוץ הייחודיות על הנייד (23505).
 type Row = Record<string, unknown>
-const store = { regs: [] as Row[], voices: null as string | null, tl: null as string | null, beforeInsert: null as null | (() => void) }
+const store = { regs: [] as Row[], voices: null as string | null, tl: null as string | null, attend: null as string | null, beforeInsert: null as null | (() => void) }
 const settingRows = () => [
   ...(store.voices === null ? [] : [{ key: 'matchmakers_voices', value: store.voices }]),
   ...(store.tl === null ? [] : [{ key: 'matchmakers_voices_tl', value: store.tl }]),
@@ -18,9 +18,16 @@ vi.mock('@/lib/matchmaker/conferenceTranscribe', () => ({ kickConferenceTranscri
 vi.mock('@/lib/apiAuth', () => ({
   getServiceClient: () => ({
     from: (t: string) => t === 'app_settings'
-      ? { select: () => ({ in: async () => ({ data: settingRows(), error: null }) }) }
+      ? { select: () => ({
+        in: async () => ({ data: settingRows(), error: null }),
+        eq: () => ({ maybeSingle: async () => ({ data: store.attend === null ? null : { value: store.attend }, error: null }) }),
+      }) }
       : {
-        select: () => ({ eq: (_c: string, v: string) => ({ maybeSingle: async () => ({ data: store.regs.find((r) => r.phone === v) ?? null, error: null }) }) }),
+        select: () => ({ eq: (c: string, v: string) => ({
+          maybeSingle: async () => ({ data: store.regs.find((r) => r[c] === v) ?? null, error: null }),
+          order: () => ({ limit: async () => ({ data: store.regs.filter((r) => r[c] === v).slice(0, 1), error: null }) }),
+        }) }),
+        update: (u: Row) => ({ eq: async (_c: string, id: string) => { Object.assign(store.regs.find((r) => r.id === id) ?? {}, u); return { error: null } } }),
         insert: async (row: Row) => {
           store.beforeInsert?.()
           if (store.regs.some((r) => r.phone === row.phone)) return { error: { code: '23505', message: 'duplicate' } }
@@ -49,7 +56,7 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   __resetRateLimits()
-  store.regs = []; store.voices = null; store.tl = null; store.beforeInsert = null; kick.mockReset()
+  store.regs = []; store.voices = null; store.tl = null; store.attend = null; store.beforeInsert = null; kick.mockReset()
 })
 afterEach(() => { delete process.env.TECHNOLINE_MATCHMAKERS_SECRET; vi.restoreAllMocks() })
 
@@ -209,7 +216,7 @@ describe('רישום לכנס שדכנים בטלפון', () => {
   })
 
   it('שיחה מלאה עם הקלטות שהועלו לטכנוליין: כל הודעה מושמעת מהקובץ שם (fileName), בלי קישור חיצוני', async () => {
-    const ids = ['intro', 'enter', 'not_entered', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'tzintuk_confirm', 'tzintuk_declined', 'thanks', 'already', 'fail']
+    const ids = ['intro', 'enter', 'not_entered', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'tzintuk_confirm', 'tzintuk_declined', 'thanks', 'already', 'fail', 'attend_msg', 'attend_ask', 'attend_yes', 'attend_no']
     store.voices = JSON.stringify(Object.fromEntries(ids.map((id) => [id, `${id}-aaaaaaaaaaaa.wav`])))
     store.tl = JSON.stringify({ ext: '77', uploaded: ids.map((id) => `mm_${id}_aaaaaaaaaaaa`), generated: [] })
     const call = (params: Record<string, string>, over: Record<string, string> = {}) => call0({ enter: '1', ...params }, { PBXextensionId: '77', ...over })
@@ -272,5 +279,49 @@ describe('רישום לכנס שדכנים בטלפון', () => {
     let last = ''
     for (let i = 0; i < 202; i++) last = json(await call({}))
     expect(last).toContain('נא להתקשר שוב מאוחר יותר')
+  })
+})
+
+describe('אישור השתתפות בהתקשרות חזרה (16.12)', () => {
+  const reg = { id: 'r9', phone: CALLER, caller_phone: CALLER, call_id: 'old' }
+  it('לפני השליחה: נרשם שמתקשר מקבל את הקו הרגיל', async () => {
+    store.regs = [{ ...reg }]
+    expect((await call0({})).body).toMatchObject({ type: 'simpleMenu', name: 'enter' })
+  })
+  it('אחרי השליחה: נרשם שומע את ההודעה, 1 = אישר (נשמר כהתקשרות חזרה)', async () => {
+    store.regs = [{ ...reg }]; store.attend = JSON.stringify({ open: true })
+    const r0 = await call0({})
+    expect(r0.body).toMatchObject({ type: 'simpleMenu', name: 'attend', enabledKeys: '1,2' })
+    expect(json(r0)).toContain('הודעה לנרשמים לכינוס')
+    const r1 = await call0({ attend: '1' })
+    expect(json(r1)).toContain('השתתפותכם בכינוס אושרה')
+    expect(store.regs[0]).toMatchObject({ attend: 'yes', attend_via: 'callback' })
+  })
+  it('2 = ביטל; בלי הקשה — בקשת ההקשה עוד פעם', async () => {
+    store.regs = [{ ...reg }]; store.attend = JSON.stringify({ open: true })
+    expect((await call0({ attend: 'ERROR' })).body).toMatchObject({ type: 'simpleMenu', name: 'attend2' })
+    await call0({ attend: 'ERROR', attend2: '2' })
+    expect(store.regs[0]).toMatchObject({ attend: 'no' })
+  })
+  it('נרשם לפי הנייד שממנו התקשר בהרשמה (נייד רשום אחר)', async () => {
+    store.regs = [{ ...reg, phone: '0529998887' }]; store.attend = JSON.stringify({ open: true })
+    expect((await call0({})).body).toMatchObject({ name: 'attend' })
+  })
+  it('מי שלא נרשם עובר לרישום הרגיל', async () => {
+    store.attend = JSON.stringify({ open: true })
+    expect((await call0({})).body).toMatchObject({ type: 'simpleMenu', name: 'enter' })
+  })
+  it('מספר חסוי: אחרי הקשת נייד רשום — אישור ההשתתפות במקום "נרשמת כבר"', async () => {
+    store.regs = [{ ...reg, phone: '0521112223', caller_phone: '' }]; store.attend = JSON.stringify({ open: true })
+    const r = await call({ mobile1: '0521112223' }, { PBXphone: '' })
+    expect(r.body).toMatchObject({ name: 'attend' })
+    await call({ mobile1: '0521112223', attend: '1' }, { PBXphone: '' })
+    expect(store.regs[0]).toMatchObject({ attend: 'yes' })
+  })
+  it('הקשה מהשיחה היוצאת נשמרת לפי המספר שאליו התקשרנו', async () => {
+    store.regs = [{ ...reg }]
+    const r = await dispatch('matchmakers', SECRET, 'attend', { PBXphone: CALLER, PBXcallId: 'c5', digit: '2' })
+    expect(json(r)).toContain('השתתפותכם בוטלה')
+    expect(store.regs[0]).toMatchObject({ attend: 'no', attend_via: 'call' })
   })
 })
