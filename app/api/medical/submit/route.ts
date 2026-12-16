@@ -6,6 +6,7 @@ import { isDepartmentAccessible, departmentClosedMessage } from '@/lib/departmen
 import { resolveBeneficiaryByEnteredId } from '@/lib/portalBeneficiary'
 import { getPortalBeneficiaryId } from '@/lib/portalSession'
 import { requirePermission } from '@/lib/apiAuth'
+import { AID_SIGNATURE_DOC } from '@/lib/aidDepartmentV2'
 import { logActivity } from '@/lib/activityLog'
 import { verifyVerifyToken } from '@/lib/verifyToken'
 import { NEED, ID_CARD_DOC, ID_CARD_LABELS, TREATMENT_INVOICE_DOC, idDocsFor, idDocsMissing, isIdCardLabel, LEGACY_OTHER_DOC,
@@ -42,7 +43,7 @@ const files = (f: FormData, k: string) =>
 const json = (f: FormData, k: string) => { try { return JSON.parse(str(f, k, 20000)) } catch { return null } }
 
 const EXTRA_DOC = 'מסמך נוסף'
-const SIGNATURE_DOC = 'חתימת המגיש'
+const SIGNATURE_DOC = AID_SIGNATURE_DOC
 const SIGNATURE_MAX = 1024 * 1024
 const MEDICAL_DOCS = ['סיכום רפואי או מכתב רופא', TREATMENT_INVOICE_DOC]
 

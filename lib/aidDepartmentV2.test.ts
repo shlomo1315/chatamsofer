@@ -243,3 +243,15 @@ describe('בירור: יורד מהמסך וחוזר עם "חזר מבירור" 
     expect(out[1]).toMatchObject({ body: 'הנה המסמך', count: 2, msg_id: 'm3' })
   })
 })
+
+describe('17.12 — מייל הגורם המאשר: בלי תמונת החתימה, שם השולח קבוע', async () => {
+  const { isAidSignatureDoc, AID_SIGNATURE_DOC, AID_MANAGER_FROM_NAME } = await import('./aidDepartmentV2')
+  it('מסמך החתימה מזוהה לפי התווית או שם הקובץ', () => {
+    expect(isAidSignatureDoc({ label: AID_SIGNATURE_DOC, file_name: 'x.png' })).toBe(true)
+    expect(isAidSignatureDoc({ label: null, file_name: 'signature.png' })).toBe(true)
+    expect(isAidSignatureDoc({ label: 'צילום תעודת זהות', file_name: 'id.jpg' })).toBe(false)
+  })
+  it('שם השולח', () => {
+    expect(AID_MANAGER_FROM_NAME).toBe('אגף סיוע - שירבו זכויותינו')
+  })
+})

@@ -5,14 +5,12 @@ import { deliverMail, type MailAttachment } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
 import { decisionReplyAddress, managerThreadAnchor, managerThreadHeaders, recordManagerOutgoing } from '@/lib/aidDecisionReply'
 import { financialAidManagerEmail, aidManagerFollowupEmail, AID_MANAGER_SIGNATURE } from '@/lib/emailTemplates'
-import { managerMailData, findPrevious, aidPersonName, isGrandchild, aidBankLine, type AidRowForMail } from '@/lib/aidDepartmentV2'
+import { managerMailData, findPrevious, isGrandchild, aidBankLine, isAidSignatureDoc, AID_MANAGER_FROM_NAME, type AidRowForMail } from '@/lib/aidDepartmentV2'
 import { loadAidLineage } from '@/lib/aidLineage'
 import { storagePath } from '@/lib/docUrl'
 
-const MANAGER_FROM_NAME = 'מחלקת סיוע · איגוד צאצאי החתם סופר'
-// 🔴 13.12.2026: המייל למנהל נראה כמו מכתב של אדם פרטי — שם השולח הוא שם המבקש.
+// 🔴 17.12.2026 (שלמה): שם השולח לגורם המאשר — "אגף סיוע - שירבו זכויותינו" (קודם: שם המבקש).
 // transactional: בלי פיקסל מעקב ובלי כותרות הסרה מרשימת תפוצה.
-const senderName = (row: AidRowForMail) => aidPersonName(row).replace(/["<>@,;:\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) || MANAGER_FROM_NAME
 
 export const dynamic = 'force-dynamic'
 
@@ -77,7 +75,8 @@ export async function POST(request: NextRequest) {
   const staffName = String(me?.full_name ?? '').trim() || 'מחלקת סיוע'
 
   const { data: docRows } = await admin.from('financial_aid_documents').select('*').eq('request_id', id).order('created_at')
-  const docs = (docRows ?? []) as DocRow[]
+  // 🔴 17.12.2026: בלי תמונת החתימה (isAidSignatureDoc) — היא נשארת בבקשה במערכת בלבד.
+  const docs = ((docRows ?? []) as DocRow[]).filter(d => !isAidSignatureDoc(d))
   const docName = (d: DocRow) => d.label || d.file_name || 'מסמך'
 
   // 🔴 16.12.2026 (שלמה): מייל הגורם המאשר דינמי — תמיד הכתובת שמוגדרת עכשיו בהגדרות,
@@ -103,7 +102,7 @@ export async function POST(request: NextRequest) {
     const headers = await managerThreadHeaders(admin, id)
     const subject = `Re: ${financialAidManagerEmail(managerMailData(row, null, [])).subject}`
     const sent = await deliverMail(target, subject, aidManagerFollowupEmail(text), attachments.length ? attachments : undefined, {
-      ...mailFor('aid'), fromName: AID_MANAGER_SIGNATURE, replyTo: replyTo!, gmailPriority: 'never', expectsReply: true, transactional: true,
+      ...mailFor('aid'), fromName: AID_MANAGER_FROM_NAME, replyTo: replyTo!, gmailPriority: 'never', expectsReply: true, transactional: true,
       sentBy: staffName, ...headers,
     })
     if (!sent.ok) {
@@ -126,7 +125,7 @@ export async function POST(request: NextRequest) {
     const mail = financialAidManagerEmail({ ...managerMailData(row, null, docs.map(docName)), lineage, reminder: true })
     const headers = await managerThreadHeaders(admin, id)
     const sent = await deliverMail(target, `Re: ${mail.subject.replace(/^תזכורת: /, '')}`, mail.html, undefined, {
-      ...mailFor('aid'), fromName: senderName(row), replyTo: replyTo!, gmailPriority: 'never', expectsReply: true, transactional: true,
+      ...mailFor('aid'), fromName: AID_MANAGER_FROM_NAME, replyTo: replyTo!, gmailPriority: 'never', expectsReply: true, transactional: true,
       sentBy: staffName, ...headers,
     })
     if (!sent.ok) {
@@ -135,7 +134,7 @@ export async function POST(request: NextRequest) {
     }
     const now = new Date().toISOString()
     await admin.from('financial_aid_requests').update({ reminder_sent_at: now, updated_at: now, ...(decisionEmail ? { decision_email: decisionEmail } : {}) }).eq('id', id)
-    await recordManagerOutgoing(admin, id, { body: 'תזכורת: הבקשה עדיין ממתינה לתשובתך.', senderId: staff.userId, senderName: senderName(row) })
+    await recordManagerOutgoing(admin, id, { body: 'תזכורת: הבקשה עדיין ממתינה לתשובתך.', senderId: staff.userId, senderName: AID_MANAGER_FROM_NAME })
     return NextResponse.json({ ok: true })
   }
 
@@ -173,7 +172,7 @@ export async function POST(request: NextRequest) {
   if (preview) {
     return NextResponse.json({
       ok: true, subject: mail.subject, html: mail.html, text: htmlToText(mail.html),
-      fromName: senderName(row), to: decisionEmail || null,
+      fromName: AID_MANAGER_FROM_NAME, to: decisionEmail || null,
       attachments: docList.map(d => ({ name: d.label, url: d.url })),
     })
   }
@@ -183,7 +182,7 @@ export async function POST(request: NextRequest) {
   // 🔴 13.12.2026: Resend ולא Gmail — ראו lib/aidDecisionReply. תשובת המנהל חוזרת
   // לכתובת office+d<token>@ ונקלטת ב-resend-inbound.
   const opts = {
-    ...mailFor('aid'), fromName: senderName(row), replyTo: replyTo!, gmailPriority: 'never' as const, expectsReply: true, transactional: true,
+    ...mailFor('aid'), fromName: AID_MANAGER_FROM_NAME, replyTo: replyTo!, gmailPriority: 'never' as const, expectsReply: true, transactional: true,
     sentBy: staffName, inReplyTo: managerThreadAnchor(id), references: managerThreadAnchor(id),
   }
   let attachmentSkipped = false
@@ -211,7 +210,7 @@ export async function POST(request: NextRequest) {
     updated_at: now,
   }).eq('id', id)
   await recordManagerOutgoing(admin, id, {
-    body: htmlToText(mail.html), senderId: staff.userId, senderName: senderName(row),
+    body: htmlToText(mail.html), senderId: staff.userId, senderName: AID_MANAGER_FROM_NAME,
     attachments: attachmentSkipped ? [] : docList.map(d => ({ filename: d.label, url: d.url })),
   })
   return NextResponse.json({ ok: true, attachmentSkipped })
