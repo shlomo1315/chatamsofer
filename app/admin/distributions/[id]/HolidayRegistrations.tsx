@@ -549,6 +549,35 @@ export default function HolidayRegistrations({
     } catch { toast.error('שגיאת רשת') } finally { setApproveBusy(false) }
   }
 
+  // 🔴 16.12.2026 (שלמה): אישור הנדחים אוטומטית (סדר הדורות) — נדחה ידנית לא נכלל.
+  type AutoScope = { auto: number; alreadyApproved: number; willApprove: number; rowRejected: number; noCenter: number; withCard: number; manual: number }
+  const [autoScope, setAutoScope] = useState<AutoScope | null>(null)
+  const [autoInclRej, setAutoInclRej] = useState(false)
+  const [autoBusy, setAutoBusy] = useState(false)
+  const checkAutoRejected = async () => {
+    setAutoBusy(true)
+    try {
+      const r = await fetch(`/api/admin/distributions/${distributionId}/approve-auto-rejected`, { cache: 'no-store' })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) { toast.error(d.error ?? 'הבדיקה נכשלה'); return }
+      setAutoScope(d); setAutoInclRej(false)
+    } catch { toast.error('שגיאת רשת') } finally { setAutoBusy(false) }
+  }
+  const runAutoRejected = async () => {
+    setAutoBusy(true)
+    try {
+      const r = await fetch(`/api/admin/distributions/${distributionId}/approve-auto-rejected`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: true, includeRowRejected: autoInclRej }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) { toast.error(d.error ?? 'האישור נכשל'); return }
+      toast.success(`${(d.approved ?? 0).toLocaleString('he-IL')} משפחות שנדחו אוטומטית אושרו בחלוקה`)
+      setAutoScope(null)
+      router.refresh()
+    } catch { toast.error('שגיאת רשת') } finally { setAutoBusy(false) }
+  }
+
   const setApprovalFor = async (ids: string[], status: ApprovalStatus) => {
     if (!ids.length) return
     setBusyId(ids.length === 1 ? ids[0] : 'bulk')
@@ -1096,6 +1125,55 @@ export default function HolidayRegistrations({
             <button type="button" disabled={approveBusy} onClick={() => void checkBulkApprove()}
               className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40">
               {approveBusy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+              בדיקה לפני אישור
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* ── אישור הנדחים אוטומטית (16.12) ── */}
+      {canEdit && selected.size === 0 && (
+        <div className="flex flex-col gap-2.5 rounded-2xl border border-slate-200 bg-white p-4">
+          <div>
+            <h3 className="text-[13px] font-extrabold text-slate-800">אישור הנדחים אוטומטית (סדר הדורות)</h3>
+            <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
+              משפחות שנדחו אוטומטית בגלל סדר הדורות — יאושרו בחלוקה ויוכלו לשייך כרטיס. בטלפון ישמעו בכניסה הודעה לעדכן שוב את סדר הדורות.
+              <strong className="text-slate-700"> מי שנדחה ידנית — לא ייגע.</strong>
+            </p>
+          </div>
+          {autoScope ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+              <p className="text-sm font-bold text-emerald-900">יאושרו {(autoScope.willApprove + (autoInclRej ? autoScope.rowRejected : 0)).toLocaleString('he-IL')} משפחות</p>
+              <ul className="mt-1 flex flex-col gap-0.5 text-[11px] text-slate-600">
+                <li>· {autoScope.auto.toLocaleString('he-IL')} נדחו אוטומטית ורשומים לחלוקה</li>
+                <li>· {autoScope.alreadyApproved.toLocaleString('he-IL')} כבר מאושרים — כבר יכולים לשייך</li>
+                {autoScope.withCard > 0 && <li>· {autoScope.withCard.toLocaleString('he-IL')} כבר שייכו כרטיס</li>}
+                {autoScope.noCenter > 0 && <li className="text-amber-700">· {autoScope.noCenter.toLocaleString('he-IL')} בלי מוקד — גם אחרי האישור ישמעו &quot;אין מוקד&quot; עד שישובצו</li>}
+                <li>· {autoScope.manual.toLocaleString('he-IL')} נדחו ידנית — לא ייגעו</li>
+              </ul>
+              {autoScope.rowRejected > 0 && (
+                <label className="mt-2 flex items-center gap-2 text-[11.5px] font-semibold text-amber-800">
+                  <input type="checkbox" checked={autoInclRej} onChange={e => setAutoInclRej(e.target.checked)} />
+                  לכלול גם {autoScope.rowRejected.toLocaleString('he-IL')} שסומנו &quot;נדחה&quot; בחלוקה עצמה
+                </label>
+              )}
+              {autoScope.willApprove + (autoInclRej ? autoScope.rowRejected : 0) > 0 ? (
+                <div className="mt-2.5 flex items-center gap-2">
+                  <button type="button" disabled={autoBusy} onClick={() => void runAutoRejected()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-40">
+                    {autoBusy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                    כן, אשר {(autoScope.willApprove + (autoInclRej ? autoScope.rowRejected : 0)).toLocaleString('he-IL')}
+                  </button>
+                  <button type="button" onClick={() => setAutoScope(null)} className="text-xs font-bold text-slate-500 hover:text-slate-700">ביטול</button>
+                </div>
+              ) : (
+                <p className="mt-2 text-xs font-semibold text-slate-500">אין מי לאשר — כולם כבר מאושרים</p>
+              )}
+            </div>
+          ) : (
+            <button type="button" disabled={autoBusy} onClick={() => void checkAutoRejected()}
+              className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40">
+              {autoBusy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
               בדיקה לפני אישור
             </button>
           )}
