@@ -304,7 +304,7 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
       </div>
 
       {open && <Card key={open.id} r={open} prev={prevOf.get(open.id) ?? null} onClose={() => setCur(null)} onDone={() => router.refresh()} />}
-      {editMgr && <ManagerEmail value={mgrEmail} onClose={() => setEditMgr(false)} onSaved={v => { setMgrEmail(v); setEditMgr(false) }} />}
+      {editMgr && <ManagerEmail value={mgrEmail} onClose={() => setEditMgr(false)} onSaved={v => { setMgrEmail(v); setEditMgr(false); router.refresh() }} />}
     </>
   )
 }
@@ -346,6 +346,7 @@ function ManagerEmail({ value, onClose, onSaved }: { value: string; onClose: () 
           <label>בקשות שמועברות לאישור יישלחו לכתובת</label>
           <input className="inp ltr" dir="ltr" type="email" value={v} onChange={e => setV(e.target.value)} />
         </div>
+        <p className="note" style={{ marginBottom: 12 }}>השינוי חל גם על בקשות פתוחות שכבר נשלחו: תזכורת, הודעת המשך ושליחה מחדש ייצאו לכתובת החדשה.</p>
         {err && <p className="note" style={{ color: 'var(--no)' }}>{err}</p>}
         <div className="act" style={{ border: 0, padding: 0 }}><div className="row">
           <button className="btn pri" disabled={busy} onClick={save}>{busy ? 'שומר…' : 'שמירה'}</button>
