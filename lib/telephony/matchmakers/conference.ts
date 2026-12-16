@@ -79,7 +79,15 @@ export const conference: TlHandler = async ({ phone, params, callId }) => {
   if (params.enter === undefined) {
     const attendOpen = params.attend !== undefined || (await readAttendState(db).catch(() => ({ open: false }))).open
     const reg = attendOpen ? await findRegistered(db, caller) : null
-    if (reg) return attendStep(db, reg.id, params, voices, callId)
+    if (reg) {
+      // 🔴 16.12: אחרי ההקשה בשיחה היוצאת, goTo לא העביר את attend_done, והנרשם שמע את ההודעה שוב.
+      // מי שענה בשיחה בשלוש הדקות האחרונות שומע רק את התודה.
+      const at = reg.attend_at ? Date.parse(reg.attend_at) : NaN
+      if (params.attend === undefined && (reg.attend === 'yes' || reg.attend === 'no') && reg.attend_via === 'call' && Date.now() - at < 3 * 60_000) {
+        return bye(voices, reg.attend === 'yes' ? 'attend_yes' : 'attend_no')
+      }
+      return attendStep(db, reg.id, params, voices, callId)
+    }
   }
 
   const turn = conferenceTurn(params, caller, voices)
