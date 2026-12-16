@@ -71,7 +71,10 @@ jobs:
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      # 16.12: Docker Hub החזיר 429/authentication required לשרתי GitHub — buildkit מהמראה של ECR Public
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=public.ecr.aws/vend/moby/buildkit:buildx-stable-1
 
       # מטמון שכבות ב-GitHub: npm ci וקומפילציה נטענים מהמטמון כשלא השתנו
       - name: בנייה והעלאה ל-ECR

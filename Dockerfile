@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 # בנייה ל-AWS ECS Fargate. Debian (ולא alpine) בגלל ה-binding הנייטיב של @napi-rs/canvas.
-FROM node:22-bookworm-slim AS deps
+FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --include=dev
 
-FROM node:22-bookworm-slim AS build
+FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -23,7 +23,7 @@ ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
     NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
-FROM node:22-bookworm-slim AS runner
+FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS runner
 WORKDIR /app
 ARG APP_BUILD_ID=unknown
 ENV NODE_ENV=production \
