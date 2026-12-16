@@ -34,7 +34,7 @@ export const ATTEND_MSG = 'שלום וברכה. הודעה לנרשמים לכי
   + 'לאישור השתתפות הקישו 1 כעת. באם נבצר מכם להשתתף הקישו 2.'
 export const ATTEND_ASK = 'לאישור השתתפות הקישו 1 כעת. באם נבצר מכם להשתתף הקישו 2.'
 export const ATTEND_YES = 'תודה, השתתפותכם בכינוס אושרה. בהצלחה!'
-export const ATTEND_NO = 'תודה, השתתפותכם בוטלה. בהצלחה!'
+export const ATTEND_NO = 'תודה רבה על העדכון.'
 
 /** הטקסט הזמני של כל הודעה: מושמע כשלא הועלתה הקלטה. */
 export const VOICE_TEXTS: Record<VoiceId, string> = {

@@ -321,7 +321,11 @@ describe('אישור השתתפות בהתקשרות חזרה (16.12)', () => {
   it('הקשה מהשיחה היוצאת נשמרת לפי המספר שאליו התקשרנו', async () => {
     store.regs = [{ ...reg }]
     const r = await dispatch('matchmakers', SECRET, 'attend', { PBXphone: CALLER, PBXcallId: 'c5', digit: '2' })
-    expect(json(r)).toContain('השתתפותכם בוטלה')
+    expect(r.body).toMatchObject([{ type: 'goTo', goTo: '/', addParams: { attend_done: 'no' } }])
     expect(store.regs[0]).toMatchObject({ attend: 'no', attend_via: 'call' })
+    // המעבר לשלוחה הראשית: רק התודה, בלי לשמור שוב ובלי רישום
+    const t = await call({ attend_done: 'no' }, { PBXphone: CALLER })
+    expect(json(t)).toContain('תודה רבה על העדכון')
+    expect(json(t)).toContain('hangup')
   })
 })
