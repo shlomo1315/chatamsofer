@@ -129,8 +129,11 @@ export function RequestShell({
         {intro && <p className="text-[17px] text-[#465068] mb-6 lg:mb-8 max-w-[60ch]">{intro}</p>}
         <div className="flex flex-col gap-4">{children}</div>
         {footer && <div className="flex flex-col gap-3 mt-4">{footer}</div>}
-        {/* כפתור שליחה גם בסוף הטופס במחשב בינוני (בלי הפאנל הרחב) */}
-        <div className="hidden md:block lg:hidden mt-6">
+        {/* כפתור שליחה גם בסוף הטופס בכל מחשב.
+            🔴 17.12.2026: במסך רחב הכפתור היה רק בתחתית הפאנל הכחול, שגובהו כגובה
+            המסך. במחשב נייד נמוך פרטי המשפחה ו"מה יישלח" דחפו אותו מתחת לקצה
+            הפאנל (גלילה פנימית), ויולדות דיווחו "אין כפתור שליחה" אחרי המסמכים. */}
+        <div className="hidden md:block mt-6">
           {submitBtn('w-full min-h-[52px] px-6 text-[17px] bg-[#132a52] text-white hover:bg-[#1e3d73]')}
         </div>
       </div>
