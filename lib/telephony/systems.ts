@@ -1,6 +1,6 @@
 // הגדרת ארבע המערכות הטלפוניות והאימות של כל אחת.
 //
-// 🔴 הפרדה מלאה: לכל מערכת משתני סביבה משלה (TECHNOLINE_<MAIN|YERID|DISTRIBUTORS|MATCHMAKERS>_*),
+// 🔴 הפרדה מלאה: לכל מערכת משתני סביבה משלה (TECHNOLINE_<MAIN|YERID|DISTRIBUTORS|MATCHMAKERS|KVITEL>_*),
 // סוד משלה בנתיב ה-URL, ומספר משלה. סוד של מערכת אחת לא מתקבל באחרת.
 // הלקח מהמרכזיה: טוקן משותף אחד הפיל את שלוחת היריד.
 //
@@ -8,13 +8,14 @@
 import { timingSafeEqual } from 'node:crypto'
 import type { TelephonySystemId } from './types'
 
-export const SYSTEM_IDS: TelephonySystemId[] = ['main', 'yerid', 'distributors', 'matchmakers']
+export const SYSTEM_IDS: TelephonySystemId[] = ['main', 'yerid', 'distributors', 'matchmakers', 'kvitel']
 
 export const SYSTEM_LABELS: Record<TelephonySystemId, string> = {
   main: 'מערכת ראשית',
   yerid: 'יריד ספרים',
   distributors: 'מפיצים',
   matchmakers: 'שדכנים',
+  kvitel: 'קוויטלאך וחלוקת הש"ס',
 }
 
 const PREFIX: Record<TelephonySystemId, string> = {
@@ -22,6 +23,7 @@ const PREFIX: Record<TelephonySystemId, string> = {
   yerid: 'TECHNOLINE_YERID',
   distributors: 'TECHNOLINE_DISTRIBUTORS',
   matchmakers: 'TECHNOLINE_MATCHMAKERS',
+  kvitel: 'TECHNOLINE_KVITEL',
 }
 
 /** חשבון טכנוליין אחד לכל המערכות: מפתח חשבון, תקרה חודשית ודגל הפעלת שיחות יוצאות. */

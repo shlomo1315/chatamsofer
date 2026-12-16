@@ -35,6 +35,7 @@ export const ALL_SECTIONS: { key: SectionKey; label: string }[] = [
   { key: 'gilyonot',        label: 'גיליונות החתם סופר' },
   { key: 'archive',         label: 'ארכיון' },
   { key: 'matchmaker_grants', label: 'מלגות שדכנים' },
+  { key: 'shas',            label: 'חלוקת הש"ס' },
 ]
 
 export function levelAllows(level: PermissionLevel | undefined, action: PermAction): boolean {

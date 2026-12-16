@@ -41,6 +41,8 @@
 | `TECHNOLINE_MAIN_NUMBER` | מספר המרכזיה הראשית |
 | `TECHNOLINE_OUTBOUND_ENABLED` | הפעלת שיחות יוצאות (קוד אימות, שיחת רישום) |
 | `TECHNOLINE_YERID_SECRET` · `TECHNOLINE_YERID_API_KEY` · `TECHNOLINE_YERID_NUMBER` | מערכת היריד (נפרדת לגמרי) |
+| `TECHNOLINE_KVITEL_SECRET` · `TECHNOLINE_KVITEL_API_KEY` · `TECHNOLINE_KVITEL_NUMBER` | קו הקוויטלאך וחלוקת הש"ס (נפרד לגמרי). המפתח נדרש להורדת ההקלטות (שם, עיר, קוויטל) לתמלול |
+| `SHAS_NEDARIM_TOKEN` | אופציונלי: סוד משותף לטופס חלוקת הש"ס בנדרים (`?token=`) |
 | `HOLIDAY_PHONE_EXT` | (רשות) שלוחת החגים שמוקראת בהודעות |
 
 ## 💳 5. נדרים קארד

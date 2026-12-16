@@ -23,7 +23,7 @@ export type ExtInfo = {
 }
 
 export const SYSTEM_LABELS: Record<TelephonySystemId, string> = {
-  main: 'מערכת ראשית', yerid: 'יריד ספרים', distributors: 'מפיצים', matchmakers: 'שדכנים',
+  main: 'מערכת ראשית', yerid: 'יריד ספרים', distributors: 'מפיצים', matchmakers: 'שדכנים', kvitel: 'קוויטלאך וחלוקת הש"ס',
 }
 
 const INFO: Omit<ExtInfo, 'name'>[] = [
@@ -40,6 +40,8 @@ const INFO: Omit<ExtInfo, 'name'>[] = [
     keys: [['1', 'הזמנה חדשה'], ['2', 'הזמנה קיימת'], ['3', 'שירות לקוחות']] },
   { sys: 'yerid', ext: 'credits', how: 'שלוחה ישירה', what: 'זיכויים', keys: [] },
   { sys: 'distributors', ext: 'menu', how: 'כל שיחה נכנסת', what: 'מפיץ מזוהה: תפריט של 8 מקשים. לא מזוהה: הודעה מוקלטת למנהל', keys: [] },
+  { sys: 'kvitel', ext: 'menu', how: 'כל שיחה נכנסת (קו נפרד)', what: 'קוויטלאך וחלוקת הש"ס. כל עוד חלוקת הש"ס סגורה, רק בודקים שומעים את מקש 2 — כל השאר נכנסים ישר לקוויטל',
+    keys: [['1', 'שליחת קוויטל: שמות שמורים או הקלטה (מתומללת, ל"לבדיקה" בקוויטלאך)'], ['2', 'חלוקת הש"ס: ת"ז, רישום (שם, טלפון, עיר), בחירת מסכת ודפים']] },
   { sys: 'matchmakers', ext: 'menu', how: 'כל שיחה נכנסת', what: 'רישום לכנס השדכנים: כניסה בהקשה על 1, נייד, שם, עיר, הקראת תקנון ואישור צינתוקים בהקשה על 1. הנרשמים נשמרים בלשונית "רישום לכנס" במלגות שדכנים', keys: [] },
 ]
 
@@ -76,6 +78,18 @@ export const MAP: Record<TelephonySystemId, { root: MapNode; direct: string[] }>
     root: { nm: 'תפריט מפיצים', tp: 'כל שיחה נכנסת', ext: 'distributors/menu', kids: [
       { nm: 'מפיץ מזוהה', tp: '8 מקשים', step: true },
       { nm: 'מספר לא מזוהה (או חסוי)', tp: 'הודעה מוקלטת למנהל', step: true },
+    ] },
+    direct: [],
+  },
+  kvitel: {
+    root: { nm: 'קוויטלאך וחלוקת הש"ס', tp: 'כל שיחה נכנסת', ext: 'kvitel/menu', kids: [
+      { k: '1', nm: 'שליחת קוויטל', tp: 'שמות שמורים או הקלטה', step: true },
+      { k: '2', nm: 'חלוקת הש"ס', tp: 'רק כשפתוח, או לבודקים', kids: [
+        { nm: 'תעודת זהות', tp: 'הקשה', step: true },
+        { nm: 'נרשם חדש: שם, טלפון, עיר', tp: 'הקלטה, תמלול ואישור', step: true },
+        { nm: 'מה קיבלתי על עצמי · הוספה · ביטול', tp: 'ביטול רק מהטלפון הרשום', step: true },
+        { nm: 'סדר → מסכת → כולה או מדף עד דף → אישור', tp: 'רק דפים קיימים ופנויים', step: true },
+      ] },
     ] },
     direct: [],
   },

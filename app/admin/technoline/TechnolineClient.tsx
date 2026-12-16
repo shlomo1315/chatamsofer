@@ -7,7 +7,7 @@ import CampaignPanel from './CampaignPanel'
 import PhoneMapTab from './PhoneMapTab'
 import './technoline.css'
 
-type SysId = 'main' | 'yerid' | 'distributors' | 'matchmakers'
+type SysId = 'main' | 'yerid' | 'distributors' | 'matchmakers' | 'kvitel'
 type Tab = 'phone' | 'map' | 'msgs' | 'test' | 'campaign' | 'log' | 'account' | 'health'
 type DrTab = 'msgs' | 'keys' | 'rec' | 'test'
 const TABS: [Tab, string][] = [['phone', 'המערכת הטלפונית'], ['map', 'שלוחות'], ['msgs', 'נוסחים והקלטות'], ['test', 'בדיקת שיחה'], ['campaign', 'רשימת תפוצה'], ['log', 'יומן שיחות'], ['account', 'מספרים וחשבון'], ['health', 'חיבור ובנייה']]

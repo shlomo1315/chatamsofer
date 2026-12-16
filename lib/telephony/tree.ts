@@ -23,6 +23,9 @@ export const SYSTEM_EXTS: Record<TelephonySystemId, { ext: string; label: string
   distributors: [
     { ext: 'menu', label: 'תפריט מפיצים', digit: '' },
   ],
+  kvitel: [
+    { ext: 'menu', label: 'קוויטלאך וחלוקת הש"ס', digit: '' },
+  ],
   matchmakers: [
     { ext: 'menu', label: 'רישום לכנס שדכנים', digit: '' },
   ],
