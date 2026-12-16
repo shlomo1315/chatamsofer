@@ -12,6 +12,7 @@ import { fmtLoanAmount } from './loanCurrency'
 import { fmtAgorot } from './bookFairPricing'
 import { richToHtml } from './richText'
 import { preheaderHtml } from './emailSanitize'
+import { CARD_STORES_NOTICE_TITLE, CARD_STORES_NOTICE_BODY } from './cardStoresNotice'
 import type { BookFairOrderStatus } from '../types/bookFair'
 
 export interface BuiltEmail {
@@ -1361,6 +1362,19 @@ export const CARD_ACTIVATION_PHONE = '02-376-6363'
 /** חובה להציג שובר באיסוף הכרטיס. */
 export const CARD_VOUCHER_REQUIRED_NOTICE = 'אין אפשרות לאסוף את הכרטיס במוקדים ללא הצגת השובר שקיבלתם במייל, ללא שובר לא יינתן כרטיס.'
 
+// 🔴 16.12 — "ודאו שהחנות מכבדת את הכרטיס". הנוסח ב-lib/cardStoresNotice.
+
+/** תיבה צהובה גדולה — "ודאו שהחנות מכבדת את הכרטיס". HTML של מייל: סגנון בשורה בלבד. */
+export function cardStoresNoticeHtml(): string {
+  return `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;">
+      <tr><td style="background:#fef9c3;border:3px solid #ca8a04;border-radius:12px;padding:16px 20px;direction:rtl;text-align:right;">
+        <p style="margin:0 0 6px;color:#713f12;font-size:22px;font-weight:900;line-height:1.4;">🏪 ${escapeHtml(CARD_STORES_NOTICE_TITLE)}</p>
+        <p style="margin:0;color:#713f12;font-size:17px;font-weight:800;line-height:1.75;">${escapeHtml(CARD_STORES_NOTICE_BODY)}</p>
+      </td></tr>
+    </table>`
+}
+
 function cardActivationNotice(phones?: (string | null | undefined)[]): string {
   const list = [...new Set((phones ?? []).map(p => String(p ?? '').trim()).filter(Boolean))]
   const numbersLine = list.length
@@ -1371,7 +1385,7 @@ function cardActivationNotice(phones?: (string | null | undefined)[]): string {
     : `<p style="margin:8px 0 0;color:#7f1d1d;font-size:13px;line-height:1.8;">
           <strong>שימו לב:</strong> המערכת מזהה אתכם אוטומטית לפי מספרי הטלפון המעודכנים במערכת — ההפעלה אפשרית אך ורק בשיחה ממספרים אלו.
         </p>`
-  return `
+  return `${cardStoresNoticeHtml()}
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;">
       <tr><td style="background:#fef2f2;border:1px solid #fca5a5;border-radius:12px;padding:16px 20px;">
         <p style="margin:0 0 10px;background:#b91c1c;color:#ffffff;border-radius:8px;padding:8px 12px;font-size:15px;font-weight:900;line-height:1.7;">שימו לב: מספר הטלפון הוחלף! המספר החדש: <span dir="ltr" style="unicode-bidi:embed;">${CARD_ACTIVATION_PHONE}</span></p>

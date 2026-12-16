@@ -38,7 +38,7 @@ describe('resolveDeepLinkAction — כוונת deep-link מהמייל', () => {
     const r = resolveDeepLinkAction('birth', { ...ready, canRequestBirth: false })
     expect(r.open).toBe(null)
     expect(r.clearIntent).toBe(true)
-    expect(r.error).toContain('נשואים')
+    expect(r.error).toContain('y@chasamsofer.info')
   })
 
   it('🔴 מסמכים חסרים — מציג חלונית, מנקה את הכוונה ואינו מנסה שוב', () => {

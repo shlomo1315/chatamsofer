@@ -79,21 +79,30 @@ export default function NewMaternityPage() {
       const raw = idInput.trim()
       const digits = raw.replace(/\D/g, '')
       // נחפש גם לפי הערך כפי שהוקלד וגם לפי הספרות בלבד (כך נתפוס ת.ז. שנשמרה מנורמלת)
-      const variants = Array.from(new Set([raw, digits].filter(Boolean)))
-      const orFilter = variants.map(v => `spouse_id_number.eq.${v}`).join(',')
+      // ⚠️ רק ספרות/אותיות/מקף — הערך נכנס לביטוי .or() (פסיק או סוגר היו משנים אותו).
+      const variants = Array.from(new Set([raw, digits].filter(v => v && /^[A-Za-z0-9-]+$/.test(v))))
+      if (!variants.length) { setLookupError('יש להקליד מספר זהות או דרכון בלבד'); setLooking(false); return }
+      // 🔴 16.12 — בניהול: כל מצב משפחתי. נשואה נמצאת לפי ת"ז האישה
+      // (spouse_id_number); גרושה / אלמנה וכו' היא בעלת הרשומה (id_number).
+      // ⚠️ ת"ז הבעל של רשומת נשואים אינה מתאימה — לידה נפתחת לפי ת"ז האישה.
+      // מהפורטל נשאר "נשואים בלבד" (lib/birthEligibility).
+      const orFilter = variants.flatMap(v => [`spouse_id_number.eq.${v}`, `id_number.eq.${v}`]).join(',')
 
-      // חיפוש לפי תעודת הזהות של האישה (spouse_id_number)
-      const { data, error } = await supabase
+      const { data: rows, error } = await supabase
         .from('beneficiaries')
         .select('*')
         .or(orFilter)
-        .maybeSingle()
+        .limit(10)
 
+      const list = (rows ?? []) as Beneficiary[]
+      const bySpouse = list.find(r => variants.includes(String(r.spouse_id_number ?? '')))
+      const byOwn = list.find(r => variants.includes(String(r.id_number ?? '')) && r.marital_status !== 'נשואים')
+      const data = bySpouse ?? byOwn ?? null
       if (error || !data) {
-        setLookupError('לא נמצאה אישה עם תעודת זהות זו במערכת. יש לרשום את המשפחה תחילה בכרטסת צאצאים (כולל פרטי האישה).')
-      } else if (data.marital_status !== 'נשואים') {
-        // גרושה / אלמנה — אין אפשרות לפתוח תיק יולדת
-        setLookupError(`נמצאה רשומה אך הסטטוס המשפחתי הוא "${data.marital_status || 'לא ידוע'}". ניתן לפתוח תיק יולדת רק עבור סטטוס "נשואים".`)
+        const husbandOnly = list.some(r => variants.includes(String(r.id_number ?? '')))
+        setLookupError(husbandOnly
+          ? 'תעודת זהות זו שייכת לבעל במשפחה נשואה. יש להקליד את תעודת הזהות של האישה.'
+          : 'לא נמצאה אישה עם תעודת זהות זו במערכת. יש לרשום את המשפחה תחילה בכרטסת צאצאים (כולל פרטי האישה).')
       } else {
         setMother(data)
       }
@@ -193,7 +202,7 @@ export default function NewMaternityPage() {
       const inserted = { id: j.id as string }
 
       // חלונית הצלחה עם קונפיטי — מציגה את הפרטים ל-3 שניות ואז נכנסת לכרטסת
-      const familyName = mother.spouse_name
+      const familyName = mother.spouse_name && mother.marital_status === 'נשואים'
         ? [mother.family_name, mother.spouse_name].filter(Boolean).join(' ')
         : [mother.family_name, mother.full_name].filter(Boolean).join(' ')
       setSavedInfo({
@@ -218,6 +227,8 @@ export default function NewMaternityPage() {
   }
 
   const statusWarning = mother && mother.eligibility_status !== 'approved'
+  // 16.12: לא נשואה (גרושה / אלמנה וכו') — האישה היא בעלת הרשומה.
+  const motherIsHead = !!mother && mother.marital_status !== 'נשואים'
 
   return (
     <div className="flex flex-col gap-5 max-w-2xl">
@@ -275,11 +286,16 @@ export default function NewMaternityPage() {
                 <div className="flex flex-col">
                   {/* כותרת = שם האישה (היולדת). אם אין spouse_name נופלים לשם הרשומה */}
                   <span className="text-sm font-semibold text-green-800">
-                    {mother.spouse_name
+                    {mother.spouse_name && !motherIsHead
                       ? `${[mother.family_name].filter(Boolean).join(' ')} ${mother.spouse_name}`.trim()
                       : [mother.family_name, mother.full_name].filter(Boolean).join(' ')}
                   </span>
-                  {mother.spouse_name && (
+                  {motherIsHead && (
+                    <span className="text-xs font-semibold text-amber-700 mt-0.5">
+                      מצב משפחתי: {mother.marital_status || 'לא ידוע'} — פתיחה בניהול בלבד
+                    </span>
+                  )}
+                  {mother.spouse_name && !motherIsHead && (
                     <span className="text-xs text-green-600/80 mt-0.5">
                       בן זוג: {[mother.family_name, mother.full_name].filter(Boolean).join(' ')}
                     </span>
@@ -294,8 +310,8 @@ export default function NewMaternityPage() {
             </div>
 
             <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs text-green-700 mt-1">
-              <span>ת.ז. האישה: <span className="ltr-num font-mono">{mother.spouse_id_number ?? mother.id_number}</span></span>
-              <span>ת.ז. הבעל: <span className="ltr-num font-mono">{mother.id_number}</span></span>
+              <span>ת.ז. האישה: <span className="ltr-num font-mono">{motherIsHead ? mother.id_number : (mother.spouse_id_number ?? mother.id_number)}</span></span>
+              {!motherIsHead && <span>ת.ז. הבעל: <span className="ltr-num font-mono">{mother.id_number}</span></span>}
               {mother.phone && <span>טלפון: <span className="ltr-num">{mother.phone}</span></span>}
               {mother.city && <span>עיר: {mother.city}</span>}
             </div>
