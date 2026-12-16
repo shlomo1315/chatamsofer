@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AidIcon from '@/components/admin/AidIcon'
 import CityStreetPicker from '@/components/ui/CityStreetPicker'
-import { REASONS, PUBLIC_REASONS, docsForRequest, KID_STATUSES, isOptionalDoc, type AidReason, type FamilyKid, type KidStatus } from '@/lib/aidDepartmentV2'
+import { REASONS, PUBLIC_REASONS, docsForRequest, KID_STATUSES, isOptionalDoc, MULTI_FILE_DOCS, MULTI_FILE_MAX, type AidReason, type FamilyKid, type KidStatus } from '@/lib/aidDepartmentV2'
 import { MARITAL_STATUSES, MEDICAL_FILE_TYPES, MEDICAL_MAX_FILE } from '@/lib/medicalRequest'
 import { fieldError, isMarried, personalErrors, type PersonalField, type PersonalInput } from '@/lib/aidApplyValidation'
 import {
@@ -17,7 +17,7 @@ import EmailInput from '@/components/ui/EmailInput'
 import type { StairGen } from '@/components/lineage/LineageStairs'
 import { LineageSection, type FamilyChain } from '@/components/lineage/LineageSection'
 import { docNumberError, type DocType } from '@/lib/idDocValidation'
-import { CONTACT_REQUIRED_MSG, contactErrors, EMPTY_CONTACTS, referrerName, type AidContacts, type ContactField } from '@/lib/aidContacts'
+import { contactErrors, firstContactError, EMPTY_CONTACTS, referrerName, type AidContacts, type ContactField } from '@/lib/aidContacts'
 import BankAccountFields from '@/components/ui/BankAccountFields'
 import { BANK_REQUIRED_MSG, bankErrors, EMPTY_BANK, type AidBank, type BankField } from '@/lib/aidBank'
 import { bankByCode } from '@/lib/israelBanks'
@@ -192,7 +192,10 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
   const [story, setStory] = useState('')
   const [contacts, setContacts] = useState<AidContacts>(EMPTY_CONTACTS)
   const [contactTouched, setContactTouched] = useState<Partial<Record<ContactField, boolean>>>({})
-  const [files, setFiles] = useState<Record<string, File>>({})
+  // לכל מסמך רשימת קבצים: רוב המסמכים קובץ אחד, דפי הבנק עד 3
+  const [files, setFiles] = useState<Record<string, File[]>>({})
+  // 🔴 16.12.2026 (שלמה): מתג "הת"ז והספח בקובץ אחד". כבוי — שדה לת"ז ושדה לספח
+  const [idCombined, setIdCombined] = useState(false)
   const [bank, setBank] = useState<AidBank>(EMPTY_BANK)
   const [bankTouched, setBankTouched] = useState<Partial<Record<BankField, boolean>>>({})
 
@@ -207,8 +210,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
   const isDeceased = DECEASED_MARITAL.includes(me.marital)
   const docs = useMemo(
     // נשואים: צילום ת"ז של הבעל ושל האישה (שניהם חובה). אחרת: צילום אחד של המבקש/ת
-    () => [...docsForRequest(reasonKey, me.marital).filter(d => !widows || d !== DEATH_CERT || isDeceased), ...(wedding ? [WEDDING_DOC] : [])],
-    [reasonKey, me.marital, widows, isDeceased, wedding],
+    () => [...docsForRequest(reasonKey, me.marital, idCombined).filter(d => !widows || d !== DEATH_CERT || isDeceased), ...(wedding ? [WEDDING_DOC] : [])],
+    [reasonKey, me.marital, idCombined, widows, isDeceased, wedding],
   )
   const married = isMarried(me.marital)
   const pin: PersonalInput = {
@@ -218,7 +221,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
   }
   // שגיאה מוצגת ליד השדה רק אחרי שיצאו ממנו (או אחרי ניסיון להמשיך)
   const setC = (k: ContactField) => (e: React.ChangeEvent<HTMLInputElement>) => setContacts(c => ({ ...c, [k]: e.target.value }))
-  const cerr = (k: ContactField) => (contactTouched[k] ? contactErrors(contacts)[k] ?? '' : '')
+  const ownPhones = [me.phone, me.phone2]
+  const cerr = (k: ContactField) => (contactTouched[k] ? contactErrors(contacts, ownPhones)[k] ?? '' : '')
   const cinv = (k: ContactField) => ({ onBlur: () => setContactTouched(t => ({ ...t, [k]: true })), 'aria-invalid': !!cerr(k) || undefined })
   const err = (f: PersonalField) => (touched[f] ? fieldError(f, pin) : '')
   const blur = (f: PersonalField) => () => setTouched(t => ({ ...t, [f]: true }))
@@ -259,13 +263,19 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
     declaration: final ? (decl || !!office) : true,
   })
 
-  function pickFile(label: string, f: File | undefined) {
-    if (!f) return
-    const ext = f.name.split('.').pop()?.toLowerCase() ?? ''
-    if (!MEDICAL_FILE_TYPES[ext]) return setError('אפשר להעלות רק תמונה או PDF.')
-    if (f.size > MEDICAL_MAX_FILE) return setError('הקובץ גדול מ-10MB.')
+  function pickFile(label: string, list: FileList | null) {
+    const picked = [...(list ?? [])]
+    if (!picked.length) return
+    for (const f of picked) {
+      const ext = f.name.split('.').pop()?.toLowerCase() ?? ''
+      if (!MEDICAL_FILE_TYPES[ext]) return setError('אפשר להעלות רק תמונה או PDF.')
+      if (f.size > MEDICAL_MAX_FILE) return setError('הקובץ גדול מ-10MB.')
+    }
+    const multi = MULTI_FILE_DOCS.includes(label)
+    const next = multi ? [...(files[label] ?? []), ...picked] : picked.slice(0, 1)
+    if (next.length > MULTI_FILE_MAX) return setError(`אפשר לצרף עד ${MULTI_FILE_MAX} קבצים למסמך הזה.`)
     setError('')
-    setFiles(s => ({ ...s, [label]: f }))
+    setFiles(s => ({ ...s, [label]: next }))
   }
 
   // בדיקה לפני מעבר שלב. השרת בודק שוב את הכול.
@@ -292,14 +302,14 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
     }
     if (k === 'request') {
       if (!story.trim()) return 'יש לספר בקצרה על הבקשה.'
-      const cbad = contactErrors(contacts)
+      const cbad = contactErrors(contacts, ownPhones)
       const ck = Object.keys(cbad) as ContactField[]
       if (ck.length) {
         setContactTouched(t => ({ ...t, ...Object.fromEntries(ck.map(c => [c, true])) }))
-        return CONTACT_REQUIRED_MSG
+        return firstContactError(contacts, ownPhones)
       }
       // בקישור האלמנות חסר מסמך לא חוסם: הבקשה נשלחת ומסומנת "חסרים מסמכים". ההזמנה לחתונה חובה תמיד.
-      const missing = docs.filter(d => !isOptionalDoc(d) && !files[d] && (!widows || d === WEDDING_DOC))
+      const missing = docs.filter(d => !isOptionalDoc(d) && !files[d]?.length && (!widows || d === WEDDING_DOC))
       if (missing.length) return `חסר מסמך: ${missing.join(', ')}.`
     }
     if (k === 'send') {
@@ -382,11 +392,11 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
     if (sig && signed) fd.append('signature', sig, 'signature.png')
     let i = 0
     for (const label of [...docs, EXTRA_DOC]) {
-      const f = files[label]
-      if (!f) continue
-      fd.append(`doc_${i}`, f)
-      put(`doc_label_${i}`, label)
-      i++
+      for (const f of files[label] ?? []) {
+        fd.append(`doc_${i}`, f)
+        put(`doc_label_${i}`, label)
+        i++
+      }
     }
     try {
       const qs = new URLSearchParams(widows ? { variant: 'widows' } : {})
@@ -744,21 +754,39 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
                           </div>
                           <div className="sect">מסמכים</div>
                           <p className="sub">תמונה או PDF, עד 10MB לקובץ.{widows ? ' אפשר לשלוח גם בלי מסמך שחסר, ונסמן למזכירות שחסר.' : ''}</p>
+                          <button type="button" role="switch" aria-checked={idCombined} className={`idsw${idCombined ? ' on' : ''}`} onClick={() => setIdCombined(v => !v)}>
+                            <span className="knob" aria-hidden="true" />
+                            <span className="idsw-t">
+                              <b>תעודת הזהות והספח בקובץ אחד</b>
+                              <small>{idCombined
+                                ? 'מסומן: מעלים קובץ אחד שבו גם תעודת הזהות וגם הספח.'
+                                : 'לא מסומן: מעלים את תעודת הזהות ואת הספח בשני קבצים נפרדים.'}</small>
+                            </span>
+                          </button>
                           <div className="docs">
                             {[...docs, EXTRA_DOC].map(d => {
-                              const f = files[d]
+                              const fs = files[d] ?? []
+                              const has = fs.length > 0
                               const extra = d === EXTRA_DOC
+                              const multi = MULTI_FILE_DOCS.includes(d)
                               return (
-                                <div key={d} className={`doc${f ? ' up' : ''}`} style={extra && !f ? { borderStyle: 'dashed' } : undefined}>
-                                  <AidIcon name={f ? 'check' : 'file'} />
+                                <div key={d} className={`doc${has ? ' up' : ''}`} style={extra && !has ? { borderStyle: 'dashed' } : undefined}>
+                                  <AidIcon name={has ? 'check' : 'file'} />
                                   <div className="dt">
                                     <b>{extra ? 'מסמך נוסף (לא חובה)' : d}</b>
-                                    {f ? <span className="fn">{f.name} · הועלה</span> : !extra && !isOptionalDoc(d) && <small>חובה</small>}
+                                    {has
+                                      ? <span className="fn">{fs.map(f => f.name).join(' · ')} · {fs.length > 1 ? `${fs.length} קבצים הועלו` : 'הועלה'}</span>
+                                      : !extra && <small>{[!isOptionalDoc(d) && 'חובה', multi && `אפשר עד ${MULTI_FILE_MAX} קבצים, קובץ לכל חודש`].filter(Boolean).join(' · ')}</small>}
                                   </div>
-                                  <label className="upbtn" style={{ cursor: 'pointer' }}>
-                                    {f ? 'החלפה' : 'העלאה'}
-                                    <input type="file" accept={ACCEPT} hidden onChange={e => { pickFile(d, e.target.files?.[0]); e.target.value = '' }} />
-                                  </label>
+                                  {multi && has && (
+                                    <button type="button" className="upbtn" onClick={() => setFiles(s => ({ ...s, [d]: [] }))}>ניקוי</button>
+                                  )}
+                                  {!(multi && fs.length >= MULTI_FILE_MAX) && (
+                                    <label className="upbtn" style={{ cursor: 'pointer' }}>
+                                      {multi ? (has ? 'הוספת קובץ' : 'העלאה') : has ? 'החלפה' : 'העלאה'}
+                                      <input type="file" accept={ACCEPT} multiple={multi} hidden onChange={e => { pickFile(d, e.target.files); e.target.value = '' }} />
+                                    </label>
+                                  )}
                                 </div>
                               )
                             })}
@@ -774,7 +802,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
                             <div><span>מגיש</span><b>{`${me.first} ${me.last}`.trim()}</b></div>
                             <div><span>סוג התמיכה</span><b>{reasonLabel}</b></div>
                             <div><span>ילדים</span><b>{kidCount}</b></div>
-                            <div><span>מסמכים</span><b>{Object.keys(files).filter(k => [...docs, EXTRA_DOC].includes(k)).length}</b></div>
+                            <div><span>מסמכים</span><b>{[...docs, EXTRA_DOC].reduce((n, k) => n + (files[k]?.length ?? 0), 0)}</b></div>
                             <div><span>תשובה תישלח אל</span><b className="ltr">{me.email}</b></div>
                           </div>
                           <div className="sect req">פרטי חשבון בנק</div>

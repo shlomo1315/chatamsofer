@@ -8,7 +8,7 @@ import AidIcon from '@/components/admin/AidIcon'
 import AidThreads from './[id]/AidThreads'
 import DataTable, { type Column } from '@/components/ui/DataTable'
 import {
-  ST, STH, ST_ORDER, DEFAULT_AID_TAB, inAidTab, type AidTab, REASONS, REASON_LABEL, displayStatus, missingDocsOf, pastAidOf,
+  ST, STH, ST_ORDER, DEFAULT_AID_TAB, inAidTab, isInquiryReturned, type AidTab, REASONS, REASON_LABEL, displayStatus, missingDocsOf, pastAidOf,
   asFamily, asIncome, totalIncome, souls, perCapita, ageFrom, fmtMoney, fmtDate, fmtShort, fmtDateTime,
   sourceLabel, isGrandchild, grandchildLabel, findPrevious, prevText, aidPersonName,
   type AidRowForMail, type AidReason, type DisplayStatus,
@@ -22,6 +22,8 @@ import { BANK_REQUIRED_MSG, EMPTY_BANK, bankErrors, type AidBank, type BankField
 
 export type AidRow = AidRowForMail & {
   status: string
+  /** המבקש השיב לבירור (מחושב בטעינה מ-aid_messages, לא עמודה) */
+  inquiry_returned?: boolean
   request_no?: number | null
   amount?: number | null
   decision_reply?: string | null
@@ -58,13 +60,19 @@ const PrevTag = ({ text }: { text: string | null }) => text
   ? <span className="prev" title={text}><AidIcon name="hist" size={12} />הגיש בעבר</span>
   : null
 
+// 🔴 16.12.2026 (שלמה): המבקש השיב לבירור — הבקשה חזרה למסך ומהבהבת עד שמטפלים בה, כמו בהלוואות
+export const ReturnedTag = ({ r }: { r: AidRow }) => isInquiryReturned(r)
+  ? <span className="ret-tag animate-returned-pulse" title="המבקש השיב לבירור — הבקשה ממתינה לטיפולכם">חזר מבירור</span>
+  : null
+
 const no = (r: AidRow) => r.request_no ?? '—'
 
 // שורת משנה בטבלה: מה צריך לדעת על הבקשה במבט אחד
 function subLine(r: AidRow, st: DisplayStatus) {
   if (st === 'back') return `תשובה התקבלה ${fmtDateTime(r.decision_replied_at)}`
   if (st === 'approved' && r.amount) return `אושר ${aidMoney(r.amount, r.amount_currency)}`
-  if (st === 'inquiry') return 'חסר מסמך או פרט'
+  if (st === 'inquiry') return 'ממתינים לתשובת המבקש'
+  if (isInquiryReturned(r)) return 'המבקש השיב לבירור'
   return ''
 }
 
@@ -132,6 +140,7 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
             <div className="flex flex-wrap items-center gap-2">
               <b className="text-[15px] font-bold text-ink">{aidPersonName(r) || 'ללא שם'}</b>
               <PrevTag text={prevOf.get(r.id) ?? null} />
+              <ReturnedTag r={r} />
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-soft">
               {idn && <span className="tabular-nums" dir="ltr">{idn}</span>}
@@ -248,7 +257,7 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
       <div className="counters">
         <button className="ctr st-general" style={{ background: 'var(--card)' }}
           aria-pressed={fil === 'general'} onClick={() => setFil('general')}>
-          <span className="lbl">כללי</span><span className="v">{requests.length}</span><span className="h">כל הבקשות</span>
+          <span className="lbl">כללי</span><span className="v">{requests.length - counts.inquiry}</span><span className="h">כל הבקשות, בלי מה שבבירור</span>
         </button>
         {ST_ORDER.map(k => (
           <button key={k} className={`ctr st-${k} ${k === 'back' ? 'hot' : ''}`} style={k === 'back' ? undefined : { background: 'var(--card)' }}
@@ -287,7 +296,7 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
             <button key={r.id} className={`qi ${r.id === cur ? 'sel' : ''}`} onClick={() => setCur(r.id)}>
               <b>{aidPersonName(r) || 'ללא שם'}</b>
               <span className="amt">{st === 'approved' && r.amount ? aidMoney(r.amount, r.amount_currency) : ''}</span>
-              <span className="meta"><Pill st={st} /><span>{REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע'}</span><span>·</span><span className="num">{fmtShort(r.created_at)}</span><PrevTag text={prevOf.get(r.id) ?? null} /></span>
+              <span className="meta"><Pill st={st} /><span>{REASON_LABEL[r.aid_type ?? ''] ?? 'סיוע'}</span><span>·</span><span className="num">{fmtShort(r.created_at)}</span><PrevTag text={prevOf.get(r.id) ?? null} /><ReturnedTag r={r} /></span>
               {st === 'back' && <span className="snip">המנהל: &quot;{r.decision_reply}&quot;</span>}
             </button>
           )

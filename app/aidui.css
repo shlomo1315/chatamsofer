@@ -37,6 +37,7 @@
 .aidui .st-back{color:var(--back);background:var(--back-bg)}
 .aidui .st-approved{color:var(--ok);background:var(--ok-bg)}
 .aidui .st-rejected{color:var(--no);background:var(--no-bg)}
+.aidui .ret-tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:800;color:#92400E;border:1px solid #FCD34D;background:#FEF3C7;padding:1px 8px;border-radius:999px;white-space:nowrap}
 .aidui .prev{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:var(--gold-ink);border:1px solid #E3CFA2;background:var(--gold-soft);padding:1px 8px;border-radius:999px;white-space:nowrap}
 .aidui .field{display:flex;flex-direction:column;gap:6px}
 .aidui .field label{font-size:var(--t-sm);font-weight:700}
@@ -93,6 +94,14 @@
 .aidui .doc.up{border-color:#BFD6C4;background:#F6FAF6}
 .aidui .doc .fn{font-size:var(--t-xs);color:var(--ok);font-weight:500}
 .aidui .doc .upbtn{border:1px solid var(--navy);color:var(--navy);background:#fff;border-radius:var(--r1);padding:0 var(--s3);min-height:36px;font-size:var(--t-sm);font-weight:500}
+.aidui .idsw{display:flex;align-items:center;gap:var(--s3);width:100%;text-align:start;margin:0 0 var(--s3);padding:var(--s3) var(--s4);border:1px solid var(--line);border-radius:var(--r1);background:#F8F5EE;cursor:pointer;font:inherit;color:inherit}
+.aidui .idsw:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+.aidui .idsw .knob{position:relative;flex:none;width:44px;height:24px;border-radius:12px;background:#CFC7B6;transition:background .18s ease-out}
+.aidui .idsw .knob::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:inset-inline-start .18s ease-out}
+.aidui .idsw.on .knob{background:var(--navy)}
+.aidui .idsw.on .knob::after{inset-inline-start:23px}
+.aidui .idsw-t b{display:block;font-size:var(--t-sm);font-weight:600}
+.aidui .idsw-t small{display:block;color:var(--muted);font-size:var(--t-xs)}
 .aidui .nav{display:flex;justify-content:space-between;margin-top:var(--s6);padding-top:var(--s5);border-top:1px solid var(--line-2)}
 .aidui .aside{position:sticky;top:76px;display:flex;flex-direction:column;gap:var(--s4)}
 .aidui .aside .box{background:var(--card);border:1px solid var(--line);border-radius:var(--r2);padding:var(--s5)}
