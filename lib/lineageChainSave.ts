@@ -25,6 +25,7 @@ import type { GateInput, GateResult } from './earlyLineageGate'
 import { generationsStatus, registrantGeneration, tooFewGenerations, tooFewReason } from './minGenerations'
 import { FIX_PENDING_PREFIX, FIX_MISMATCH_PREFIX, isAutoDeepReason } from './earlyLineageGate'
 import { familyCanEditLineage, familyEditLockedMessage, earlyGenerationsTouched, familyEarlyEditReason, isFamilyEarlyEditReason } from './familyLineageEdit'
+import { OUT_OF_REF_FAMILY_TEXT, OUT_OF_REF_NODE_REASON, outOfRefReason } from './outOfRefReason'
 
 type ApplyChain = (admin: SupabaseClient, beneficiaryId: string, chain: ChainStep[]) => Promise<{ createdNodes: number; movedTo: string | null }>
 type TreeNode = ChainNode & { name: string; relation?: string | null }
@@ -365,15 +366,55 @@ export async function saveFamilyChain(
     eligibility_status: status, deep_review_reason: reason,
     ...(ben.eligibility_status === 'rejected' ? { rejection_reason: null } : {}),
   }).eq('id', ben.id)
+  // 🔴 16.12: השרשרת עדיין עוברת בדור 2–5 שנדחה כי אינו בקובץ המאושר. הטריגר
+  // beneficiary_keep_rejected החזיר את הכרטסת ל-rejected, וסיבת "בדיקה מעמיקה"
+  // שנכתבה למעלה הפכה אותה לדחייה ידנית נעולה: המשפחה לא יכלה לנסות שוב.
+  // כאן היא נשארת "נדחה אוטומטית" (ניתנת לתיקון) ומקבלת הודעה מה עדיין שגוי.
+  const blocker = await stillOutOfRef(admin, out.nodeId).catch(() => null)
+  if (blocker) {
+    await admin.from('beneficiaries').update({
+      deep_review_reason: outOfRefReason(blocker.generation, blocker.name),
+      rejection_reason: OUT_OF_REF_FAMILY_TEXT,
+    }).eq('id', ben.id)
+  }
+  const finalStatus = blocker ? 'rejected' : status
+  const finalReason = blocker ? outOfRefReason(blocker.generation, blocker.name) : reason
   await deps.logActivity(admin, {
     action: 'lineage_review_applied', entityType: 'beneficiary', entityId: ben.id,
     details: {
       token: who.token, source: who.source, touched_generation: touched,
       before: { chain: ben.lineage_chain ?? null, node_id: ben.lineage_node_id, eligibility_status: ben.eligibility_status },
-      after: { chain: out.chain, node_id: out.nodeId, eligibility_status: status, reason },
+      after: { chain: out.chain, node_id: out.nodeId, eligibility_status: finalStatus, reason: finalReason },
     },
   }).catch(() => {})
+  if (blocker) {
+    return {
+      ok: false,
+      error: `השינויים נשמרו, אבל דור ${blocker.generation} ("${blocker.name}") עדיין אינו בייחוס המאושר. `
+        + 'יש לבחור את הדור הנכון מתוך הרשימה. אם הדור שלכם אינו מופיע ברשימה, נא לפנות למשרד.',
+    }
+  }
   return { ok: true, applied: true, chain: out.chain, status }
+}
+
+/**
+ * הדור הראשון בדורות 2–5 שנדחה במסלול כי אינו בקובץ המאושר (OUT_OF_REF_NODE_REASON),
+ * או null. דחייה אחרת של צומת (ידנית של המשרד) אינה נחשבת כאן ונשארת נעולה.
+ */
+export async function stillOutOfRef(admin: SupabaseClient, nodeId: string | null | undefined): Promise<{ generation: number; name: string } | null> {
+  const path: { generation: number | null; name: string; status: string | null; rejection_reason: string | null }[] = []
+  let id = nodeId ?? null
+  for (let i = 0; id && i < 60; i++) {
+    const { data } = await admin.from('lineage_nodes')
+      .select('id, parent_id, name, generation, status, rejection_reason').eq('id', id).maybeSingle()
+    if (!data) break
+    path.unshift(data as (typeof path)[number])
+    id = (data as { parent_id: string | null }).parent_id
+  }
+  const first = path.find(n => n.status === 'rejected')
+  if (!first || first.generation == null || first.generation < 2 || first.generation > EARLY_DEPTH) return null
+  if (first.rejection_reason !== OUT_OF_REF_NODE_REASON) return null
+  return { generation: first.generation, name: first.name }
 }
 
 /** קישור התיקון — אותה שמירה בדיוק (saveFamilyChain). */

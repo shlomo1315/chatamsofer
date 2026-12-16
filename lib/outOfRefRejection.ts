@@ -26,17 +26,12 @@ import { buildApprovedRefTree } from './lineageApprovedRef'
 import { EARLY_DEPTH } from './lineageDeviation'
 import { logActivity } from './activityLog'
 import { loadBenForLink, sendLineageFixLink } from './lineageInquiry'
-import { OUT_OF_REF_PREFIX, isOutOfRefReason, outOfRefReason } from './outOfRefReason'
+import { OUT_OF_REF_PREFIX, OUT_OF_REF_FAMILY_TEXT, OUT_OF_REF_NODE_REASON, isOutOfRefReason, outOfRefReason } from './outOfRefReason'
 
 export const OUT_OF_REF_OPEN_STATUSES = ['pending', 'review', 'deep_review'] as const
 export const OUT_OF_REF_ACTION = 'out_of_ref_rejected'
-/**
- * 🔴 The text the family sees on the rejected screen in the personal area. It is also the node's reason:
- * the trigger beneficiary_keep_rejected (20261201) copies the node's rejection_reason to
- * every family linked directly to it — so it must be written for the family.
- */
-export const OUT_OF_REF_FAMILY_TEXT = 'רישום סדר הדורות שלכם אינו תקין, ועליכם לתקן אותו מחדש דרך הקישור שנשלח אליכם במייל. כל עוד סדר הדורות לא יתוקן, לא תוכלו להיכנס למערכת ולקבל הטבות.'
-export const OUT_OF_REF_NODE_REASON = OUT_OF_REF_FAMILY_TEXT
+// ⚠️ Defined in outOfRefReason (no imports) so lineageChainSave can read them without a cycle.
+export { OUT_OF_REF_FAMILY_TEXT, OUT_OF_REF_NODE_REASON }
 
 export interface OorNode { id: string; name: string; parent_id: string | null; generation: number; status: string | null }
 export interface OorBen {
