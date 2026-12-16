@@ -394,3 +394,20 @@ export function newRepliesOf(msgs: AidReplyMsg[]): AidNewReply[] {
   }
   return out.sort((a, b) => b.at.localeCompare(a.at))
 }
+
+/** המסמך שהטופס שומר מחתימת המגיש (app/api/medical/submit). */
+export const AID_SIGNATURE_DOC = 'חתימת המגיש'
+
+/**
+ * 🔴 17.12.2026 (שלמה): שם השולח בכל מייל לגורם המאשר. כך הנדיב קורא לקרן הצדקה שלו.
+ * (עד היום — שם המבקש.)
+ */
+export const AID_MANAGER_FROM_NAME = 'אגף סיוע - שירבו זכויותינו'
+
+/**
+ * 🔴 17.12.2026 (שלמה): תמונת החתימה לא נשלחת לגורם המאשר — "הנדיב לא הבין מה זה".
+ * היא נשארת בבקשה במערכת. לא מצורפת ולא מופיעה ברשימת המסמכים במכתב.
+ */
+export function isAidSignatureDoc(d: { label?: string | null; file_name?: string | null }): boolean {
+  return String(d.label ?? '').trim() === AID_SIGNATURE_DOC || String(d.file_name ?? '').trim().toLowerCase() === 'signature.png'
+}

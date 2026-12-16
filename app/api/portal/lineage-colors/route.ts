@@ -20,18 +20,18 @@ export async function GET(request: NextRequest) {
   try {
     const [colors, { data: ben }, fault] = await Promise.all([
       lineageColorsByGen(db, benId),
-      db.from('beneficiaries').select('eligibility_status, deep_review_reason').eq('id', benId).maybeSingle(),
+      db.from('beneficiaries').select('eligibility_status, deep_review_reason, rejection_reason').eq('id', benId).maybeSingle(),
       // הדור שהבדיקה קבעה כשגוי — אותו חישוב כמו בקישור התיקון. כשל = בלי סימון.
       loadLineageFault(db, benId).catch(() => null),
     ])
     const failedGeneration = fault && fault.ok ? fault.explanation.failedGeneration : null
     // 🔴 15.12 — האם המשפחה רשאית לתקן (lib/familyLineageEdit). אותו כלל שהשרת אוכף בשמירה.
-    const b = ben as { eligibility_status?: string | null; deep_review_reason?: string | null } | null
-    const canEdit = familyCanEditLineage(b?.eligibility_status, b?.deep_review_reason)
+    const b = ben as { eligibility_status?: string | null; deep_review_reason?: string | null; rejection_reason?: string | null } | null
+    const canEdit = familyCanEditLineage(b?.eligibility_status, b?.deep_review_reason, b?.rejection_reason)
     return NextResponse.json({
       colors, canEdit, failedGeneration,
       // 🔴 15.12 — נדחה אוטומטית: מסך התיקון באזור האישי (RejectedPortalScreen). רק דגל, בלי הסיבה הפנימית.
-      autoRejected: isAutoRejection(b?.eligibility_status, b?.deep_review_reason), ...(canEdit ? {} : { lockedMessage: familyEditLockedMessage(b?.eligibility_status) }),
+      autoRejected: isAutoRejection(b?.eligibility_status, b?.deep_review_reason, b?.rejection_reason), ...(canEdit ? {} : { lockedMessage: familyEditLockedMessage(b?.eligibility_status) }),
     }, { headers: { 'Cache-Control': 'no-store' } })
   } catch {
     return NextResponse.json({ colors: {} })

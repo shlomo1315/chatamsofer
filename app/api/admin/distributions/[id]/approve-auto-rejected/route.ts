@@ -16,13 +16,13 @@ export const maxDuration = 300
 // עצמה נכללת רק כשביקשו במפורש (includeRowRejected).
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Ben = { eligibility_status: string | null; deep_review_reason: string | null }
+type Ben = { eligibility_status: string | null; deep_review_reason: string | null; rejection_reason: string | null }
 type Row = { id: string; approval_status: string | null; center_id: string | null; card_number: string | null; beneficiary: Ben | Ben[] | null }
 
 async function load(db: NonNullable<ReturnType<typeof getServiceClient>>, distributionId: string): Promise<AutoRejRow[]> {
   const { rows, error } = await fetchAllRows<Row>((from, to) => db
     .from('distribution_recipients')
-    .select('id, approval_status, center_id, card_number, beneficiary:beneficiaries!inner(eligibility_status, deep_review_reason)')
+    .select('id, approval_status, center_id, card_number, beneficiary:beneficiaries!inner(eligibility_status, deep_review_reason, rejection_reason)')
     .eq('distribution_id', distributionId)
     .eq('beneficiary.eligibility_status', 'rejected')
     .order('id', { ascending: true })
@@ -31,7 +31,7 @@ async function load(db: NonNullable<ReturnType<typeof getServiceClient>>, distri
   return rows.map(r => {
     const b = Array.isArray(r.beneficiary) ? r.beneficiary[0] ?? null : r.beneficiary
     return { id: r.id, approval_status: r.approval_status, center_id: r.center_id, card_number: r.card_number,
-      eligibility_status: b?.eligibility_status ?? null, deep_review_reason: b?.deep_review_reason ?? null }
+      eligibility_status: b?.eligibility_status ?? null, deep_review_reason: b?.deep_review_reason ?? null, rejection_reason: b?.rejection_reason ?? null }
   })
 }
 

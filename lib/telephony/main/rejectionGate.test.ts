@@ -33,3 +33,12 @@ describe('שער הדחייה בשלוחת החגים (16.12)', () => {
     expect(manualRejectMessage('')).toEqual(['family_rejected_noreason'])
   })
 })
+
+describe('17.12 — נעולה מלפני התיקון נחשבת אוטומטית בקו', async () => {
+  const { rejectionGate } = await import('./rejectionGate')
+  const { OUT_OF_REF_FAMILY_TEXT } = await import('@/lib/outOfRefReason')
+  it('סיבת בדיקה מעמיקה + נוסח מחוץ לקובץ → auto (הודעה ושיוך, לא חסימה)', () => {
+    expect(rejectionGate({ eligibility_status: 'rejected', deep_review_reason: 'המשפחה שינתה בעצמה את חמשת הדורות הראשונים (דור 3), נדרשת בדיקת מנהל', rejection_reason: OUT_OF_REF_FAMILY_TEXT }))
+      .toEqual({ kind: 'auto' })
+  })
+})

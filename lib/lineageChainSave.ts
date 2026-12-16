@@ -93,12 +93,13 @@ interface BenRow {
   lineage_node_id: string | null
   eligibility_status: string | null
   deep_review_reason?: string | null
+  rejection_reason?: string | null
   is_special?: boolean | null
 }
 
 async function loadBen(admin: SupabaseClient, id: string): Promise<BenRow | null> {
   const { data } = await admin.from('beneficiaries')
-    .select('id, lineage_chain, lineage_chain_before_fix, lineage_node_id, eligibility_status, deep_review_reason, is_special')
+    .select('id, lineage_chain, lineage_chain_before_fix, lineage_node_id, eligibility_status, deep_review_reason, rejection_reason, is_special')
     .eq('id', id).maybeSingle()
   return (data as BenRow | null) ?? null
 }
@@ -297,7 +298,7 @@ export async function saveFamilyChain(
   if (!ben) return { ok: false, error: 'הכרטסת לא נמצאה' }
   // 🔴 16.12 (שלמה): לחריג אין שום קשר לסדר הדורות, גם לא בתיקון של הצוות (lib/specialNoLineage).
   if (isSpecialFamily(ben)) return { ok: false, error: SPECIAL_NO_LINEAGE_MESSAGE, locked: true }
-  if (!opts.staffReviewed && !familyCanEditLineage(ben.eligibility_status, ben.deep_review_reason)) {
+  if (!opts.staffReviewed && !familyCanEditLineage(ben.eligibility_status, ben.deep_review_reason, ben.rejection_reason)) {
     return { ok: false, error: familyEditLockedMessage(ben.eligibility_status), locked: true }
   }
 

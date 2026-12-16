@@ -501,7 +501,7 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
   const isSpecial = (beneficiary as { is_special?: boolean }).is_special === true
   // 🔴 15.12 (שלמה): נדחה אוטומטית (חסרים דורות / דור 2–5 מחוץ לקובץ) מול נדחה ידנית.
   const benReason = (beneficiary as { deep_review_reason?: string | null }).deep_review_reason ?? null
-  const autoRejected = isAutoRejection(beneficiary.eligibility_status, benReason)
+  const autoRejected = isAutoRejection(beneficiary.eligibility_status, benReason, beneficiary.rejection_reason)
   const approvalLabel = approvalLabelOf(beneficiary)
 
   // ── Tab: פרטים אישיים ──
