@@ -386,6 +386,8 @@ export function newRepliesOf(msgs: AidReplyMsg[]): AidNewReply[] {
     list.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
     const last = list[list.length - 1]
     if (last.direction !== 'applicant' || last.is_read) continue
+    // 🔴 16.12.2026 (שלמה): רק מי שחזר מבירור — שלחנו לו הודעה לפני כן. מי שכתב מעצמו לא קופץ.
+    if (!list.some(m => m.direction === 'staff')) continue
     let count = 0
     for (let i = list.length - 1; i >= 0 && list[i].direction !== 'staff'; i--) if (!list[i].is_read) count++
     out.push({ request_id: rid, msg_id: last.id, body: (last.body ?? '').replace(/\s+/g, ' ').trim(), at: last.created_at, count })
