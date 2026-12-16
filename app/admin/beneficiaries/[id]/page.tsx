@@ -771,9 +771,10 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <LineageReliabilityHeaderButton beneficiaryId={id} />
-          <SendLineageLinkButton beneficiaryId={id} name={fullName} email={beneficiary.email} />
-          {beneficiary.eligibility_status === 'deep_review' && <LineageFaultButton beneficiaryId={id} />}
+          {/* 🔴 16.12 (שלמה): לחריגים אין שום קשר לסדר הדורות — בלי כפתורי דורות בכלל. */}
+          {!isSpecial && <LineageReliabilityHeaderButton beneficiaryId={id} />}
+          {!isSpecial && <SendLineageLinkButton beneficiaryId={id} name={fullName} email={beneficiary.email} />}
+          {!isSpecial && beneficiary.eligibility_status === 'deep_review' && <LineageFaultButton beneficiaryId={id} />}
           <StatusControl id={id} status={beneficiary.eligibility_status} advance
             autoRejected={autoRejected} />
           <BeneficiaryActions id={id} name={fullName} />

@@ -418,3 +418,24 @@ describe('תיקון המשפחה — חמשת הדורות הראשונים', (
     expect(updates).toContainEqual({ table: 'beneficiaries', row: { eligibility_status: 'deep_review', deep_review_reason: 'לבדוק מול הרב' }, id: 'b1' })
   })
 })
+
+// 🔴 16.12 (שלמה): לחריג אין שום קשר לסדר הדורות (lib/specialNoLineage).
+describe('אישור מיוחד — אין שמירת סדר דורות', () => {
+  it('הצוות לא שומר סדר דורות לחריג, והעץ לא נוגע', async () => {
+    const { db, updates } = fakeDb({ ...BEN, is_special: true, eligibility_status: 'approved' })
+    const d = deps(TREE, 'n4')
+    const res = await saveChainByStaff(db, d, 'b1', chain('א', 'ב', 'ג'), 'u1')
+    expect(res).toMatchObject({ ok: false, locked: true })
+    expect(d.applyChain).not.toHaveBeenCalled()
+    expect(updates).toHaveLength(0)
+  })
+  it('קישור התיקון לא שומר סדר דורות לחריג, גם כשהוא ממתין', async () => {
+    const { db, updates, inserts } = fakeDb({ ...BEN, is_special: true, eligibility_status: 'pending' })
+    const d = deps(TREE, 'n4')
+    const res = await saveChainFromLink(db, d, { token: 't1', root_node_id: 'r', recipient_name: 'חיה', beneficiary_id: 'b1' }, chain('א', 'ב', 'ג'), approvedAll)
+    expect(res).toMatchObject({ ok: false, locked: true })
+    expect(d.applyChain).not.toHaveBeenCalled()
+    expect(updates).toHaveLength(0)
+    expect(inserts).toHaveLength(0)
+  })
+})
