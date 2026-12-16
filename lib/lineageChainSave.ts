@@ -378,7 +378,10 @@ export async function saveFamilyChain(
   // כאן היא נשארת "נדחה אוטומטית" (ניתנת לתיקון) ומקבלת הודעה מה עדיין שגוי.
   const blocker = await stillOutOfRef(admin, out.nodeId).catch(() => null)
   if (blocker) {
+    // ⚠️ (16.12 ערב) הסטטוס במפורש: הטריגר מחזיר ל-rejected רק כשהצומת של המשפחה עצמו
+    // צאצא של צומת שנדחה. בלי זה משפחה נשארה "בדיקה מעמיקה" עם סיבת "מחוץ לקובץ".
     await admin.from('beneficiaries').update({
+      eligibility_status: 'rejected',
       deep_review_reason: outOfRefReason(blocker.generation, blocker.name),
       rejection_reason: OUT_OF_REF_FAMILY_TEXT,
     }).eq('id', ben.id)

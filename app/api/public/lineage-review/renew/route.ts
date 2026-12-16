@@ -57,10 +57,13 @@ export async function POST(request: NextRequest) {
     .select('token, root_node_id, beneficiary_id, mode, recipient_name, recipient_email, revoked_at, created_by')
     .eq('token', token).maybeSingle()
 
-  // ⚠️ תשובה אחידה גם כשאין הזמנה וגם כשהיא בוטלה — כדי לא להסגיר מידע.
-  // המשפחה רואה "הבקשה התקבלה" בכל מקרה, והמשרד רואה את האמת בלוג.
+  // 🔴 16.12.2026: קודם הוחזר כאן ok בשקט — המשפחה ראתה "הקישור החדש יישלח" ושום דבר לא הגיע.
+  // הטוקן אקראי (22 תווים) ואי אפשר לנחש אותו, כך שתשובה כנה לא מסגירה מידע.
   if (!old || old.revoked_at || !old.recipient_email) {
-    return NextResponse.json({ ok: true })
+    console.warn('[lineage-renew] 410:', !old ? 'אין הזמנה' : old.revoked_at ? 'בוטלה' : 'אין מייל')
+    return NextResponse.json({
+      error: 'לא ניתן לחדש את הקישור הזה מכאן. נא לפנות למשרד, ונשלח לכם קישור חדש למייל.',
+    }, { status: 410 })
   }
 
   const newToken = randomBytes(16).toString('base64url')
