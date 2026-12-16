@@ -7,6 +7,7 @@ import { useCan } from '@/components/StaffPermissions'
 import { parseManagerReply } from '@/lib/aidDepartmentV2'
 import { docViewUrl } from '@/lib/docUrl'
 import { useDocViewer } from '@/components/ui/DocViewer'
+import { AID_REPLIES_CHANGED } from '@/components/admin/AidReplyAlert'
 import { aidMoney, currencySymbol, type AidCurrency } from '@/lib/aidCurrency'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -151,7 +152,7 @@ export default function AidThreads(p: AidThreadsProps) {
   useEffect(() => {
     if (loading) return
     const has = msgs.some(m => (m.channel ?? 'applicant') === tab && m.direction !== 'staff' && !m.is_read)
-    if (has) { const t = setTimeout(() => { void fetch(`${base}?read=${tab}`) }, 1500); return () => clearTimeout(t) }
+    if (has) { const t = setTimeout(() => { void fetch(`${base}?read=${tab}`).then(() => window.dispatchEvent(new Event(AID_REPLIES_CHANGED))) }, 1500); return () => clearTimeout(t) }
   }, [tab, loading, msgs, base])
 
   const mgr = msgs.filter(m => m.channel === 'manager')

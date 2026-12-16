@@ -224,4 +224,20 @@ describe('בירור: יורד מהמסך וחוזר עם "חזר מבירור" 
     expect(isInquiryReturned({ status: 'awaiting_decision', inquiry_returned: true })).toBe(false)
     expect(isInquiryReturned({ status: 'pending' })).toBe(false)
   })
+  it('חלונית צפה: רק בקשה שההודעה האחרונה בה מהמבקש ולא נקראה', async () => {
+    const { newRepliesOf } = await import('./aidDepartmentV2')
+    let n = 0
+    const m = (request_id: string, direction: string, created_at: string, is_read: boolean, body = 'x') =>
+      ({ id: `m${++n}`, request_id, direction, created_at, is_read, body })
+    const out = newRepliesOf([
+      m('a', 'staff', '2026-12-15T10:00:00Z', true),
+      m('a', 'applicant', '2026-12-16T09:00:00Z', false, 'שלחתי'),
+      m('a', 'applicant', '2026-12-16T10:00:00Z', false, '  הנה   המסמך '),
+      m('b', 'applicant', '2026-12-16T11:00:00Z', true),                       // נקרא
+      m('c', 'applicant', '2026-12-16T08:00:00Z', false), m('c', 'staff', '2026-12-16T09:00:00Z', true), // ענינו אחריו
+      m('d', 'applicant', '2026-12-16T12:00:00Z', false, 'בקשה'),
+    ])
+    expect(out.map(r => r.request_id)).toEqual(['d', 'a'])
+    expect(out[1]).toMatchObject({ body: 'הנה המסמך', count: 2, msg_id: 'm3' })
+  })
 })

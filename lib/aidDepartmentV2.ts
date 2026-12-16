@@ -373,3 +373,22 @@ export function inquiryReturnedIds(msgs: { request_id: string; direction: string
 }
 export const isInquiryReturned = (r: { status: string; inquiry_returned?: boolean }) =>
   !!r.inquiry_returned && (r.status === 'pending' || r.status === 'deep_review')
+
+// 🔴 16.12.2026 (שלמה): חלונית צפה "תשובה חדשה מהמבקש" — בקשה שההודעה האחרונה בה מהמבקש ולא נקראה.
+// נקראת = נפתחה לשונית ההתכתבות עם המבקש (is_read). count = הודעות שלא נקראו מאז ההודעה האחרונה שלנו.
+export interface AidReplyMsg { id: string; request_id: string; direction: string; body: string | null; created_at: string; is_read: boolean }
+export interface AidNewReply { request_id: string; msg_id: string; body: string; at: string; count: number }
+export function newRepliesOf(msgs: AidReplyMsg[]): AidNewReply[] {
+  const by = new Map<string, AidReplyMsg[]>()
+  for (const m of msgs) { const l = by.get(m.request_id); if (l) l.push(m); else by.set(m.request_id, [m]) }
+  const out: AidNewReply[] = []
+  for (const [rid, list] of by) {
+    list.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+    const last = list[list.length - 1]
+    if (last.direction !== 'applicant' || last.is_read) continue
+    let count = 0
+    for (let i = list.length - 1; i >= 0 && list[i].direction !== 'staff'; i--) if (!list[i].is_read) count++
+    out.push({ request_id: rid, msg_id: last.id, body: (last.body ?? '').replace(/\s+/g, ' ').trim(), at: last.created_at, count })
+  }
+  return out.sort((a, b) => b.at.localeCompare(a.at))
+}

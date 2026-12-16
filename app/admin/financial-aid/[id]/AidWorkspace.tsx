@@ -113,11 +113,11 @@ function Overlay({ label, onClose, wide, children }: { label: string; onClose: (
   )
 }
 
-export default function AidWorkspace({ requests, initialId, initialLineage }: { requests: AidRow[]; initialId: string; initialLineage: string[] }) {
+export default function AidWorkspace({ requests, initialId, initialLineage, openApplicant = false }: { requests: AidRow[]; initialId: string; initialLineage: string[]; openApplicant?: boolean }) {
   const router = useRouter()
   const rootRef = useRef<HTMLDivElement>(null)
   const [curId, setCurId] = useState(initialId)
-  const [tab, setTab] = useState<Tab>('overview')
+  const [tab, setTab] = useState<Tab>(openApplicant ? 'mail' : 'overview')
   const [filter, setFilter] = useState<Filter>('all')
   const [q, setQ] = useState('')
   const [picker, setPicker] = useState(false)
@@ -129,7 +129,7 @@ export default function AidWorkspace({ requests, initialId, initialLineage }: { 
   const [err, setErr] = useState('')
   const [mgrEmail, setMgrEmail] = useState('')
   const [lineage, setLineage] = useState<Record<string, string[]>>(() => ({ [initialId]: initialLineage }))
-  const [thread, setThread] = useState<{ seed: number; tab: Channel; text: string }>({ seed: 0, tab: 'manager', text: '' })
+  const [thread, setThread] = useState<{ seed: number; tab: Channel; text: string }>({ seed: 0, tab: openApplicant ? 'applicant' : 'manager', text: '' })
 
   const cur = requests.find(r => r.id === curId) ?? requests[0]
 
