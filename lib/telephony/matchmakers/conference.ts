@@ -50,7 +50,9 @@ export const attendKey: TlHandler = async ({ phone, params, callId }) => {
   const reg = await findRegistered(db, normalizePhone(phone) ?? '')
   if (reg && !(await saveAttend(db, reg.id, answer, 'call'))) return bye(voices, 'fail')
   if (!reg) console.warn(`[telephony:matchmakers] attend key from unregistered number callId=${callId}`)
-  return bye(voices, answer === 'yes' ? 'attend_yes' : 'attend_no')
+  // 16.12: ההקלטות הועלו לשלוחת הכינוס, וההקשה מהשיחה היוצאת לא מגיעה ממנה (התודה נשמעה בקול ממוחשב).
+  // לכן עוברים לשלוחה הראשית של המערכת, ושם conference משמיע את התודה מהקובץ (attend_done).
+  return [{ type: 'goTo', goTo: '/', addParams: { attend_done: answer } }]
 }
 
 export const conference: TlHandler = async ({ phone, params, callId }) => {
@@ -63,6 +65,12 @@ export const conference: TlHandler = async ({ phone, params, callId }) => {
   const voices = await loadVoices(db, params)
   const { map, tl } = voices
   const ext = tl!.ext
+  // אחרי הקשה בשיחה היוצאת (attendKey): התשובה כבר נשמרה, כאן רק התודה מההקלטה
+  const done = String(params.attend_done ?? '')
+  if (done === 'yes' || done === 'no') {
+    kickConferenceVoiceSync(ext, pendingUploads(map, tl!.state, ext).length > 0)
+    return bye(voices, done === 'yes' ? 'attend_yes' : 'attend_no')
+  }
   // יש מה ליצור או להעלות לשלוחה הזו → ברקע (המתקשר הנוכחי שומע טקסט עד שזה מוכן)
   kickConferenceVoiceSync(ext, pendingUploads(map, tl!.state, ext).length > 0 || toGenerate(map, tl!.state).length > 0)
 
