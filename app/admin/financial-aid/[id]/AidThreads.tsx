@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { Loader2, Paperclip, X, Check } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
@@ -8,6 +9,8 @@ import { parseManagerReply } from '@/lib/aidDepartmentV2'
 import { docViewUrl } from '@/lib/docUrl'
 import { useDocViewer } from '@/components/ui/DocViewer'
 import { AID_REPLIES_CHANGED } from '@/components/admin/AidReplyAlert'
+import { DEFAULT_AID_TEMPLATES, appendTemplate, type AidTemplate } from '@/lib/aidTemplates'
+import AidTemplatesDialog from './AidTemplatesDialog'
 import { aidMoney, currencySymbol, type AidCurrency } from '@/lib/aidCurrency'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -58,11 +61,6 @@ export interface AidThreadsProps {
 
 const MGR = '#8A5410', MGR_SOFT = '#F7EEDF', APP = '#0E6656', APP_SOFT = '#E3F1EC', NAVY = '#1B3256'
 const AID_FROM_EMAIL = 'help@chasamsofer.info'
-const QUICK = [
-  ['חסר מסמך', 'כדי שנוכל להמשיך בטיפול בבקשה, חסר לנו: '],
-  ['פרטי בנק לא ברורים', 'פרטי חשבון הבנק שמסרת אינם ברורים. נבקש לשלוח צילום צ׳ק מבוטל או אישור ניהול חשבון.'],
-  ['הבקשה בטיפול', 'בקשתך התקבלה ונמצאת בטיפול. נעדכן אותך בהקדם.'],
-] as const
 
 const p2 = (n: number) => String(n).padStart(2, '0')
 const fmt = (d?: string | null) => {
@@ -111,6 +109,17 @@ export default function AidThreads(p: AidThreadsProps) {
   const [preview, setPreview] = useState<Preview | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
+  const [resendAsk, setResendAsk] = useState(false)
+  // תבניות ההודעה למבקש — דינמיות, מההגדרות (lib/aidTemplates)
+  const [templates, setTemplates] = useState<AidTemplate[]>(DEFAULT_AID_TEMPLATES)
+  const [tplEdit, setTplEdit] = useState<null | 'edit' | 'new'>(null)
+  useEffect(() => {
+    let alive = true
+    fetch('/api/admin/financial-aid/templates', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null)).then(d => { if (alive && Array.isArray(d?.templates)) setTemplates(d.templates) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
   const [mgrText, setMgrText] = useState('')
   const [mgrDocs, setMgrDocs] = useState<string[]>([])
   const [showDocPick, setShowDocPick] = useState(false)
@@ -194,6 +203,15 @@ export default function AidThreads(p: AidThreadsProps) {
     if (d) {
       if (d.attachmentSkipped) toast.error('המסמכים היו גדולים מדי ולא צורפו. המכתב נשלח בלעדיהם.')
       setNote(''); await load(); router.refresh()
+    }
+  }
+  // 🔴 16.12.2026 (שלמה): הגורם המאשר לא ראה / לא קלט — שולחים לו שוב את המכתב המלא עם המסמכים
+  const resend = async () => {
+    const d = await post('/api/admin/financial-aid/send', { id: p.requestId, resend: true }, 'resend', 'הבקשה נשלחה שוב לגורם המאשר')
+    setResendAsk(false)
+    if (d) {
+      if (d.attachmentSkipped) toast.error('המסמכים היו גדולים מדי ולא צורפו. המכתב נשלח בלעדיהם.')
+      await load(); router.refresh()
     }
   }
   const remind = async () => {
@@ -374,9 +392,21 @@ export default function AidThreads(p: AidThreadsProps) {
             {waiting && (
               <div className="flex flex-wrap items-center gap-3 rounded-md px-4 py-3 text-[13px]" style={{ background: MGR_SOFT, color: MGR }}>
                 <span>⏳ <b>ממתין לתשובת המנהל</b> · נשלח {fmt(p.sentAt)}</span>
-                {canEdit && <button type="button" onClick={remind} disabled={busy === 'remind'} className="ms-auto min-h-9 rounded-md border border-[#E2DDD2] bg-[#FFFDF9] px-3 font-bold text-slate-800 hover:bg-[#EFECE5] disabled:opacity-50">
-                  {busy === 'remind' ? 'שולח…' : 'שליחת תזכורת'}
-                </button>}
+                {canEdit && !resendAsk && <span className="ms-auto flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setResendAsk(true)} disabled={!!busy} className="min-h-9 rounded-md border border-[#E2DDD2] bg-[#FFFDF9] px-3 font-bold text-slate-800 hover:bg-[#EFECE5] disabled:opacity-50">
+                    שליחה מחדש לגורם המאשר
+                  </button>
+                  <button type="button" onClick={remind} disabled={!!busy} className="min-h-9 rounded-md border border-[#E2DDD2] bg-[#FFFDF9] px-3 font-bold text-slate-800 hover:bg-[#EFECE5] disabled:opacity-50">
+                    {busy === 'remind' ? 'שולח…' : 'שליחת תזכורת'}
+                  </button>
+                </span>}
+                {canEdit && resendAsk && <span className="ms-auto flex flex-wrap items-center gap-2">
+                  <span className="font-bold">לשלוח שוב את הבקשה המלאה עם המסמכים?</span>
+                  <button type="button" onClick={resend} disabled={busy === 'resend'} className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 font-bold text-white disabled:opacity-50" style={{ background: NAVY }}>
+                    {busy === 'resend' && <Loader2 size={14} className="animate-spin" />} כן, לשלוח שוב
+                  </button>
+                  <button type="button" onClick={() => setResendAsk(false)} disabled={busy === 'resend'} className="min-h-9 rounded-md border border-[#E2DDD2] bg-[#FFFDF9] px-3 font-bold text-slate-800 hover:bg-[#EFECE5]">ביטול</button>
+                </span>}
               </div>
             )}
 
@@ -491,9 +521,17 @@ export default function AidThreads(p: AidThreadsProps) {
             <div className="flex flex-col gap-2 border-t border-[#E2DDD2] p-4">
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">יוצא מ- <span dir="ltr" className="rounded-full border border-[#E2DDD2] bg-[#EFECE5] px-2.5 py-0.5 text-slate-800">{AID_FROM_EMAIL}</span> · התשובה שלו תיכנס לכאן</div>
               <div className="flex flex-wrap gap-1.5">
-                {QUICK.map(([label, text]) => (
-                  <button key={label} type="button" onClick={() => setAppText(text)} className="min-h-8 rounded-full border border-[#E2DDD2] bg-[#FFFDF9] px-3 text-xs text-slate-800 hover:bg-[#EFECE5]">{label}</button>
+                {templates.map(t => (
+                  <button key={t.label} type="button" onClick={() => setAppText(cur => appendTemplate(cur, t.text))} title={t.text}
+                    className="min-h-8 rounded-full border border-[#E2DDD2] bg-[#FFFDF9] px-3 text-xs text-slate-800 hover:bg-[#EFECE5]">{t.label}</button>
                 ))}
+                <button type="button" onClick={() => setTplEdit('new')}
+                  className="min-h-8 rounded-full border border-dashed border-[#B9B2A2] px-3 text-xs font-bold hover:bg-[#EFECE5]" style={{ color: NAVY }}>+ תבנית חדשה</button>
+                {templates.length > 0 && <button type="button" onClick={() => setTplEdit('edit')} aria-label="עריכת התבניות" title="עריכה ומחיקה של תבניות"
+                  className="min-h-8 rounded-full px-2.5 text-xs text-slate-500 hover:bg-[#EFECE5] hover:text-slate-800">✎ עריכה</button>}
+                {tplEdit && createPortal(
+                  <AidTemplatesDialog initial={templates} startNew={tplEdit === 'new'} onClose={() => setTplEdit(null)}
+                    onSaved={t => { setTemplates(t); setTplEdit(null); toast.success('התבניות נשמרו') }} />, document.body)}
               </div>
               <textarea value={appText} onChange={e => setAppText(e.target.value)} rows={3} disabled={!p.applicantEmail}
                 placeholder={p.applicantEmail ? 'כתיבת הודעה למבקש…' : 'אין כתובת מייל למבקש, אי אפשר לשלוח.'}

@@ -31,5 +31,16 @@ export async function POST(request: NextRequest) {
   if (!admin) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
   const { error } = await admin.from('app_settings').upsert({ key: KEY, value: clean, updated_at: new Date().toISOString() }, { onConflict: 'key' })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ ok: true, email: clean })
+  // 🔴 16.12.2026 (שלמה): שינוי המייל חל גם על כל הבקשות הפתוחות שכבר נשלחו לכתובת הקודמת
+  // (תזכורת, הודעת המשך ושליחה מחדש יוצאות לכתובת החדשה). בקשה שהוכרעה נשארת כמו שהייתה.
+  let moved = 0
+  if (clean) {
+    const { data: upd } = await admin.from('financial_aid_requests')
+      .update({ decision_email: clean })
+      .not('decision_email', 'is', null).neq('decision_email', clean)
+      .not('status', 'in', '(approved,rejected)')
+      .select('id')
+    moved = upd?.length ?? 0
+  }
+  return NextResponse.json({ ok: true, email: clean, moved })
 }
