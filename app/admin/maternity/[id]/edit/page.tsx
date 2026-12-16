@@ -14,6 +14,15 @@ import { openDocInNewTab } from '@/lib/docBlob'
 import { format, addWeeks } from 'date-fns'
 import { babyNamesPatch, babyDocPatch, childMatchesSingleBaby, babiesOf, babyLabel, type AidNameFields, type BabyEntry } from '@/lib/babyNames'
 import { he } from 'date-fns/locale'
+import { MOTHER_FIELDS, type MotherField } from '@/lib/maternityMotherEdit'
+
+// 🔴 17.12.2026 (שלמה): פרטי הקשר של היולדת — נערכים כאן בהרשאת עריכה ביולדות.
+const MOTHER_LABELS: Record<MotherField, string> = {
+  phone: 'טלפון נייד', phone2: 'טלפון נוסף', email: 'מייל', address: 'כתובת', city: 'עיר', spouse_name: 'שם הבעל',
+}
+const LTR_FIELDS: MotherField[] = ['phone', 'phone2', 'email']
+type MotherForm = Record<MotherField, string>
+const emptyMother = (): MotherForm => ({ phone: '', phone2: '', email: '', address: '', city: '', spouse_name: '' })
 
 const RECOVERY_HOMES = ['אם וילד', 'טלזסטון', 'ביכורים']
 
@@ -45,6 +54,8 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
   const [loadError, setLoadError] = useState('')
   const [motherId, setMotherId] = useState<string | null>(null)
   const [children, setChildren] = useState<Child[]>([])
+  const [mother, setMother] = useState<MotherForm>(emptyMother)
+  const [origMother, setOrigMother] = useState<MotherForm>(emptyMother)
 
   // editable fields
   // "עדיין אין שם" — כשמסומן, השם נשמר NULL והדגל baby_name_pending=true (לא טקסט בשדה)
@@ -79,7 +90,7 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
       try {
         const { data, error } = await supabase
           .from('maternity_aids')
-          .select('*, beneficiary:beneficiaries(id, children)')
+          .select('*, beneficiary:beneficiaries(id, children, phone, phone2, email, address, city, spouse_name)')
           .eq('id', id)
           .single()
         if (error || !data) throw error ?? new Error('not found')
@@ -99,6 +110,9 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
         setEligibilityExtended(!!data.eligibility_extended)
         const ben = data.beneficiary as { id?: string; children?: Child[] } | undefined
         setMotherId(ben?.id ?? null)
+        const m = emptyMother()
+        for (const k of MOTHER_FIELDS) m[k] = String((ben as Record<string, unknown> | undefined)?.[k] ?? '')
+        setMother(m); setOrigMother(m)
         setChildren(Array.isArray(ben?.children) ? ben!.children! : [])
       } catch {
         setLoadError('שגיאה בטעינת התיק')
@@ -137,6 +151,19 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
     if (Object.keys(errs).length > 0) { setSaveError('יש למלא את כל השדות המסומנים'); return }
     setSaving(true); setSaveError('')
     try {
+      // פרטי היולדת — קודם, דרך השרת (כרטסת המשפחה). כשל עוצר את השמירה.
+      const motherPatch: Partial<MotherForm> = {}
+      for (const k of MOTHER_FIELDS) if (mother[k].trim() !== origMother[k].trim()) motherPatch[k] = mother[k]
+      if (Object.keys(motherPatch).length) {
+        const res = await fetch('/api/admin/maternity/mother', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ aidId: id, patch: motherPatch }),
+        })
+        const json = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(`פרטי היולדת: ${json.error || 'השמירה נכשלה'}`)
+        setOrigMother(mother)
+      }
+
       let newCertUrl = certUrl ?? undefined
       if (certFile && motherId) {
         // 🔴 D1: דרך השרת. העלאה ישירה נחסמה ב-RLS (ושם עברי בנתיב נדחה), והשגיאה
@@ -255,7 +282,7 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
       router.push(`/admin/maternity/${id}`)
       router.refresh()
     } catch (e) {
-      setSaveError(e instanceof Error && e.message.startsWith('העלאת') ? e.message : 'שגיאה בשמירה — נסה שוב')
+      setSaveError(e instanceof Error && (e.message.startsWith('העלאת') || e.message.startsWith('פרטי היולדת')) ? e.message : 'שגיאה בשמירה — נסה שוב')
       setSaving(false)
     }
   }
@@ -283,11 +310,30 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
         <Link href={`/admin/maternity/${id}`} className="text-slate-400 hover:text-slate-600"><ArrowRight size={20} /></Link>
         <div>
           <h1 className="text-xl font-bold text-slate-900">עריכת תיק יולדת</h1>
-          <p className="text-sm text-slate-500">עדכון פרטי התינוק והכרטיס</p>
+          <p className="text-sm text-slate-500">עדכון פרטי היולדת, התינוק והלידה</p>
         </div>
       </div>
 
+      {motherId && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col gap-3">
+          <h2 className="text-sm font-bold text-slate-800">פרטי היולדת</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {MOTHER_FIELDS.map(k => (
+              <label key={k} className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-slate-600">{MOTHER_LABELS[k]}</span>
+                <input type={k === 'email' ? 'email' : k.startsWith('phone') ? 'tel' : 'text'} value={mother[k]}
+                  dir={LTR_FIELDS.includes(k) ? 'ltr' : undefined}
+                  onChange={e => setMother(m => ({ ...m, [k]: e.target.value }))}
+                  className={`rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-soft ${LTR_FIELDS.includes(k) ? 'text-left' : ''}`} />
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-slate-400">נשמר בכרטסת המשפחה. השם נערך בכרטיס היולדת; ת&quot;ז וסדר הדורות — בכרטסת הצאצא.</p>
+        </div>
+      )}
+
       <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col gap-4">
+        <h2 className="text-sm font-bold text-slate-800">פרטי הלידה</h2>
         {/* Baby name */}
         <div className="flex flex-col gap-2">
           <label className="text-xs font-medium text-slate-600">
@@ -370,8 +416,8 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
         {/* Recovery home */}
         <div className="flex flex-col gap-2">
           <label className="text-xs font-medium text-slate-600">בית החלמה <span className="text-red-500">*</span></label>
-          <div className="flex gap-2">
-            {RECOVERY_HOMES.map(h => (
+          <div className="flex flex-wrap gap-2">
+            {recoveryHomes.map(h => (
               <button key={h} onClick={() => { setRecoveryHome(recoveryHome === h ? '' : h); clearErr('recoveryHome') }}
                 className={`flex-1 py-2 rounded-lg border text-sm font-medium transition-colors ${recoveryHome === h ? 'bg-navy border-navy text-white' : `${fieldErrors.recoveryHome ? 'border-red-400' : 'border-slate-300'} text-slate-600 hover:bg-slate-50`}`}>
                 {h}

@@ -1,4 +1,5 @@
 import LineageCardView from './LineageCardView'
+import FamilyLineageEditButton from './FamilyLineageEditButton'
 import type { ChainGen } from './LineageChainChips'
 import { MIN_GENERATIONS } from '@/lib/minGenerations'
 
@@ -7,13 +8,16 @@ import { MIN_GENERATIONS } from '@/lib/minGenerations'
 // משפחה בכל כרטסת בניהול (צאצא, יולדת): אותו רכיב, אותה הדגשת נרשם
 // ("הנרשם · הכרטסת הזאת"), אותה אזהרת דורות חסרים. בלי "תיקון סדר הדורות",
 // "שנה שיוך לעץ" ו"הצג עץ שושלת מלא" — הוסרו לבקשת שלמה.
+// 🔴 17.12 (שלמה): "עריכת סדר הדורות" חזר — למזכירות עם הרשאה (FamilyLineageEditButton).
 // ─────────────────────────────────────────────────────────────────────────────
-export default function FamilyLineageBlock({ beneficiaryId, nodeId, gens, selfIsNode, eligibilityStatus }: {
+export default function FamilyLineageBlock({ beneficiaryId, nodeId, gens, selfIsNode, eligibilityStatus, allowMaternityEdit }: {
   beneficiaryId: string
   nodeId: string | null
   gens: ChainGen[]
   selfIsNode: boolean
   eligibilityStatus: string | null | undefined
+  /** בכרטיס היולדת — גם עריכה ביולדות מתירה לערוך */
+  allowMaternityEdit?: boolean
 }) {
   const selfGen = gens.length ? Math.max(...gens.map(g => g.generation)) : 0
   const openStatus = !['approved', 'rejected'].includes(String(eligibilityStatus ?? ''))
@@ -27,6 +31,7 @@ export default function FamilyLineageBlock({ beneficiaryId, nodeId, gens, selfIs
         </div>
       )}
       <LineageCardView beneficiaryId={beneficiaryId} nodeId={nodeId} gens={gens} selfIsNode={selfIsNode} />
+      <FamilyLineageEditButton beneficiaryId={beneficiaryId} gens={gens} allowMaternity={allowMaternityEdit} />
     </div>
   )
 }
