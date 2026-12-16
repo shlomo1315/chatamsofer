@@ -26,7 +26,8 @@ import { CENTER_ITEM_DEFAULT, CITY_ITEM_DEFAULT, fillItem } from '@/lib/holidayC
 import { getDistRules, isTestCaller, type DistRules } from '@/lib/holidayDistRules'
 import { asksParentBirth } from '@/lib/holidayPhoneRegistrationRules'
 import { spokenCenterName } from '@/lib/holidayCenterSpeech'
-import { phoneRegistration, phoneEligibility, phoneHearCenter, phonePickCenter, phoneFaxVoucher } from './holidayRegistration'
+import { phoneRegistration, phoneEligibility, phoneHearCenter, phonePickCenter, phoneFaxVoucher, rejectedStop } from './holidayRegistration'
+import { callerEntryGate, manualRejectMessage } from './rejectionGate'
 import { askDigits, digits, fill, hangup, menu, say } from '../modules'
 import { nameFile } from '../voiceFiles'
 import type { TlContext, TlFile, TlResponse, TlResult } from '../types'
@@ -167,11 +168,9 @@ async function identifyById(k: Kit, vars: string[], promptKey?: string): Promise
     console.log(`${LOG} callId=${k.ctx.callId} id not found (attempt ${attempt + 1})`)
     return retry('not_found')
   }
-  // 🔴 02.12: "נדחה" בצאצאים — אין גישה לשלוחה כלל.
-  if (ben.eligibility_status === 'rejected') {
-    console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} blocked: rejected`)
-    return { reply: k.end('family_rejected') }
-  }
+  // 🔴 02.12: "נדחה" בצאצאים — אין גישה לשלוחה. 🔴 16.12: רק נדחה ידנית; נדחה אוטומטית עובר.
+  const rj = rejectedStop(k, ben)
+  if (rj) return { reply: rj }
   // 🔴 06.12 (שלמה): נשלח בירור ולא טופל ⇒ "ממתין לתיקון", אין שום הגשה.
   if (isAwaitingFix(ben)) {
     console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} blocked: awaiting fix`)
@@ -265,7 +264,8 @@ async function cardForMember(k: Kit, dist: CardDist, ben: Member, firstLead: TlF
   if (!rec) return stop('not_found')
   // 🔴 06.12 (שלמה): מצב הכרטסת גובר על שורת החלוקה — מי שנדחה לא משייך כרטיס, גם אם קיבל שובר.
   // 🔓 14.12 (שלמה): משפחה בבדיקה מעמיקה כן משייכת וטוענת בחנוכה — נשארת בבדיקה מעמיקה.
-  if (ben.eligibility_status === 'rejected') return stop('family_rejected')
+  // 🔴 16.12 (שלמה): נדחה אוטומטית (סדר הדורות) כן משייך — את ההודעה לעדכן שמע בכניסה לקו.
+  { const rj = rejectedStop(k, ben); if (rj) return rj }
   if (isAwaitingFix(ben)) return stop('awaiting_fix')
   if (rec.approval_status !== 'approved') return stop('pending_approval')
   if (!rec.center_id) return stop('card_no_center')
@@ -491,16 +491,24 @@ async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Pro
   // 🔴 מועד הסגירה (הגדרות → שיתוף חלוקות חגים) סוגר את הרישום גם בשלב "רישום פתוח"
   const deadline = phase === 'registration' && await isRegistrationDeadlinePassed()
   const regOpen = (phase === 'registration' && (!deadline || test)) || (phase === 'setup' && test)
+  // 🔴 16.12 (שלמה): מיד בכניסה לקו, לפי מספר המתקשר — נדחה ידנית לא נכנס (שומע את הסיבה),
+  // נדחה אוטומטית שומע לעדכן שוב את סדר הדורות, ואחריה התפריט הרגיל.
+  let lead: TlFile[] = []
+  if (!choice) {
+    const g = await entryGate(k)
+    if ('reply' in g) return g.reply
+    lead = g.lead
+  }
   // 🔴 06.12: שלב "החלוקה פתוחה" = תפריט 4 המקשים (שיוך · מוקד · מייל · פקס).
-  if (phase === 'distribution') return await distributionLine(k, live, choice)
+  if (phase === 'distribution') return await distributionLine(k, live, choice, lead)
   if (!choice) {
     const distName = `${live.name}${live.year ? ` ${live.year}` : ''}`
     // 🔴 "הרישום נסגר" = שלב בחירת המוקדים: מקש 1 בחירת מוקד, מקש 2 זכאות (המקשים האחרים נשארים פעילים, לא מוכרזים).
     // 🔴 02.12: מרגע המועד (22:00) — "המערכת סגורה כעת" מיד בפתיחה, בלי תפריט. מספרי ניסיון עוברים.
     if (phase === 'closed' && !test && centersClosedForAll(live.centers_deadline, live.centers_deadline_extended)) return k.end('centers_deadline_over')
-    if (phase === 'closed') return menu(MENU_VAR, ['1', '2'], k.files('phase_menu_centers', { distribution: distName }), { timeout: 7 })
+    if (phase === 'closed') return menu(MENU_VAR, ['1', '2'], [...lead, ...k.files('phase_menu_centers', { distribution: distName })], { timeout: 7 })
     const intro = regOpen ? 'phase_menu_open' : phase === 'setup' ? 'phase_menu_setup' : 'phase_menu'
-    return menu(MENU_VAR, ['1', '2', '3', '4', '5'], k.files(intro, { distribution: distName }), { timeout: 7 })
+    return menu(MENU_VAR, ['1', '2', '3', '4', '5'], [...lead, ...k.files(intro, { distribution: distName })], { timeout: 7 })
   }
   console.log(`${LOG} callId=${k.ctx.callId} phase=${phase} key=${choice}${test ? ' TEST' : ''} caller=...${String(k.ctx.phone ?? '').replace(/\D/g, '').slice(-4) || 'חסוי'}`)
   if (choice === '2') return await phoneEligibility(k, live.id, rules, regOpen)
@@ -517,6 +525,22 @@ async function phasedLine(k: Kit, live: LiveDistribution, rules: DistRules): Pro
   if (phase === 'setup') return k.end('phase_not_open')
   // אחרי הרישום, מקש 1 הוא שיוך הכרטיס (זיהוי לפי מספר המתקשר; "האיסוף טרם נפתח" עד שנפתח).
   return await cardRoute(k)
+}
+
+/** הבדיקה בכניסה לקו (rejectionGate). תקלה בשליפה — לא חוסמים ולא משמיעים. */
+async function entryGate(k: Kit): Promise<{ reply: TlResult } | { lead: TlFile[] }> {
+  try {
+    const g = callerEntryGate(await findMembersByPhone(k.ctx.phone ?? ''))
+    if (g.block) {
+      console.log(`${LOG} callId=${k.ctx.callId} entry: blocked (manual reject)`)
+      const [key, vars] = manualRejectMessage(g.block.reason)
+      return { reply: k.end(key, vars) }
+    }
+    if (g.notice) console.log(`${LOG} callId=${k.ctx.callId} entry: lineage fault notice`)
+    return { lead: g.notice ? k.files('lineage_fault_notice') : [] }
+  } catch {
+    return { lead: [] }
+  }
 }
 
 const ACT_ID_VARS = ['act_id', 'act_id2', 'act_id3']
@@ -566,8 +590,8 @@ const DC_ID_VARS = ['dc_id', 'dc_id2', 'dc_id3']
 const EMAIL_ID_VARS = ['em_id', 'em_id2', 'em_id3']
 const MAILV_ID_VARS = ['mv_id', 'mv_id2', 'mv_id3']
 
-async function distributionLine(k: Kit, live: LiveDistribution, choice: string): Promise<TlResult> {
-  if (!choice) return menu(MENU_VAR, ['1', '2', '3', '4', '5'], k.files('phase_menu_dist'), { timeout: 7 })
+async function distributionLine(k: Kit, live: LiveDistribution, choice: string, lead: TlFile[] = []): Promise<TlResult> {
+  if (!choice) return menu(MENU_VAR, ['1', '2', '3', '4', '5'], [...lead, ...k.files('phase_menu_dist')], { timeout: 7 })
   console.log(`${LOG} callId=${k.ctx.callId} phase=distribution key=${choice}`)
   if (choice === '1') return await activateCard(k, live)
   if (choice === '2') return await assignedCenterRoute(k, live)
@@ -616,7 +640,7 @@ async function identifyRecipient(k: Kit, live: LiveDistribution, vars: string[],
   }
   if (!hit) return { reply: k.end('failed') }
   const { ben, rec } = hit
-  if (ben.eligibility_status === 'rejected') return { reply: k.end('family_rejected') }
+  { const rj = rejectedStop(k, ben); if (rj) return { reply: rj } }
   if (isAwaitingFix(ben)) return { reply: k.end('awaiting_fix') }
   if (!rec || rec.approval_status === 'rejected') return { reply: k.end('phase_not_registered') }
   if (rec.approval_status !== 'approved') return { reply: k.end('pending_approval') }

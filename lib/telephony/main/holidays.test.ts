@@ -17,7 +17,7 @@ vi.mock('@/lib/holidayCards', () => cards)
 vi.mock('@/lib/holidayPhoneMessages', () => ({
   getHolidayMessages: async () => Object.fromEntries(Object.entries({
     main_menu: 'תפריט ראשי', ask_id: 'הקישו תעודת זהות', id_invalid: 'מספר שגוי', not_found: 'לא נמצאתם',
-    closed: 'אין חלוקה פתוחה', not_eligible: 'אינכם זכאים', family_rejected: 'הרישום שלכם אינו מאושר', already: '{name} כבר רשומים ל{distribution}',
+    closed: 'אין חלוקה פתוחה', not_eligible: 'אינכם זכאים', family_rejected: 'הרישום שלכם אינו מאושר', family_rejected_noreason: 'הרישום שלכם אינו מאושר', family_rejected_reason: 'הרישום נדחה. סיבה: {reason}', lineage_fault_notice: 'עדכנו שוב את סדר הדורות', already: '{name} כבר רשומים ל{distribution}',
     identify: 'שלום {name}', ask_confirm: 'לאישור רישום ל{distribution} הקישו 1', cancelled: 'בוטל',
     success: '{name} נרשמתם ל{distribution}', failed: 'תקלה במערכת',
     not_registered_dist: 'אינכם רשומים לחלוקה', eligible_yes: 'אתם זכאים', eligible_pending: 'בקשתכם בבדיקה',

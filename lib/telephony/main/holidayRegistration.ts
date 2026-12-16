@@ -32,6 +32,7 @@ import { nameFile } from '../voiceFiles'
 import { getFaxMode, saveFaxRequest } from '@/lib/holidayFaxRequests'
 import type { TlContext, TlFile, TlResponse, TlResult } from '../types'
 import { findRegistrantById, findRegistrantByPassportDigits, type Registrant, getRecipient, getSpokenCenter, memberCanRegister, readableName } from './holidaysData'
+import { rejectionGate, manualRejectMessage, type RejectFields } from './rejectionGate'
 
 // ⚠️ 6 משתנים ל-3 ניסיונות: אחרי כל ניסיון עלולה להגיע סולמית שנשארה (ראו stage).
 const tries6 = (p: string) => [p, `${p}2`, `${p}3`, `${p}4`, `${p}5`, `${p}6`] as const
@@ -65,6 +66,17 @@ function lastAttempt(params: Record<string, string>, vars: readonly string[]): n
 export function rejectedFamily(k: RegKit, benId: string): TlResult {
   console.log(`${LOG} callId=${k.ctx.callId} ben=${benId} blocked: rejected`)
   return k.end('family_rejected')
+}
+
+/**
+ * 🔴 16.12.2026 (שלמה): נדחה ידנית ⇒ "הרישום נדחה" עם הסיבה, וניתוק. נדחה אוטומטית (סדר הדורות) ⇒ עובר (null).
+ */
+export function rejectedStop(k: RegKit, ben: RejectFields & { id: string }): TlResult | null {
+  const g = rejectionGate(ben)
+  if (g.kind !== 'manual') return null
+  console.log(`${LOG} callId=${k.ctx.callId} ben=${ben.id} blocked: rejected (manual)`)
+  const [key, vars] = manualRejectMessage(g.reason)
+  return k.end(key, vars)
 }
 
 /** ת"ז תקינה: בדיוק 9 ספרות וספרת ביקורת נכונה. */
@@ -122,7 +134,7 @@ export async function phoneRegistration(k: RegKit, dist: ActiveDistribution): Pr
     console.log(`${LOG} callId=${callId} id not found`)
     return k.end('reg_id_not_found')
   }
-  if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
+  { const rj = rejectedStop(k, ben); if (rj) return rj }
   if (isAwaitingFix(ben)) return k.end('awaiting_fix')
   if (!memberCanRegister(ben)) return k.end('not_eligible')
   if (blockedByDeepReview(rules, ben.eligibility_status)) {
@@ -220,7 +232,7 @@ export async function phoneEligibility(
   const ben = await lookupTyped(idStage.value)
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return idStage.retry('not_found')
-  if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
+  { const rj = rejectedStop(k, ben); if (rj) return rj }
   if (isAwaitingFix(ben)) return k.end('awaiting_fix')
 
   const birthPrompt = asksParentBirth(ben) ? 'reg_ask_birth_couple' : 'reg_ask_birth'
@@ -261,7 +273,7 @@ export async function phoneHearCenter(
   const ben = await lookupTyped(idStage.value)
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return idStage.retry('not_found')
-  if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
+  { const rj = rejectedStop(k, ben); if (rj) return rj }
   if (isAwaitingFix(ben)) return k.end('awaiting_fix')
   const rec = await getRecipient(distId, ben.id, 'id, center_id')
   if (!rec) return k.end('phase_not_registered')
@@ -297,7 +309,7 @@ export async function phonePickCenter(
   const ben = await lookupTyped(idStage.value)
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return idStage.retry('not_found')
-  if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
+  { const rj = rejectedStop(k, ben); if (rj) return rj }
   if (isAwaitingFix(ben)) return k.end('awaiting_fix')
   const rec = await getRecipient(distId, ben.id, 'id, center_id')
   if (!rec) {
@@ -366,7 +378,7 @@ export async function phoneFaxVoucher(k: RegKit, distId: string): Promise<TlResu
   const ben = await lookupTyped(idStage.value)
   if (ben === 'invalid') return idStage.retry('id_invalid')
   if (!ben) return fail(`id${idStage.attempt}`, 'id not found', () => idStage.retry('fax_not_found'))
-  if (ben.eligibility_status === 'rejected') return rejectedFamily(k, ben.id)
+  { const rj = rejectedStop(k, ben); if (rj) return rj }
   if (isAwaitingFix(ben)) return k.end('awaiting_fix')
 
   // 🔴 06.12: לא רשום (או לא אושר) לחלוקה — נאמר מיד אחרי הת"ז, לפני תאריך הלידה.
