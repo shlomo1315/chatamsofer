@@ -12,7 +12,8 @@ import { planVoucherPrompt, type VoucherPromptPlan } from '@/lib/maternityVouche
 import DownloadDocButton from '@/components/ui/DownloadDocButton'
 import { openDocInNewTab } from '@/lib/docBlob'
 import { format, addWeeks } from 'date-fns'
-import { babyNamesPatch, babyDocPatch, childMatchesSingleBaby, babiesOf, babyLabel, type AidNameFields, type BabyEntry } from '@/lib/babyNames'
+import { babiesOf, type AidNameFields } from '@/lib/babyNames'
+import { babiesEditPatch, syncChildrenWithBabies, type EditBaby } from '@/lib/maternityBabiesEdit'
 import { he } from 'date-fns/locale'
 import { MOTHER_FIELDS, type MotherField } from '@/lib/maternityMotherEdit'
 
@@ -25,6 +26,8 @@ type MotherForm = Record<MotherField, string>
 const emptyMother = (): MotherForm => ({ phone: '', phone2: '', email: '', address: '', city: '', spouse_name: '' })
 
 const RECOVERY_HOMES = ['אם וילד', 'טלזסטון', 'ביכורים']
+
+const emptyBaby = (): EditBaby => ({ name: '', idType: 'id', idNumber: '', gender: '' })
 
 function sixWeeksEnd(birthDate: string): string {
   if (!birthDate) return ''
@@ -60,16 +63,13 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
   // editable fields
   // "עדיין אין שם" — כשמסומן, השם נשמר NULL והדגל baby_name_pending=true (לא טקסט בשדה)
   const [babyNamePending, setBabyNamePending] = useState(false)
-  // מערך התינוקות של התיק — נשמר כדי שהשמירה תעדכן גם אותו ולא רק את השדה הסקלרי
-  const [aidBabies, setAidBabies] = useState<unknown>(null)
-  // ⚠️ שם לכל תינוק בנפרד. קודם הוצג שדה אחד בלבד וכל שמירה כתבה ל-babies[0],
-  // ולכן בתיק תאומים התאום השני נשאר בלי שם לצמיתות.
-  const [babyNames, setBabyNames] = useState<string[]>([])
-  const [babyIdType, setBabyIdType] = useState<'id' | 'passport'>('id')
-  const [babyIdNumber, setBabyIdNumber] = useState('')
-  // המספר כפי שנטען — כדי למצוא את הילד בכרטסת גם כשהמספר תוקן (למשל "עדיין אין" → ריק)
-  const [origBabyIdNumber, setOrigBabyIdNumber] = useState('')
-  const [babyGender, setBabyGender] = useState<'male' | 'female' | ''>('')
+  // 🔴 17.12 (שלמה): לכל תינוק שם, מין, סוג מסמך ות"ז משלו; שני תינוקות = תאומים
+  // (lib/maternityBabiesEdit). קודם מין ות"ז נערכו לתינוק הראשון בלבד.
+  const [babies, setBabies] = useState<EditBaby[]>([emptyBaby()])
+  // המספרים כפי שנטענו — כדי למצוא את הילד בכרטסת גם כשהמספר תוקן
+  const [origIds, setOrigIds] = useState<string[]>([])
+  const twins = babies.length > 1
+  const setBaby = (i: number, patch: Partial<EditBaby>) => setBabies(list => list.map((b, k) => (k === i ? { ...b, ...patch } : b)))
   const [babyBirthDate, setBabyBirthDate] = useState('')
   const [recoveryHome, setRecoveryHome] = useState('')
   const [initialRecoveryHome, setInitialRecoveryHome] = useState('')
@@ -78,6 +78,9 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
   const [voucherPlan, setVoucherPlan] = useState<VoucherPromptPlan | null>(null)
   const [certUrl, setCertUrl] = useState<string | null>(null)
   const [certFile, setCertFile] = useState<File | null>(null)
+  const [cert2Url, setCert2Url] = useState<string | null>(null)
+  const [cert2File, setCert2File] = useState<File | null>(null)
+  const file2Ref = useRef<HTMLInputElement>(null)
   // האם הזכאות הוארכה ידנית — אם כן, לא נדרוס את six_weeks_end בעת שמירת העריכה
   const [eligibilityExtended, setEligibilityExtended] = useState(false)
 
@@ -95,18 +98,22 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
           .single()
         if (error || !data) throw error ?? new Error('not found')
         setBabyNamePending(!!data.baby_name_pending)
-        setAidBabies((data as { babies?: unknown }).babies ?? null)
-        setBabyNames(babiesOf(data as AidNameFields).map(b => b.name ?? ''))
-        setBabyIdType(data.baby_id_type ?? 'id')
-        setBabyIdNumber(data.baby_id_number ?? '')
-        setOrigBabyIdNumber(data.baby_id_number ?? '')
-        setBabyGender(data.baby_gender ?? '')
+        const loaded: EditBaby[] = babiesOf(data as AidNameFields).map(b => ({
+          name: b.name ?? '',
+          idType: b.id_type === 'passport' ? 'passport' : 'id',
+          idNumber: b.id_number ?? '',
+          gender: b.gender === 'male' || b.gender === 'female' ? b.gender : '',
+        }))
+        if (data.is_twins && loaded.length < 2) loaded.push(emptyBaby())
+        setBabies(loaded.length ? loaded : [emptyBaby()])
+        setOrigIds(loaded.map(b => b.idNumber))
         setBabyBirthDate(data.birth_date ?? '')
         setRecoveryHome(data.recovery_home ?? '')
         // ⚠️ נשמר כדי לזהות שינוי בשמירה — שינוי בית החלמה חייב לעבור
         // בנתיב הייעודי ששולח שובר מעודכן. ראו handleSave.
         setInitialRecoveryHome(data.recovery_home ?? '')
         setCertUrl(data.birth_certificate_url ?? null)
+        setCert2Url((data as { birth_certificate_url_2?: string | null }).birth_certificate_url_2 ?? null)
         setEligibilityExtended(!!data.eligibility_extended)
         const ben = data.beneficiary as { id?: string; children?: Child[] } | undefined
         setMotherId(ben?.id ?? null)
@@ -122,9 +129,6 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
     })()
   }, [id, supabase])
 
-  // רשימת התינוקות להצגה — מהמערך השמור בתיק. בתאומים כל שדה מסומן בת"ז.
-  const babySlots: BabyEntry[] = babiesOf({ babies: aidBabies } as AidNameFields)
-
   const clearErr = (key: string) => setFieldErrors(p => {
     if (!p[key]) return p
     const next = { ...p }; delete next[key]; return next
@@ -132,14 +136,17 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
 
   const validate = (): Record<string, string> => {
     const e: Record<string, string> = {}
-    if (!babyNames.some(n => n.trim()) && !babyNamePending) e.babyName = 'שם תינוק חובה (או סמנו "עדיין אין שם")'
-    // ⚠️ דרכון — מותר ריק: לנולד של משפחה זרה עדיין אין דרכון בזמן הלידה.
-    // כשהשדה היה חובה, נכתב בו "עדיין אין" — טקסט בשדה מספר, שנשמר גם
-    // בכרטסת המשפחה כ"ת"ז" של הילד ושבר חיפוש והתאמות.
-    if (!babyIdNumber.trim()) { if (babyIdType === 'id') e.babyIdNumber = 'מספר תעודת זהות תינוק חובה' }
-    else if (/[֐-׿]/.test(babyIdNumber)) e.babyIdNumber = 'מספר מסמך לא יכול להכיל אותיות עבריות. אם אין עדיין דרכון — השאירו ריק'
-    else if (babyIdType === 'id' && !validateIsraeliId(babyIdNumber)) e.babyIdNumber = 'תעודת זהות ישראלית לא תקינה'
-    if (!babyGender) e.babyGender = 'יש לבחור מין תינוק'
+    babies.forEach((b, i) => {
+      if (!b.name.trim() && !babyNamePending) e[`babyName${i}`] = 'שם תינוק חובה (או סמנו "עדיין אין שם")'
+      // ⚠️ דרכון — מותר ריק: לנולד של משפחה זרה עדיין אין דרכון בזמן הלידה.
+      if (!b.idNumber.trim()) { if (b.idType === 'id') e[`babyId${i}`] = 'מספר תעודת זהות תינוק חובה' }
+      else if (/[֐-׿]/.test(b.idNumber)) e[`babyId${i}`] = 'מספר מסמך לא יכול להכיל אותיות עבריות. אם אין עדיין דרכון — השאירו ריק'
+      else if (b.idType === 'id' && !validateIsraeliId(b.idNumber)) e[`babyId${i}`] = 'תעודת זהות ישראלית לא תקינה'
+      if (!b.gender) e[`babyGender${i}`] = 'יש לבחור מין תינוק'
+    })
+    if (twins && babies[0].idNumber.trim() && babies[0].idNumber.replace(/\D/g, '') === babies[1].idNumber.replace(/\D/g, '')) {
+      e.babyId1 = 'לשני התאומים אותו מספר מסמך'
+    }
     if (!babyBirthDate) e.babyBirthDate = 'תאריך לידת תינוק חובה'
     if (!recoveryHome) e.recoveryHome = 'יש לבחור בית החלמה'
     return e
@@ -176,33 +183,32 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
         newCertUrl = json.url
       }
 
+      // אישור לידה שני — רק בתאומים (כמו בטופס היולדת)
+      let newCert2Url = cert2Url ?? undefined
+      if (twins && cert2File && motherId) {
+        const fd = new FormData()
+        fd.append('file', cert2File); fd.append('beneficiaryId', motherId)
+        const res = await fetch('/api/admin/maternity/birth-certificate', { method: 'POST', body: fd })
+        const json = await res.json().catch(() => ({}))
+        if (!res.ok || !json.url) throw new Error(`העלאת אישור הלידה השני נכשלה: ${json.error || res.status}`)
+        newCert2Url = json.url
+      }
+
       const sixEnd = addWeeks(new Date(babyBirthDate), 6).toISOString().split('T')[0]
 
       const updatePayload: Record<string, unknown> = {
         birth_date: babyBirthDate,
-        // ⚠️ דרך babyNamesPatch: השמות נכתבים גם ל-babies[] וגם ל-baby_name. קודם
-        // נכתב רק השדה הסקלרי, ולכן סימון "עדיין אין שם" השאיר במערך שם ישן
-        // (או להיפך) — וכל מסך הציג משהו אחר.
-        //
-        // ⚠️ שם לכל תינוק בנפרד: הגרסה הקודמת כתבה תמיד ל-babies[0], ולכן
-        // בתיק תאומים התאום השני נשאר בלי שם.
-        ...babyNamesPatch({ babies: aidBabies },
-          babyNamePending ? babyNames.map(() => null) : babyNames.map(n => n.trim() || null)),
+        // 🔴 17.12: שמות, מין, ת"ז וסוג מסמך לכל תינוק + is_twins, במערך ובשדות הסקלריים
+        // (= התינוק הראשון) יחד — כך כל המסכים קוראים אותו דבר. lib/maternityBabiesEdit.
+        ...babiesEditPatch(babies, babyNamePending),
         birth_certificate_url: newCertUrl ?? null,
+        birth_certificate_url_2: twins ? (newCert2Url ?? null) : null,
         // 🔴 recovery_home *אינו* נכתב כאן. כתיבה ישירה עקפה את
         // /api/admin/maternity/recovery-home — הנתיב היחיד ששולח את שובר
-        // ההבראה המעודכן וגם רושם ביומן הפעילות. יולדת שקיבלה בית החלמה
-        // מהטופס הזה לא קיבלה מייל עם שובר. ראו הקריאה אחרי ה-update.
+        // ההבראה המעודכן וגם רושם ביומן הפעילות. ראו הקריאה אחרי ה-update.
       }
       // אם הזכאות הוארכה ידנית — שומרים על תאריך הסיום הידני ולא דורסים אותו.
-      // אחרת מחשבים מחדש לפי תאריך הלידה (ברירת מחדל: 6 שבועות).
       if (!eligibilityExtended) updatePayload.six_weeks_end = sixEnd
-      // ⚠️ מספר המסמך והמין נכתבים גם ל-babies[0] בלידה בודדת. המערך כבר כולל את
-      // השמות מ-babyNamesPatch, ולכן ה-patch מחושב עליו ולא על המערך הישן.
-      Object.assign(updatePayload, babyDocPatch(
-        { babies: updatePayload.babies ?? aidBabies },
-        { idType: babyIdType, idNumber: babyIdNumber, gender: babyGender },
-      ))
 
       const { error } = await supabase
         .from('maternity_aids')
@@ -223,42 +229,13 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
         if (rhErr) voucherWarning = 'שמירת בית ההחלמה נכשלה'
       }
 
-      // סנכרון פרטי התינוק בכרטסת המשפחה (שומר על סטטוס הלידה הקיים)
+      // סנכרון התינוקות לרשימת הילדים בכרטסת המשפחה (שומר על סטטוס הלידה הקיים).
+      // תאום שני שנוסף עכשיו — נוסף לכרטסת, כמו בפתיחת לידה.
       if (motherId) {
-        // ⚠️ מסונכרן כל תינוק לפי הת"ז שלו ולא רק הראשון: בתיק תאומים
-        // התאום השני לא הגיע לכרטסת המשפחה לעולם.
-        const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '')
-        let touched = false
-        const updated = children.map(c => {
-          // לידה בודדת — קודם כל: הילד מזוהה לפי השיוך לתיק או לפי המספר הישן/החדש,
-          // והמספר החדש נכתב לכרטסת. קודם ההתאמה לפי המספר הישן עדכנה רק שם ומין,
-          // והמספר הישן נשאר בכרטסת המשפחה.
-          const single = babySlots.length === 1 &&
-            childMatchesSingleBaby(c, id, [babyIdNumber, origBabyIdNumber])
-          if (!single) {
-            const hit = babySlots.findIndex((b, i) =>
-              babyNames[i]?.trim() && digits(b.id_number) && digits(b.id_number) === digits(c.id_number))
-            if (hit !== -1) {
-              touched = true
-              return { ...c, name: babyNames[hit].trim(), gender: babySlots[hit].gender ?? null }
-            }
-          }
-          if (single) {
-            touched = true
-            return {
-              ...c,
-              // ⚠️ "עדיין אין שם" מסומן — לא מעתיקים לכרטסת טקסט ישן מהשדה (נכתב "עדיין אין" כשם הילד)
-              name: babyNamePending ? '' : (babyNames[0] ?? '').trim(),
-              id_number: babyIdNumber.trim() || null,
-              doc_type: babyIdType,
-              gender: babyGender || null,
-              birth_date: babyBirthDate || null,
-            }
-          }
-          return c
-        })
-        if (touched) {
-          await supabase.from('beneficiaries').update({ children: updated }).eq('id', motherId)
+        const synced = syncChildrenWithBabies(children, id, babies, origIds, babyBirthDate, babyNamePending)
+        if (synced.touched) {
+          await supabase.from('beneficiaries')
+            .update({ children: synced.children, children_count: synced.children.length }).eq('id', motherId)
         }
       }
 
@@ -334,71 +311,76 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
 
       <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col gap-4">
         <h2 className="text-sm font-bold text-slate-800">פרטי הלידה</h2>
-        {/* Baby name */}
+        {/* 🔴 17.12: סוג הלידה — רגילה / תאומים */}
         <div className="flex flex-col gap-2">
-          <label className="text-xs font-medium text-slate-600">
-            {babySlots.length > 1 ? 'שמות התינוקות' : 'שם התינוק'} <span className="text-red-500">*</span>
-          </label>
-          {/* שדה לכל תינוק. בתאומים כל שדה נושא את ת"ז התינוק — בלעדיה
-              אי אפשר לדעת איזה שם שייך למי. */}
-          {babySlots.map((slot, i) => (
-            <div key={i} className="flex flex-col gap-1">
-              {babySlots.length > 1 && (
-                <span className="text-[11px] font-semibold text-slate-400">{babyLabel(slot, i)}</span>
-              )}
-              <input type="text" value={babyNamePending ? '' : (babyNames[i] ?? '')}
-                disabled={babyNamePending}
+          <label className="text-xs font-medium text-slate-600">סוג הלידה</label>
+          <div className="flex gap-2">
+            {([[false, 'לידה רגילה'], [true, 'תאומים']] as const).map(([v, l]) => (
+              <button key={l} type="button"
+                onClick={() => setBabies(list => (v ? (list.length > 1 ? list : [...list, emptyBaby()]) : list.slice(0, 1)))}
+                className={`flex-1 py-2 rounded-lg border text-sm font-medium transition-colors ${twins === v ? 'bg-navy border-navy text-white' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
+                {l}
+              </button>
+            ))}
+          </div>
+          {!twins && origIds.length > 1 && (
+            <p className="text-xs text-amber-700">התינוק השני נשאר ברשימת הילדים בכרטסת המשפחה. אם נרשם בטעות — מוחקים אותו שם.</p>
+          )}
+        </div>
+
+        {/* "עדיין אין שם" — שומר את הדגל ולא טקסט בשדה */}
+        <button type="button"
+          onClick={() => { setBabyNamePending(v => !v); setFieldErrors({}) }}
+          className={`self-start inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+            babyNamePending ? 'bg-amber-500 border-amber-500 text-white' : 'border-slate-300 text-slate-600 hover:bg-slate-50'
+          }`}>
+          {babyNamePending ? '✓ סומן: עדיין אין שם' : '⏳ עדיין אין שם'}
+        </button>
+
+        {babies.map((b, i) => (
+          <div key={i} className={`flex flex-col gap-3 ${twins ? 'rounded-xl border border-slate-200 p-4' : ''}`}>
+            {twins && <h3 className="text-sm font-bold text-slate-800">{i === 0 ? 'תינוק ראשון' : i === 1 ? 'תינוק שני' : `תינוק ${i + 1}`}</h3>}
+
+            <div className="flex flex-col gap-1">
+              <label className="text-xs font-medium text-slate-600">שם התינוק <span className="text-red-500">*</span></label>
+              <input type="text" value={babyNamePending ? '' : b.name} disabled={babyNamePending}
                 placeholder={babyNamePending ? 'עדיין אין שם' : ''}
-                onChange={e => {
-                  setBabyNames(prev => prev.map((n, j) => (j === i ? e.target.value : n)))
-                  clearErr('babyName')
-                }}
-                className={`rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 disabled:bg-slate-50 disabled:text-slate-400 ${fieldErrors.babyName ? 'border-red-400 focus:ring-red-400' : 'border-slate-300 focus:ring-navy-soft'}`} />
+                onChange={e => { setBaby(i, { name: e.target.value }); clearErr(`babyName${i}`) }}
+                className={`rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 disabled:bg-slate-50 disabled:text-slate-400 ${fieldErrors[`babyName${i}`] ? 'border-red-400 focus:ring-red-400' : 'border-slate-300 focus:ring-navy-soft'}`} />
+              {fieldErrors[`babyName${i}`] && <p className="text-xs text-red-600">{fieldErrors[`babyName${i}`]}</p>}
             </div>
-          ))}
-          {/* כפתור "עדיין אין שם" — שומר את הדגל ולא טקסט בשדה */}
-          <button type="button"
-            onClick={() => { setBabyNamePending(v => !v); clearErr('babyName') }}
-            className={`self-start inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-              babyNamePending ? 'bg-amber-500 border-amber-500 text-white' : 'border-slate-300 text-slate-600 hover:bg-slate-50'
-            }`}>
-            {babyNamePending ? '✓ סומן: עדיין אין שם' : '⏳ עדיין אין שם'}
-          </button>
-          {fieldErrors.babyName && <p className="text-xs text-red-600">{fieldErrors.babyName}</p>}
-        </div>
 
-        {/* ID type + number */}
-        <div className="flex flex-col gap-2">
-          <label className="text-xs font-medium text-slate-600">סוג מסמך תינוק <span className="text-red-500">*</span></label>
-          <div className="flex gap-2">
-            {(['id', 'passport'] as const).map(t => (
-              <button key={t} onClick={() => { setBabyIdType(t); clearErr('babyIdNumber') }}
-                className={`flex-1 py-2 rounded-lg border text-sm font-medium transition-colors ${babyIdType === t ? 'bg-navy border-navy text-white' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
-                {t === 'id' ? 'תעודת זהות' : 'דרכון'}
-              </button>
-            ))}
-          </div>
-          <input type="text" value={babyIdNumber}
-            onChange={e => { setBabyIdNumber(e.target.value); clearErr('babyIdNumber') }}
-            className={`rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 ltr-num text-left ${fieldErrors.babyIdNumber ? 'border-red-400 focus:ring-red-400' : 'border-slate-300 focus:ring-navy-soft'}`}
-            dir="ltr" />
-          {babyIdType === 'passport' && !fieldErrors.babyIdNumber && <p className="text-xs text-ink-soft">אם עדיין אין דרכון לתינוק — השאירו ריק.</p>}
-          {fieldErrors.babyIdNumber && <p className="text-xs text-red-600">{fieldErrors.babyIdNumber}</p>}
-        </div>
+            <div className="flex flex-col gap-2">
+              <label className="text-xs font-medium text-slate-600">סוג מסמך ומספר <span className="text-red-500">*</span></label>
+              <div className="flex gap-2">
+                {(['id', 'passport'] as const).map(t => (
+                  <button key={t} type="button" onClick={() => { setBaby(i, { idType: t }); clearErr(`babyId${i}`) }}
+                    className={`flex-1 py-2 rounded-lg border text-sm font-medium transition-colors ${b.idType === t ? 'bg-navy border-navy text-white' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
+                    {t === 'id' ? 'תעודת זהות' : 'דרכון'}
+                  </button>
+                ))}
+              </div>
+              <input type="text" value={b.idNumber} dir="ltr"
+                onChange={e => { setBaby(i, { idNumber: e.target.value }); clearErr(`babyId${i}`) }}
+                className={`rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 ltr-num text-left ${fieldErrors[`babyId${i}`] ? 'border-red-400 focus:ring-red-400' : 'border-slate-300 focus:ring-navy-soft'}`} />
+              {b.idType === 'passport' && !fieldErrors[`babyId${i}`] && <p className="text-xs text-ink-soft">אם עדיין אין דרכון לתינוק — השאירו ריק.</p>}
+              {fieldErrors[`babyId${i}`] && <p className="text-xs text-red-600">{fieldErrors[`babyId${i}`]}</p>}
+            </div>
 
-        {/* Gender */}
-        <div className="flex flex-col gap-2">
-          <label className="text-xs font-medium text-slate-600">מין התינוק <span className="text-red-500">*</span></label>
-          <div className="flex gap-2">
-            {([['male', 'בן'], ['female', 'בת']] as const).map(([val, label]) => (
-              <button key={val} onClick={() => { setBabyGender(val); clearErr('babyGender') }}
-                className={`flex-1 py-2 rounded-lg border text-sm font-medium transition-colors ${babyGender === val ? (val === 'male' ? 'bg-blue-600 border-blue-600 text-white' : 'bg-pink-500 border-pink-500 text-white') : `${fieldErrors.babyGender ? 'border-red-400' : 'border-slate-300'} text-slate-600 hover:bg-slate-50`}`}>
-                {label}
-              </button>
-            ))}
+            <div className="flex flex-col gap-2">
+              <label className="text-xs font-medium text-slate-600">מין התינוק <span className="text-red-500">*</span></label>
+              <div className="flex gap-2">
+                {([['male', 'בן'], ['female', 'בת']] as const).map(([val, label]) => (
+                  <button key={val} type="button" onClick={() => { setBaby(i, { gender: val }); clearErr(`babyGender${i}`) }}
+                    className={`flex-1 py-2 rounded-lg border text-sm font-medium transition-colors ${b.gender === val ? (val === 'male' ? 'bg-blue-600 border-blue-600 text-white' : 'bg-pink-500 border-pink-500 text-white') : `${fieldErrors[`babyGender${i}`] ? 'border-red-400' : 'border-slate-300'} text-slate-600 hover:bg-slate-50`}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {fieldErrors[`babyGender${i}`] && <p className="text-xs text-red-600">{fieldErrors[`babyGender${i}`]}</p>}
+            </div>
           </div>
-          {fieldErrors.babyGender && <p className="text-xs text-red-600">{fieldErrors.babyGender}</p>}
-        </div>
+        ))}
 
         {/* Birth date */}
         <div className="flex flex-col gap-2">
@@ -454,6 +436,34 @@ export default function EditMaternityPage({ params }: { params: Promise<{ id: st
           )}
           <p className="text-xs text-slate-400">{UPLOAD_HINT}</p>
         </div>
+
+        {/* אישור לידה שני — רק בתאומים */}
+        {twins && (
+          <div className="flex flex-col gap-2">
+            <label className="text-xs font-medium text-slate-600">אישור לידה — תינוק שני</label>
+            <input type="file" ref={file2Ref} className="hidden" accept={UPLOAD_ACCEPT}
+              onChange={e => setCert2File(e.target.files?.[0] ?? null)} />
+            {cert2File ? (
+              <div className="flex items-center gap-2 text-sm bg-green-50 border border-green-200 rounded-lg px-3 py-2 text-green-700">
+                <Check size={14} />
+                <span className="truncate flex-1">{cert2File.name}</span>
+                <button type="button" onClick={() => { setCert2File(null); if (file2Ref.current) file2Ref.current.value = '' }}
+                  className="text-slate-400 hover:text-red-500 flex-shrink-0"><X size={14} /></button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-3">
+                {cert2Url && (
+                  <button type="button" onClick={() => { openDocInNewTab(cert2Url).catch(() => {}) }}
+                    className="text-xs text-navy hover:underline">צפייה בקובץ הנוכחי</button>
+                )}
+                <button type="button" onClick={() => file2Ref.current?.click()}
+                  className="flex items-center justify-center gap-2 border-2 border-dashed rounded-lg px-4 py-2.5 text-sm border-slate-300 text-slate-500 hover:border-gold hover:bg-sand hover:text-navy transition-colors">
+                  <Upload size={16} /> {cert2Url ? 'החלפת הקובץ' : 'העלאת קובץ'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {saveError && (
