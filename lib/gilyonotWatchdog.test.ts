@@ -24,6 +24,9 @@ describe('diagnose', () => {
   it('שליחה שהתחילה עכשיו עוד לא נחשבת תקועה', () => {
     expect(diagnose(issue({ started_at: new Date(now.getTime() - STALL_MS + 1000).toISOString() }), stats(), now)).toBeNull()
   })
+  it('עצירה ידנית (paused) לא נחשבת תקיעה', () => {
+    expect(diagnose(issue({ status: 'paused' }), stats(), now)).toBeNull()
+  })
   it('טיוטה לא נבדקת', () => {
     expect(diagnose(issue({ status: 'draft' }), stats(), now)).toBeNull()
   })

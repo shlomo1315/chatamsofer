@@ -21,7 +21,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
   if (!issue) return NextResponse.json({ error: 'הגיליון לא נמצא' }, { status: 404 })
   // עריכה מותרת בכל שלב (טיוטה, מתוזמן, נשלח), כדי שאפשר יהיה לתקן נושא וכל דבר אחר.
   // רק בזמן שהמנות יוצאות חוסמים, כדי שלא יצאו מיילים בשתי גרסאות שונות.
-  if (issue.status === 'sending') return NextResponse.json({ error: 'הגיליון נשלח כרגע. אפשר לערוך שוב כשהשליחה תסתיים.' }, { status: 409 })
+  if (issue.status === 'sending' || issue.status === 'paused') return NextResponse.json({ error: 'הגיליון נשלח כרגע (או שהשליחה עצורה). אפשר לערוך שוב כשהשליחה תסתיים.' }, { status: 409 })
 
   const body = await request.json().catch(() => ({})) as Record<string, unknown>
   const patch = {
@@ -34,7 +34,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
     design: body.design !== undefined ? normalizeDesign(body.design) : normalizeDesign(issue.design),
     updated_at: new Date().toISOString(),
   }
-  const { data, error } = await db.from('gilyonot_issues').update(patch).eq('id', issue.id).neq('status', 'sending').select('id').maybeSingle()
+  const { data, error } = await db.from('gilyonot_issues').update(patch).eq('id', issue.id).neq('status', 'paused').neq('status', 'sending').select('id').maybeSingle()
   if (error) return NextResponse.json({ error: 'השמירה נכשלה' }, { status: 500 })
   if (!data) return NextResponse.json({ error: 'הגיליון נשלח כרגע. אפשר לערוך שוב כשהשליחה תסתיים.' }, { status: 409 })
   return NextResponse.json({ ok: true })

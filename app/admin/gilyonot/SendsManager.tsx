@@ -125,6 +125,7 @@ const TONE: Record<IssueView['status'], { label: string; tone: Tone }> = {
   draft: { label: 'טיוטה', tone: 'amber' },
   scheduled: { label: 'מתוזמן', tone: 'navy' },
   sending: { label: 'בשליחה', tone: 'sky' },
+  paused: { label: 'עצור', tone: 'rose' },
   sent: { label: 'נשלח', tone: 'green' },
 }
 
@@ -135,7 +136,7 @@ export function SendsManager({ rows }: { rows: IssueView[] }) {
   const [openId, setOpenId] = useState<string | null>(null)
   if (!list.length) return <Card><div className="p-8 text-center text-sm text-slate-500">עוד לא נשלח או תוזמן אף גיליון.</div></Card>
   // שליחה חיה: הגיליון שבשליחה עכשיו, ואם אין, האחרון שנשלח
-  const liveId = (list.find(r => r.status === 'sending') ?? list.find(r => r.status === 'sent'))?.id
+  const liveId = (list.find(r => r.status === 'sending' || r.status === 'paused') ?? list.find(r => r.status === 'sent'))?.id
 
   return (
     <div className="space-y-4">
