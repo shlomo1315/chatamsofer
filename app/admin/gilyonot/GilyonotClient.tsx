@@ -43,7 +43,7 @@ export interface IssueView {
   file2_size?: number | null
   /** הקובץ שנשלח הוא הגרסה המכווצת */
   compressed: boolean
-  status: 'draft' | 'scheduled' | 'sending' | 'sent'
+  status: 'draft' | 'scheduled' | 'sending' | 'paused' | 'sent'
   scheduled_at?: string | null
   schedule_error?: string | null
   total_count: number | null
@@ -152,7 +152,7 @@ function Overview({ counts, issues }: { counts: { active: number; recent: number
       <OverviewTile
         label="גיליון אחרון"
         value={lastSent ? `פרשת ${lastSent.parasha}` : '—'}
-        sub={lastSent ? (lastSent.status === 'sending' ? 'בשליחה עכשיו' : `נשלח ${fmtDate(lastSent.completed_at ?? lastSent.started_at)}`) : 'עוד לא נשלח גיליון'}
+        sub={lastSent ? (lastSent.status === 'sending' ? 'בשליחה עכשיו' : lastSent.status === 'paused' ? 'השליחה עצורה' : `נשלח ${fmtDate(lastSent.completed_at ?? lastSent.started_at)}`) : 'עוד לא נשלח גיליון'}
       />
       <OverviewTile
         label={draft ? 'ממתין לשליחה' : 'פתחו את האחרון'}
@@ -479,6 +479,7 @@ const STATUS: Record<IssueView['status'], { label: string; tone: Tone }> = {
   draft: { label: 'טיוטה', tone: 'amber' },
   scheduled: { label: 'מתוזמן', tone: 'navy' },
   sending: { label: 'בשליחה', tone: 'sky' },
+  paused: { label: 'עצור', tone: 'rose' },
   sent: { label: 'נשלח', tone: 'green' },
 }
 

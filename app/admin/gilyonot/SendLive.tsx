@@ -5,7 +5,7 @@
 // נתונים: /api/admin/gilyonot/issues/[id]/live. בזמן שליחה מתעדכן כל 5 שניות, והשעון יורד כל שנייה.
 
 import { useEffect, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Search, OctagonX, Play } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import { pctOfSent, type EngagedPerson, type EngageHour, type LiveGap, type LiveMinute } from '@/lib/gilyonotLive'
 import { RecipientSearch } from './RecipientSearch'
@@ -41,6 +41,23 @@ export function SendLive({ issueId }: { issueId: string }) {
   const [err, setErr] = useState('')
   const [search, setSearch] = useState(false)
   const sending = d?.issue.status === 'sending'
+  const paused = d?.issue.status === 'paused'
+  const [busy, setBusy] = useState(false)
+  const [ctlErr, setCtlErr] = useState('')
+  const [tick, setTick] = useState(0)
+
+  // עצור / המשך: הסטטוס מתעדכן מיד במסך, וה-worker עוצר תוך כ-3 שניות
+  const control = async (stop: boolean) => {
+    setBusy(true); setCtlErr('')
+    try {
+      const res = await fetch(`/api/admin/gilyonot/issues/${issueId}/pause`, { method: stop ? 'POST' : 'DELETE' })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) setCtlErr(j.error || 'הפעולה נכשלה')
+      else setD(prev => prev ? { ...prev, active: stop ? false : prev.active, issue: { ...prev.issue, status: j.status } } : prev)
+    } catch { setCtlErr('הפעולה נכשלה, נסה שוב') }
+    setBusy(false)
+    setTick(t => t + 1)
+  }
 
   useEffect(() => {
     let live = true
@@ -52,13 +69,13 @@ export function SendLive({ issueId }: { issueId: string }) {
         if (!live) return
         if (!res.ok) setErr(j.error || 'הטעינה נכשלה')
         else { setD(j); setAt(Date.now()); setErr('') }
-        if (res.ok && j.issue?.status !== 'sending') return
+        if (res.ok && j.issue?.status !== 'sending' && j.issue?.status !== 'paused') return
       } catch { if (live) setErr('הטעינה נכשלה') }
       if (live) timer = setTimeout(load, POLL_MS)
     }
     load()
     return () => { live = false; clearTimeout(timer) }
-  }, [issueId])
+  }, [issueId, tick])
 
   useEffect(() => {
     if (!sending) return
@@ -71,7 +88,7 @@ export function SendLive({ issueId }: { issueId: string }) {
   const p = d.total ? d.sent / d.total : 0
   const left = d.etaSec !== null ? Math.max(0, d.etaSec - Math.max(0, now - at) / 1000) : null
   const endIso = left !== null ? new Date(now + left * 1000).toISOString() : d.issue.completed_at
-  const stopped = sending && !d.active && d.pending > 0
+  const stopped = (sending && !d.active && d.pending > 0) || paused
   const max = Math.max(1, ...d.minutes.map(m => m.count))
   const lastGap = d.gaps.at(-1)
   const ceiling = d.ceiling || 1
@@ -111,8 +128,17 @@ export function SendLive({ issueId }: { issueId: string }) {
         <div style={{ position: 'relative', zIndex: 1 }}>
           {d.active
             ? <span className={s.live}><span className={s.dot} />שולח עכשיו</span>
-            : <span className={s.live} style={stopped ? { background: '#ef444422', color: '#f87171' } : undefined}>{stopped ? 'השליחה עצורה' : d.issue.status === 'sent' ? 'השליחה הסתיימה' : 'ממתין לשליחה'}</span>}
-          <h2 className={s.h2}>{d.issue.status === 'sent' ? 'השליחה הסתיימה' : left !== null ? <>נותרו <span className={s.num}>{clock(left)}</span> שעות</> : 'אין קצב לחשב זמן סיום'}</h2>
+            : <span className={s.live} style={stopped || paused ? { background: '#ef444422', color: '#f87171' } : undefined}>{paused ? 'השליחה נעצרה ידנית' : stopped ? 'השליחה עצורה' : d.issue.status === 'sent' ? 'השליחה הסתיימה' : 'ממתין לשליחה'}</span>}
+          {(sending || paused) && (
+            <div className={s.ctl}>
+              {sending
+                ? <button type="button" className={s.stop} disabled={busy} onClick={() => void control(true)}><OctagonX size={18} aria-hidden />{busy ? 'עוצר...' : 'עצור שליחה'}</button>
+                : <button type="button" className={s.resume} disabled={busy} onClick={() => void control(false)}><Play size={18} aria-hidden />{busy ? 'ממשיך...' : 'המשך שליחה'}</button>}
+              {paused && !ctlErr && <span style={{ fontSize: 13, color: '#b9c1d4' }}>{f(d.pending)} ממתינים. ההמשך יוצא מהנמען הבא, בלי כפילות.</span>}
+              {ctlErr && <span className={s.ctlErr} role="alert">{ctlErr}</span>}
+            </div>
+          )}
+          <h2 className={s.h2}>{d.issue.status === 'sent' ? 'השליחה הסתיימה' : paused ? 'השליחה עצורה' : left !== null ? <>נותרו <span className={s.num}>{clock(left)}</span> שעות</> : 'אין קצב לחשב זמן סיום'}</h2>
           <div style={{ color: '#b9c1d4', fontSize: 14 }}>
             {d.issue.status === 'sent' ? 'הסתיימה ב-' : 'צפי סיום: '}<b style={{ color: '#fff' }} className={s.num}>{hm(endIso)}</b>
           </div>

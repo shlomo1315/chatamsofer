@@ -53,6 +53,7 @@ const isRateLimit = (e: unknown) => {
 }
 /** מגבלת Resend: 40MB למייל אחרי קידוד base64 (גדל ב-33%) */
 export const RESEND_MAX_BYTES = 40 * 1024 * 1024
+const PAUSE_CHECK_MS = 3000
 const LOCK_KEY = 771122335 // שונה מהניוזלטר (771122334)
 const PAGE = 1000
 
@@ -108,7 +109,8 @@ export interface IssueRow {
   file2_name?: string | null
   /** סומן "יש היכלות חדש": חובה קובץ חדש לפני שמירה ושליחה */
   heichalot_new?: boolean | null
-  status: 'draft' | 'scheduled' | 'sending' | 'sent'
+  /** paused = "עצור שליחה" במסך החי: ה-worker מפסיק תוך כ-3 שניות וממשיך מהנמען הבא אחרי "המשך" */
+  status: 'draft' | 'scheduled' | 'sending' | 'paused' | 'sent'
   /** 'attachment' = קובץ מצורף במייל (ברירת מחדל, אין נתוני הורדות); 'link' = גיליונות שנשלחו עם קישור הורדה שנספר */
   delivery_mode?: 'link' | 'attachment'
 }
@@ -400,8 +402,19 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
   // הצרופות נקבעות פעם אחת לסבב. כישלון בקישור מעביר את שאר הסבב ל-inline.
   let atts: MailAttachment[] | null = null
   let urlFailed = false
+  // עצירה מיידית: הסטטוס נבדק במסד כל 3 שניות. אחרי "עצור שליחה" לא נלקח אף נמען חדש;
+  // רק המיילים שכבר בדרך (עד כמה בודדים) מסתיימים ומסומנים.
+  let paused = false, checkedAt = 0
+  const isPaused = async () => {
+    if (paused || Date.now() - checkedAt < PAUSE_CHECK_MS) return paused
+    checkedAt = Date.now()
+    const { data } = await db.from('gilyonot_issues').select('status').eq('id', issue.id).limit(1)
+    const st = (data as { status?: string }[] | null)?.[0]?.status
+    if (st && st !== 'sending') paused = true
+    return paused
+  }
 
-  while (Date.now() < deadline && !stopping) {
+  while (Date.now() < deadline && !stopping && !(await isPaused())) {
     await renewLock(db)
     const { data, error: batchErr } = await db.from('gilyonot_deliveries')
       .select('id, email, token, attempts, gilyonot_subscribers(full_name, token, status)')
@@ -483,7 +496,7 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
     // צרופה בקישור לא תופסת זיכרון בשרת; אחרי מעבר ל-inline הגבול יורד לפי גודל הקבצים
     const maxInFlight = () => inFlightLimit(atts!.reduce((n, a) => n + ('content' in a ? a.content.length : 0), 0))
     let renewedAt = Date.now()
-    for (let i = 0; i < batch.length && Date.now() < deadline && !hadFailure && !stopping; i += RATE_PER_SEC) {
+    for (let i = 0; i < batch.length && Date.now() < deadline && !hadFailure && !stopping && !(await isPaused()); i += RATE_PER_SEC) {
       const startedAt = Date.now()
       for (const d of batch.slice(i, i + RATE_PER_SEC)) {
         // הגבול נבדק לפני כל מייל, אחרת קצב גבוה (GILYONOT_RATE_PER_SEC) מוסיף מנה שלמה מעל הגבול

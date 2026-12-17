@@ -69,3 +69,11 @@
 .pager button{border:1px solid #e6dccd;background:#fff;border-radius:9px;padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}.pager button:disabled{opacity:.4;cursor:default}
 @media(max-width:820px){.hero{grid-template-columns:1fr;justify-items:center}.wide{grid-column:auto}.tableWrap{max-height:60vh}.kp{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.title{font-size:26px}}
 @media(prefers-reduced-motion:reduce){.dot,.feed li{animation:none}.ring svg circle,.gauge i{transition:none}}
+/* עצירת שליחה מיידית: אדום בולט בזמן שליחה, ירוק להמשך */
+.ctl{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 4px}
+.stop,.resume{border:0;border-radius:12px;padding:10px 20px;font:inherit;font-size:15px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:8px;min-height:44px}
+.stop{background:#dc2626;color:#fff;box-shadow:0 0 0 3px #dc262633}.stop:hover{background:#b91c1c}
+.resume{background:#16a34a;color:#fff}.resume:hover{background:#15803d}
+.stop:disabled,.resume:disabled{opacity:.6;cursor:default}
+.stop:focus-visible,.resume:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.ctlErr{color:#fca5a5;font-size:13px}
