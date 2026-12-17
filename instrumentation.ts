@@ -465,6 +465,19 @@ export async function register() {
     setTimeout(() => { void tickGilyonot(); setInterval(() => { void tickGilyonot() }, MINUTE_MS) }, INITIAL_DELAY_MS)
     console.log('[gilyonot] sender started (every 1m)')
 
+    // שומר: גיליון שנתקע 5 דקות או נסגר עם ממתינים ⇒ ניסיון חוזר + מייל התראה (lib/gilyonotWatchdog.ts)
+    let watchdogBusy = false
+    const tickGilyonotWatchdog = async () => {
+      if (watchdogBusy) return
+      watchdogBusy = true
+      try {
+        const { runGilyonotWatchdog } = await import('@/lib/gilyonotWatchdog')
+        await runGilyonotWatchdog()
+      } catch (err) { console.error('[gilyonot-watchdog] tick failed', err) }
+      finally { watchdogBusy = false }
+    }
+    setTimeout(() => { void tickGilyonotWatchdog(); setInterval(() => { void tickGilyonotWatchdog() }, MINUTE_MS) }, INITIAL_DELAY_MS + 30_000)
+
     // משיכת נרשמים מטופס הגיליונות בנדרים פלוס, כל לילה ב-02:00 שעון ישראל (lib/gilyonotNedarimPull.ts).
     // בודק כל 20 דקות מה השעה בישראל, ולכן לא תלוי באזור הזמן של השרת.
     // בלי הגדרות במסך הניהול — לא עושה כלום.
