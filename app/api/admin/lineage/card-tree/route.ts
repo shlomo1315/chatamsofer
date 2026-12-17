@@ -34,8 +34,24 @@ export async function GET(request: NextRequest) {
     return rows
   })
 
+  // 🔴 17.12 — סדר קבוע (לפי מזהה): המטמון שונה בין שרתים ובין רענונים, והקליק
+  // הימני בכרטסת מזהה צומת לפי האינדקס שלו. כך האינדקס מצביע על אותו צומת בכל שרת.
+  rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   const idx = new Map<string, number>()
   rows.forEach((n, i) => idx.set(n.id, i))
+
+  // ?at=<אינדקס>&name=&gen=&pname= — המזהה של צומת שנבחר בכרטסת (קליק ימני).
+  // השם, הדור ושם האב חייבים להתאים; אחרת העץ השתנה מאז שנטען (409).
+  const at = request.nextUrl.searchParams.get('at')
+  if (at != null) {
+    const n = rows[Number(at)]
+    const sp = request.nextUrl.searchParams
+    const parent = n?.parent_id ? rows[idx.get(n.parent_id) ?? -1] : undefined
+    if (!n || n.name !== sp.get('name') || String(n.generation) !== sp.get('gen') || (parent?.name ?? '') !== (sp.get('pname') ?? '')) {
+      return NextResponse.json({ error: 'העץ התעדכן מאז שנטען. טוען מחדש, נסו שוב' }, { status: 409, headers: NO_STORE })
+    }
+    return NextResponse.json({ id: n.id }, { headers: NO_STORE })
+  }
   const data = rows.map(n => [
     n.parent_id ? (idx.get(n.parent_id) ?? -1) : -1,
     n.generation,

@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import v from './LineageChainView.module.css'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -54,8 +54,10 @@ export const fullName = (n: string) => /^מרן החתם סופר/.test(n.trim()
 const SELF_TAG = 'הנרשם · הכרטסת הזאת'
 
 export default function LineageChainView({
-  gens, markSelf = true, onPick, selectedGen, title, hint, action, aside, after, editing, className, children,
+  gens, markSelf = true, onPick, onContext, selectedGen, title, hint, action, aside, after, editing, className, children,
 }: {
+  /** קליק ימני על דור (בכרטסת: תפריט אשר/דחה/החזר לממתין). */
+  onContext?: (generation: number, e: MouseEvent) => void
   gens: ChainViewGen[]
   /** הדור האחרון הוא הנרשם — מודגש, "הנרשם · הכרטסת הזאת". */
   markSelf?: boolean
@@ -107,7 +109,8 @@ export default function LineageChainView({
       </>
     )
     return onPick
-      ? <button key={`${g.generation}-${i}`} data-row="" type="button" className={cls} onClick={() => onPick(g.generation)}>{body}</button>
+      ? <button key={`${g.generation}-${i}`} data-row="" type="button" className={cls} onClick={() => onPick(g.generation)}
+          onContextMenu={onContext ? e => onContext(g.generation, e) : undefined}>{body}</button>
       : <div key={`${g.generation}-${i}`} data-row="" className={cls}>{body}</div>
   })
 
@@ -134,7 +137,8 @@ export default function LineageChainView({
           </>
         )
         return onPick
-          ? <button key={`${g.generation}-${i}`} type="button" title={`${g.name} · לחצו לפתיחת העץ בדור ${g.generation}`} className={cls} onClick={() => onPick(g.generation)}>{body}</button>
+          ? <button key={`${g.generation}-${i}`} type="button" title={`${g.name} · לחצו לפתיחת העץ בדור ${g.generation}`} className={cls} onClick={() => onPick(g.generation)}
+              onContextMenu={onContext ? e => onContext(g.generation, e) : undefined}>{body}</button>
           : <div key={`${g.generation}-${i}`} title={`דור ${g.generation} · ${g.name}`} className={cls}>{body}</div>
       })}
     </div>

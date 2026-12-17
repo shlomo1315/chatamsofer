@@ -347,6 +347,35 @@ export default function NewTreePage() {
       await approved(id, j as ApproveResult)
     } catch { setBusy(false); setApproveDlg({ id, accept: [] }) }
   }
+  // 🔓 17.12 (שלמה): "אשר" גם על דור שנדחה (גם אוטומטית) או שאב בשרשרת שלו נדחה.
+  // מבטלים את הדחיות בשרשרת מלמעלה למטה (= "החזר לממתין", שמחזיר גם את המשפחות
+  // שנפסלו איתן), ואז פותחים את חלונית האישור הרגילה — שמחשבת מחדש בשרת.
+  async function approveAny(id: string) {
+    const n = byId.get(id)
+    if (!n) return
+    const p = planSmartApproval(nodes, id, notDup, { isAdmin })
+    const rej = p.rejected.length ? p.rejected : n.status === 'rejected' ? [{ id: n.id, name: n.name }] : []
+    if (!rej.length) { void approve(id); return }
+    const top = byId.get(rej[0].id)
+    const who = rej[0].id === id ? short(n.name) : `${short(rej[0].name)} (אב בשרשרת)`
+    if (!window.confirm(`${who} נדחה${top?.rejection_reason ? `: ${top.rejection_reason}` : ''}.\nלבטל את הדחייה ולאשר?`)) return
+    setBusy(true)
+    try {
+      for (const r of rej) {
+        const res = await fetch('/api/admin/lineage/new-tree', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'pending', nodeId: r.id }),
+        })
+        // 409 "כבר ממתין" — חזר כבר עם דור שמעליו. כל שגיאה אחרת עוצרת.
+        if (!res.ok && res.status !== 409) {
+          const j = await res.json().catch(() => null) as { error?: string } | null
+          toast(j?.error ?? 'ביטול הדחייה נכשל', { err: true }); await load(); return
+        }
+      }
+    } catch { toast('שגיאת רשת', { err: true }); return } finally { setBusy(false) }
+    await load()
+    setApproveDlg({ id, accept: [] })
+  }
   async function approved(id: string, r: ApproveResult) {
     setApproveDlg(null)
     if (r.already) { toast('כבר מאושר'); return }
@@ -511,7 +540,7 @@ export default function NewTreePage() {
       else if (e.key === 'ArrowUp' && cur.parent_id) pick(cur.parent_id)
       else if (e.key === 'ArrowDown' && kids.length) pick(kids[0].id)
       else if (e.code === 'KeyN') goNext()
-      else if (e.code === 'KeyA' && cur.status === 'pending') void approve(cur.id)
+      else if (e.code === 'KeyA' && cur.status !== 'verified') void approveAny(cur.id)
       else if (e.code === 'KeyD' && cur.status !== 'rejected') setDlg({ kind: 'reject', id: cur.id, reason: '' })
       else if (e.code === 'KeyM' && cur.parent_id) toggleMark(cur.id)
       else if (e.code === 'KeyW' && cur.parent_id) void loadCands(cur.id)
@@ -601,11 +630,15 @@ export default function NewTreePage() {
       onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation(),
       'aria-label': `פתיחת הכרטסת של ${short(n.name)}`,
     }
-    if (where === 'chip') return <a className="kb kb-cc" {...common}>רשום{many ? ` · ${list.length}` : ''}</a>
+    // 🔴 17.12 — המשפחות כאן הן אלה ש*רשומות תחתיו* (lineage_node_id = הצומת הזה):
+    // הנרשם הוא דור אחד מתחתיו, לרוב בנו. בלי השם זה נראה כאילו הכפתור פותח "משפחה אחרת".
+    const below = `דור ${n.generation + 1}`
+    const title = many ? `${list.length} משפחות רשומות תחתיו (${below})` : `משפחת ${list[0].name} · רשומה תחתיו (${below})`
+    if (where === 'chip') return <a className="kb kb-cc" {...common} title={title}>רשום{many ? ` · ${list.length}` : ''}</a>
     return (
-      <a className="kb kb-c" {...common}>
+      <a className="kb kb-c" {...common} title={title}>
         <CardIco k="card" />
-        <span>{many ? `${list.length} משפחות רשומות` : 'משפחה רשומה'}{where === 'me' && !many ? ' · כרטסת פעילה' : ''}</span>
+        <span>{many ? `${list.length} משפחות רשומות תחתיו` : `משפחת ${list[0].name} · רשומה תחתיו`}</span>
         <span className="go">{where === 'me' ? 'פתיחה ←' : 'כרטסת ←'}</span>
       </a>
     )
@@ -985,7 +1018,7 @@ export default function NewTreePage() {
     const s = cur.status
     const upWait = plan.steps.filter(x => x.id !== cur.id).length
     const blocked = plan.rejected.length > 0
-    const canOk = s === 'pending' && !blocked && plan.steps.length > 0
+    const canOk = s !== 'verified' && plan.steps.length > 0
     const why = s === 'pending' && blocked ? 'אב בשרשרת נדחה' : ''
     return (
       <div className="dock" role="toolbar" aria-label="פעולות">
@@ -996,13 +1029,16 @@ export default function NewTreePage() {
           <span className="keys"><span><kbd>A</kbd>אשר</span><span><kbd>D</kbd>דחה</span><span><kbd>N</kbd>הבא</span><span><kbd>→ ←</kbd>אחים</span><span><kbd>/</kbd>חיפוש</span></span>
         </div>
         <div className="drow">
-          {s === 'pending'
-            ? <button className="db ok" disabled={busy || !canOk} title="אשר (A)" onClick={() => void approve(cur.id)}>
+          {s !== 'verified' && (
+            <button className="db ok" disabled={busy || !canOk} title={blocked || s === 'rejected' ? 'מבטל את הדחייה ומאשר (A)' : 'אשר (A)'} onClick={() => void approveAny(cur.id)}>
               <Ico k="ok" />אשר{upWait > 0 && <small>ועוד {ancestorsWord(upWait)}</small>}
             </button>
-            : <button className="db" disabled={busy || !planNewTreePending(nodes, cur.id).length} title="החזר לממתין (U)" onClick={() => void pending(cur.id)}>
+          )}
+          {s !== 'pending' && (
+            <button className="db" disabled={busy || !planNewTreePending(nodes, cur.id).length} title="החזר לממתין (U)" onClick={() => void pending(cur.id)}>
               <Ico k="un" />החזר לממתין
-            </button>}
+            </button>
+          )}
           <button className="db no" disabled={busy || s === 'rejected'} title="דחה (D)" onClick={() => setDlg({ kind: 'reject', id: cur.id, reason: '' })}><Ico k="no" />דחה</button>
           <span className="dsep" />
           <button className="db mg" disabled={busy || !cur.parent_id} title="סמן למיזוג (M)" onClick={() => toggleMark(cur.id)}><Ico k="mg" />מיזוג</button>
@@ -1025,7 +1061,7 @@ export default function NewTreePage() {
     if (!n) return null
     const p = planSmartApproval(nodes, n.id, notDup, { isAdmin })
     const up = p.steps.filter(x => x.id !== n.id).length
-    const canApprove = n.status === 'pending' && !p.rejected.length && p.steps.length > 0
+    const canApprove = n.status !== 'verified' && p.steps.length > 0
     const canPending = planNewTreePending(nodes, n.id).length > 0
     const marked = !!merge && merge.ids.has(n.id)
     return (
@@ -1039,8 +1075,8 @@ export default function NewTreePage() {
           if (!el.contains(document.activeElement)) (el.querySelector('button:not(:disabled)') as HTMLButtonElement | null)?.focus()
         }}>
         <div className="ch"><bdi className={`t-${stOf(n.status)}`}>{short(n.name)}</bdi><small>דור {n.generation} · {ST[stOf(n.status)]} · {fmt(idx.desc.get(n.id) ?? 0)} צאצאים</small></div>
-        <button role="menuitem" className="x-ok" disabled={busy || !canApprove} onClick={() => { setMenu(null); void approve(n.id) }}>
-          <i>✓</i>אשר{up > 0 ? ` (ועוד ${ancestorsWord(up)})` : ''}
+        <button role="menuitem" className="x-ok" disabled={busy || !canApprove} onClick={() => { setMenu(null); void approveAny(n.id) }}>
+          <i>✓</i>{n.status === 'rejected' || p.rejected.length ? 'בטל דחייה ואשר' : 'אשר'}{up > 0 ? ` (ועוד ${ancestorsWord(up)})` : ''}
         </button>
         <button role="menuitem" className="x-no" disabled={busy || n.status === 'rejected'} onClick={() => { setMenu(null); setDlg({ kind: 'reject', id: n.id, reason: '' }) }}>
           <i>✕</i>דחה, וכל מי שתחתיו נפסל

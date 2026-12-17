@@ -1,9 +1,10 @@
 'use client'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
-import { ApproveLineageDialog, approveSummary } from '@/components/lineage/ApproveLineageDialog'
+import { ApproveLineageDialog, approveSummary, type ApproveStart } from '@/components/lineage/ApproveLineageDialog'
+import { useCan } from '@/components/StaffPermissions'
 import { genColor, asGenStatus } from '@/lib/lineageDeviation'
 import LineageChainView, { fullName } from '@/components/lineage/LineageChainView'
 import type { ChainGen } from './LineageChainChips'
@@ -75,7 +76,11 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
   const [openRows, setOpenRows] = useState<Set<number>>(new Set())
   const [showSibs, setShowSibs] = useState(true)
   const [hov, setHov] = useState<{ row: number; i: number } | null>(null)
-  const [approveGen, setApproveGen] = useState<number | null>(null)
+  const [approveStart, setApproveStart] = useState<ApproveStart | null>(null)
+  // 🖱️ 17.12 — קליק ימני על דור: אשר / דחה / החזר לממתין (כמו בעץ הדורות החדש).
+  const [menu, setMenu] = useState<{ i: number | null; gen: number | null; x: number; y: number } | null>(null)
+  const [rej, setRej] = useState<{ i: number; reason: string } | null>(null)
+  const canEdit = useCan('lineage', 'edit')
   const [saving, setSaving] = useState(false)
 
   const sorted = useMemo(() => [...gens].sort((a, b) => a.generation - b.generation), [gens])
@@ -119,23 +124,104 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
   const go = (i: number) => { setCur(i); setSelGen(null); setMoreK(24) }
   const goScroll = (i: number) => { go(i); document.getElementById('lc-tree')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 
-  // החזרת דור לממתין — בעץ עצמו (אותה פעולה כמו בעץ הדורות החדש).
-  const returnPending = async (g: number, name: string) => {
-    if (!window.confirm(`להחזיר את ${name} (דור ${g}) לממתין בעץ הדורות?
-מאושרים שמתחתיו יחזרו גם הם לממתין. דורות מהקובץ המאושר לא יורדים.`)) return
+  useEffect(() => {
+    if (!menu) return
+    const close = () => setMenu(null)
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null) }
+    window.addEventListener('click', close); window.addEventListener('scroll', close, true); window.addEventListener('resize', close)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('click', close); window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close)
+      window.removeEventListener('keydown', key)
+    }
+  }, [menu])
+
+  const reload = () => { setReloadKey(k => k + 1); router.refresh() }
+
+  // המזהה של צומת בעץ (העץ נשלח בלי מזהים) — השרת מאמת שם, דור ושם אב.
+  const resolveId = async (i: number): Promise<string | null> => {
+    if (!tree) return null
+    const p = tree.P[i]
+    const q = new URLSearchParams({ at: String(i), name: tree.NM[i], gen: String(tree.G[i]), pname: p >= 0 ? tree.NM[p] : '' })
+    const r = await fetch(`/api/admin/lineage/card-tree?${q}`, { cache: 'no-store' })
+    const j = await r.json().catch(() => null) as { id?: string; error?: string } | null
+    if (!r.ok || !j?.id) { toast.error(j?.error ?? 'הדור לא נמצא בעץ'); setReloadKey(k => k + 1); return null }
+    return j.id
+  }
+  const postTree = async (body: object) => {
+    const r = await fetch('/api/admin/lineage/new-tree', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })
+    const j = await r.json().catch(() => null) as { error?: string; ids?: string[]; keptProtected?: number } | null
+    return { ok: r.ok, status: r.status, j }
+  }
+
+  const openMenu = (e: MouseEvent, i: number | null, gen: number | null = null) => {
+    e.preventDefault(); e.stopPropagation()
+    setMenu({ i, gen, x: e.clientX, y: e.clientY })
+  }
+  const ctxGen = (g: number, e: MouseEvent) => {
+    const n = nodeAtGen(g)
+    openMenu(e, n ?? (g === selfGen && selfIsNode && tree && tree.me >= 0 ? tree.me : null), g)
+  }
+
+  // אישור. דור שנדחה (גם אוטומטית), או שאב שלו נדחה: קודם מבטלים את הדחיות בשרשרת
+  // מלמעלה למטה ("החזר לממתין", שמחזיר גם את המשפחות שנפסלו), ואז האישור הרגיל.
+  // דור בשרשרת המשפחה — לפי הכרטסת והדור (כמו "אשר דור זה"); אחר — לפי הצומת.
+  const approveAt = async (i: number) => {
+    if (!tree) return
+    const up: number[] = []
+    for (let x = i, g = 0; x >= 0 && g < 60; x = tree.P[x], g++) if (tree.S[x] === 2) up.unshift(x)
+    if (up.length) {
+      const top = up[0]
+      const who = top === i ? fullName(tree.NM[i]) : `${fullName(tree.NM[top])} (אב בשרשרת)`
+      if (!window.confirm(`${who} נדחה.\nלבטל את הדחייה ולאשר?`)) return
+    }
     setSaving(true)
     try {
-      const pv = await fetch(`/api/admin/lineage/approve-unified?beneficiaryId=${encodeURIComponent(beneficiaryId)}&generation=${g}`, { cache: 'no-store' })
-      const pj = await pv.json().catch(() => null) as { startId?: string | null } | null
-      if (!pj?.startId) { toast.error('הדור לא נמצא בעץ'); return }
-      const r = await fetch('/api/admin/lineage/new-tree', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'pending', nodeId: pj.startId }),
-      })
-      const j = await r.json().catch(() => null) as { error?: string; keptProtected?: number } | null
-      if (!r.ok) { toast.error(j?.error ?? 'הפעולה נכשלה'); return }
-      toast.success(j?.keptProtected ? `${name} חזר לממתין. ${j.keptProtected} דורות מהקובץ המאושר נשארו מאושרים` : `${name} חזר לממתין`)
-      setReloadKey(k => k + 1); router.refresh()
+      for (const x of up) {
+        const id = await resolveId(x)
+        if (!id) return
+        const r = await postTree({ action: 'pending', nodeId: id })
+        // 409 "כבר ממתין" — חזר כבר עם דור שמעליו.
+        if (!r.ok && r.status !== 409) { toast.error(r.j?.error ?? 'ביטול הדחייה נכשל'); reload(); return }
+      }
+      if (ONP.has(i) && tree.G[i] > 1) setApproveStart({ beneficiaryId, generation: tree.G[i] })
+      else { const id = await resolveId(i); if (id) setApproveStart({ nodeId: id }) }
+      if (up.length) setReloadKey(k => k + 1)
+    } catch { toast.error('שגיאת רשת') } finally { setSaving(false) }
+  }
+
+  const doReject = async () => {
+    if (!tree || !rej || !rej.reason.trim()) return
+    const name = fullName(tree.NM[rej.i])
+    setSaving(true)
+    try {
+      const id = await resolveId(rej.i)
+      if (!id) return
+      const r = await postTree({ action: 'reject', nodeId: id, reason: rej.reason.trim() })
+      if (!r.ok) { toast.error(r.j?.error ?? 'הדחייה נכשלה'); return }
+      const d = Math.max((r.j?.ids?.length ?? 1) - 1, 0)
+      toast.success(`נדחה ${name}${d ? ` ו-${fmt(d)} צאצאים` : ''}`)
+      setRej(null); reload()
+    } catch { toast.error('שגיאת רשת') } finally { setSaving(false) }
+  }
+
+  // החזרת דור לממתין — בעץ עצמו (אותה פעולה כמו בעץ הדורות החדש).
+  const returnPending = async (i: number) => {
+    if (!tree) return
+    const name = fullName(tree.NM[i])
+    if (!window.confirm(tree.S[i] === 2
+      ? `להחזיר את ${name} (דור ${tree.G[i]}) לממתין?\nהדחייה מתבטלת גם לדורות שנדחו איתו.`
+      : `להחזיר את ${name} (דור ${tree.G[i]}) לממתין בעץ הדורות?\nמאושרים שמתחתיו יחזרו גם הם לממתין. דורות מהקובץ המאושר לא יורדים.`)) return
+    setSaving(true)
+    try {
+      const id = await resolveId(i)
+      if (!id) return
+      const r = await postTree({ action: 'pending', nodeId: id })
+      if (!r.ok) { toast.error(r.j?.error ?? 'הפעולה נכשלה'); return }
+      toast.success(r.j?.keptProtected ? `${name} חזר לממתין. ${r.j.keptProtected} דורות מהקובץ המאושר נשארו מאושרים` : `${name} חזר לממתין`)
+      reload()
     } catch { toast.error('שגיאת רשת') } finally { setSaving(false) }
   }
 
@@ -158,7 +244,7 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
     const kids = K[i].slice().sort((a, b) => Number(ONP.has(b)) - Number(ONP.has(a)))
     const tone = (x: number) => TONE[S[x]]
     const node = (x: number, me = false) => (
-      <button key={x} type="button" onClick={() => go(x)} className={cx(s.nd, s[tone(x)], me && s.me, ONP.has(x) && s.op)}>
+      <button key={x} type="button" onClick={() => go(x)} onContextMenu={e => openMenu(e, x)} className={cx(s.nd, s[tone(x)], me && s.me, ONP.has(x) && s.op)}>
         <span className={s.ndT}>
           <span className={cx(s.ndN, !me && T[tone(x)])}>{fullName(NM[x])}</span>
           <span className={s.ndX}>דור {G[x]}{R[x] === 2 ? ' · חתן' : ''}{K[x].length ? ` · ${fmt(K[x].length)} ילדים` : ''}</span>
@@ -170,23 +256,23 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
       </button>
     )
     const chip = (x: number) => (
-      <button key={x} type="button" title={ST[S[x]]} onClick={() => go(x)} className={cx(s.tc, T[tone(x)], ONP.has(x) && s.op)}>{fullName(NM[x])}</button>
+      <button key={x} type="button" title={ST[S[x]]} onClick={() => go(x)} onContextMenu={e => openMenu(e, x)} className={cx(s.tc, T[tone(x)], ONP.has(x) && s.op)}>{fullName(NM[x])}</button>
     )
     const onChain = ONP.has(i) && G[i] > 1
     treeBody = (
       <>
         <div className={s.th}>
           <span className={cx(s.gtag, s.num)}>דור {G[i]}</span>
-          <h2 className={T[tone(i)]}>{fullName(NM[i])}</h2>
+          <h2 className={T[tone(i)]} onContextMenu={e => openMenu(e, i)}>{fullName(NM[i])}</h2>
           <span className={s.acts}>
-            {onChain && S[i] !== 1 && <button type="button" className={s.okBtn} disabled={saving} onClick={() => setApproveGen(G[i])}>אשר דור זה</button>}
-            {onChain && S[i] === 1 && <button type="button" className={s.ghost} disabled={saving} onClick={() => void returnPending(G[i], NM[i])}>{saving ? 'מחזיר…' : 'החזר לממתין'}</button>}
+            {onChain && S[i] !== 1 && <button type="button" className={s.okBtn} disabled={saving} onClick={() => void approveAt(i)}>{S[i] === 2 ? 'בטל דחייה ואשר' : 'אשר דור זה'}</button>}
+            {onChain && S[i] !== 0 && <button type="button" className={s.ghost} disabled={saving} onClick={() => void returnPending(i)}>{saving ? 'מחזיר…' : 'החזר לממתין'}</button>}
             {i !== tree.me && <button type="button" className={s.ghost} onClick={() => go(tree.me)}>חזרה למשפחה הזאת</button>}
           </span>
         </div>
         <div className={s.bc}>
           {path.map((x, k) => (
-            <span key={x}>{k > 0 && '› '}<button type="button" className={T[tone(x)]} onClick={() => go(x)}>{fullName(NM[x])}{isSelfNode(x) ? ' (הנרשם)' : ''}</button></span>
+            <span key={x}>{k > 0 && '› '}<button type="button" className={T[tone(x)]} onClick={() => go(x)} onContextMenu={e => openMenu(e, x)}>{fullName(NM[x])}{isSelfNode(x) ? ' (הנרשם)' : ''}</button></span>
           ))}
         </div>
         {p >= 0 && (
@@ -241,7 +327,7 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
           <div className={s.slb}><b className={s.num}>דור {G[i]}</b><small>{p >= 0 ? `${fmt(all.length)} ענפים` : 'שורש העץ'}</small></div>
           <div className={s.rail}><i className={s[t]} /></div>
           <div>
-            <button type="button" className={cx(s.mc, s[t], i === shown && s.open)} onClick={() => goScroll(i)}>
+            <button type="button" className={cx(s.mc, s[t], i === shown && s.open)} onClick={() => goScroll(i)} onContextMenu={e => openMenu(e, i)}>
               <span className={s.mtop}>
                 <span className={cx(s.mn, T[t])}>{fullName(NM[i])}</span>
                 {R[i] === 2 && <span className={cx(s.chip, s.claw)}>חתן</span>}
@@ -264,7 +350,7 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
                 <div className={s.tl}>ענפים מקבילים בדור {G[i]} ({fmt(sibs.length)}) · המספר = צאצאים</div>
                 <div className={s.pills}>
                   {sibs.slice(0, lim).map(x => (
-                    <button key={x} type="button" title={`${NM[x]} · ${ST[S[x]]}`} onClick={() => goScroll(x)}
+                    <button key={x} type="button" title={`${NM[x]} · ${ST[S[x]]}`} onClick={() => goScroll(x)} onContextMenu={e => openMenu(e, x)}
                       onMouseEnter={() => setHov({ row: k, i: x })} onMouseLeave={() => setHov(null)}
                       className={cx(s.pl, x === shown && s.open, hov?.row === k && hov.i === x && s.hl)}>
                       <i className={s[TONE[S[x]]]} /><span className={T[TONE[S[x]]]}>{fullName(NM[x])}</span><em className={s.num}>{fmt(DESC[x])}</em>
@@ -312,15 +398,67 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
 
   return (
     <>
-      <LineageChainView className={s.lc} gens={chainGens} onPick={pickGen} selectedGen={selectedGen}
-        hint="לחיצה על דור פותחת את העץ באותו דור"
+      <LineageChainView className={s.lc} gens={chainGens} onPick={pickGen} onContext={ctxGen} selectedGen={selectedGen}
+        hint="לחיצה על דור פותחת את העץ באותו דור · קליק ימני: אשר / דחה"
         aside={<section className={cx(s.card, s.tree)} id="lc-tree">{treeBody}</section>}
         after={map} />
       {/* ⚠️ מחוץ לתצוגה: היא container (container-type), ואלמנט fixed בתוכה ממוקם ביחס אליה ולא למסך */}
-      {approveGen != null && (
-        <ApproveLineageDialog start={{ beneficiaryId, generation: approveGen }} from="chip"
-          onClose={() => setApproveGen(null)}
-          onDone={r => { setApproveGen(null); toast.success(approveSummary(r)); setReloadKey(k => k + 1); router.refresh() }} />
+      {approveStart && (
+        <ApproveLineageDialog start={approveStart} from={approveStart.nodeId ? 'card-ctx' : 'chip'}
+          onClose={() => setApproveStart(null)}
+          onDone={r => { setApproveStart(null); toast.success(approveSummary(r)); reload() }} />
+      )}
+      {menu && (() => {
+        const i = menu.i
+        const ok = tree != null && i != null && i >= 0
+        const st = ok ? tree.S[i] : -1
+        const name = ok ? tree.NM[i] : (sorted.find(g => g.generation === menu.gen)?.name ?? '')
+        const gen = ok ? tree.G[i] : menu.gen
+        const root = ok && tree.P[i] < 0
+        const why = !canEdit ? 'אין הרשאת עריכה לעץ הדורות' : undefined
+        return (
+          <div className={s.ctx} role="menu" dir="rtl" onClick={e => e.stopPropagation()} onContextMenu={e => e.preventDefault()}
+            style={{ left: 8, top: 8 }}
+            ref={el => {
+              if (!el) return
+              const r = el.getBoundingClientRect()
+              el.style.left = `${Math.max(8, Math.min(menu.x - r.width, window.innerWidth - r.width - 8))}px`
+              el.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - r.height - 8))}px`
+            }}>
+            <div className={s.ctxH}><b className={ok ? T[TONE[st]] : undefined}>{name ? fullName(name) : 'דור'}</b><small>דור {gen ?? '?'}{ok ? ` · ${ST[st]}` : ''}</small></div>
+            {!ok ? (
+              <div className={s.ctxNote}>{!nodeId ? 'המשפחה לא משויכת לעץ הדורות.' : !tree ? 'העץ עוד נטען…' : 'הדור הזה עוד לא צומת בעץ, ולכן אין מה לאשר או לדחות בו.'}</div>
+            ) : (
+              <>
+                <button type="button" role="menuitem" className={s.xok} disabled={saving || !canEdit || st === 1 || root} title={why}
+                  onClick={() => { setMenu(null); void approveAt(i) }}><i>✓</i>{st === 2 ? 'בטל דחייה ואשר' : 'אשר'}</button>
+                <button type="button" role="menuitem" className={s.xno} disabled={saving || !canEdit || st === 2 || root} title={why}
+                  onClick={() => { setMenu(null); setRej({ i, reason: '' }) }}><i>✕</i>דחה, וכל מי שתחתיו נפסל</button>
+                <button type="button" role="menuitem" disabled={saving || !canEdit || st === 0} title={why}
+                  onClick={() => { setMenu(null); void returnPending(i) }}><i>↺</i>החזר לממתין</button>
+                <hr />
+                <button type="button" role="menuitem" onClick={() => { setMenu(null); goScroll(i) }}><i>←</i>פתח בעץ</button>
+              </>
+            )}
+          </div>
+        )
+      })()}
+      {rej && tree && (
+        <div className={s.dlgBg} onClick={() => { if (!saving) setRej(null) }}>
+          <div className={s.dlg} role="dialog" aria-modal="true" aria-labelledby="lc-rej-t" dir="rtl" onClick={e => e.stopPropagation()}>
+            <h2 id="lc-rej-t">לדחות את {fullName(tree.NM[rej.i])}?</h2>
+            <p>{tree.DESC[rej.i] ? `גם ${fmt(tree.DESC[rej.i])} הצאצאים שמתחתיו ייפסלו.` : 'אין צאצאים מתחתיו.'} המשפחות שנרשמו תחתיו יראו את הסיבה בכניסה.</p>
+            <label htmlFor="lc-rr">סיבת הדחייה (חובה)</label>
+            <textarea id="lc-rr" maxLength={500} autoFocus placeholder="למשל: לא מופיע בקובץ המאושר" value={rej.reason} disabled={saving}
+              onChange={e => setRej({ ...rej, reason: e.target.value })} />
+            <div className={s.dlgFoot}>
+              <button type="button" className={s.dng} disabled={saving || !rej.reason.trim()} onClick={() => void doReject()}>
+                {saving ? 'דוחה…' : `✕ דחה${tree.DESC[rej.i] ? ' ואת כל צאצאיו' : ''}`}
+              </button>
+              <button type="button" className={s.ghost} disabled={saving} onClick={() => setRej(null)}>ביטול</button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   )
