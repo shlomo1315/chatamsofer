@@ -2,6 +2,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { requireMailAccess, unauthorized } from '@/lib/apiAuth'
 import { filterAccessibleInboundIds } from '@/lib/mailAccess'
+import { isPerUser, setSeen } from '@/lib/mailReadState'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,6 +29,13 @@ export async function POST(request: NextRequest) {
   if (!targets.length) return NextResponse.json({ ok: true, updated: 0 })
 
   const isRead = read === false ? false : true
+  // 🔴 17.12.2026: "נקרא" אישי (lib/mailReadState). מייל חדש — רק אצל המשתמש הזה;
+  // פתיחה אצל מנהל או מזכירה אחרת לא מסמנת אותו כנקרא אצל בעל התיבה.
+  // is_read המשותף ממשיך להתעדכן (= "מישהו פתח") ונשאר הקובע למיילים ישנים.
+  const { data: dated } = await admin.from('inbound_emails').select('id, received_at').in('id', targets)
+  const personal = ((dated ?? []) as { id: string; received_at: string | null }[])
+    .filter(r => isPerUser(r.received_at)).map(r => r.id)
+  if (personal.length && staff.userId) await setSeen(admin, staff.userId, personal, isRead)
   await admin.from('inbound_emails').update({ is_read: isRead }).in('id', targets)
 
   return NextResponse.json({ ok: true, updated: targets.length, is_read: isRead })
