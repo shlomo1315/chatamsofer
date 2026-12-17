@@ -2,6 +2,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { requireMailAccess, unauthorized, allowedMailboxKeys } from '@/lib/apiAuth'
 import { DEPARTMENTS, type DepartmentKey } from '@/lib/departments'
+import { readFor, isPerUser, seenByUser } from '@/lib/mailReadState'
 
 export const dynamic = 'force-dynamic'
 
@@ -140,7 +141,11 @@ export async function GET(request: NextRequest) {
   // השורה ה-51 (אם קיימת) מסמנת שיש עמוד הבא — חותכים אותה ומחזירים hasMore.
   const rows = data ?? []
   const hasMore = rows.length > PAGE_SIZE
-  const messages = rows.slice(0, PAGE_SIZE).map(m => ({
+  // 🔴 17.12.2026: "נקרא" אישי לכל משתמש (lib/mailReadState)
+  const pageRows = rows.slice(0, PAGE_SIZE)
+  const personalIds = pageRows.filter(m => isPerUser(m.received_at)).map(m => m.id as string)
+  const seen = personalIds.length && staff.userId ? await seenByUser(admin, staff.userId, personalIds) : new Set<string>()
+  const messages = pageRows.map(m => ({
     id: m.id,
     threadId: m.id,
     subject: m.subject ?? '',
@@ -150,7 +155,7 @@ export async function GET(request: NextRequest) {
     toEmail: m.to_email,
     snippet: (m.plain_text ?? m.html ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120),
     date: m.received_at,
-    isRead: m.is_read,
+    isRead: readFor(m, seen),
     body: displayBody(m.html, m.plain_text),
     bodyText: (m.plain_text ?? '').trim() || null,
     attachments: m.attachments ?? [],
