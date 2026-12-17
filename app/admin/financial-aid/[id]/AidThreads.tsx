@@ -259,7 +259,8 @@ export default function AidThreads(p: AidThreadsProps) {
     const files = filesOf(m)
     const long = out && m.channel === 'manager' && m.body.length > 400
     const expanded = openLetters[m.id]
-    const who = out ? (m.sender_name || 'מחלקת סיוע') : isMgr ? 'הגורם המאשר' : (m.sender_name || p.applicantName || 'המבקש')
+    // 18.12.2026: הודעה יוצאת מוצגת בשם "המזכירות", לא בשם איש הצוות ששלח
+    const who = out ? 'המזכירות' : isMgr ? 'הגורם המאשר' : (m.sender_name || p.applicantName || 'המבקש')
     const what = out ? (m.channel === 'manager' ? (long ? `נשלח לגורם המאשר${files.length ? ` · ${files.length} קבצים` : ''}` : 'נשלח למנהל') : 'נשלח במייל') : 'השיב'
     return (
       <div key={m.id} className={`max-w-[88%] rounded-md border border-[#E2DDD2] ${out ? 'self-start border-s-[3px] bg-white' : 'self-end border-e-[3px]'}`}

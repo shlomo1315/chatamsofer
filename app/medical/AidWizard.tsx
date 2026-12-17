@@ -160,6 +160,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
   const [thanksOpen, setThanksOpen] = useState(false)
   // 🔴 13.12.2026: בקשה אחת בשנה — חלונית מסודרת במקום שורת שגיאה
   const [yearBlock, setYearBlock] = useState<AidYearBlock | null>(prefill?.yearBlock ?? null)
+  // 18.12.2026: הודעה שקופצת בכניסה לטופס — מי שקיבל סיוע בשנה האחרונה ייחסם. לא בהזנה במשרד.
+  const [yearNotice, setYearNotice] = useState(!office)
   const [decl, setDecl] = useState(false)
   // לא רשום באיגוד: ת"ז או דרכון, ואימות טלפון ומייל בקוד
   const [idType, setIdType] = useState<DocType>('id')
@@ -891,6 +893,16 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
           <div className="modal-a">
             <button type="button" className="btn pri lg" onClick={() => { setDecl(true); setPrivacy(false); setError('') }}>אישור</button>
             <button type="button" className="btn" onClick={() => setPrivacy(false)}>ביטול</button>
+          </div>
+        </Modal>
+      )}
+
+      {yearNotice && !yearBlock && !done && (
+        <Modal title="שימו לב" onClose={() => setYearNotice(false)}>
+          <p>אין אפשרות להגיש בקשה במערכת למי שכבר קיבל סיוע בשנה האחרונה.</p>
+          <p>המערכת תזהה זאת אוטומטית, והמבקש ייחסם להגשת בקשות בעתיד.</p>
+          <div className="modal-a">
+            <button type="button" className="btn pri lg" autoFocus onClick={() => setYearNotice(false)}>הבנתי</button>
           </div>
         </Modal>
       )}
