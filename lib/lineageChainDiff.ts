@@ -1,3 +1,4 @@
+import { addsSpouseOnly } from './lineageSpouse'
 // ─────────────────────────────────────────────────────────────────────────────
 // השוואת שרשרת הדורות שהמשפחה ביקשה מול השרשרת הרשומה במאגר.
 //
@@ -145,6 +146,12 @@ export function matchChild<T extends { name: string }>(
   const byHusband = siblings.filter(n => husbandName(n.name) === h)
   if (byHusband.length === 1) return { node: byHusband[0], how: 'husband', candidates: byHusband }
   if (byHusband.length > 1) return { node: null, how: 'ambiguous', candidates: byHusband }
+
+  // 🔴 17.12: "משה ושרה כהן" מול הצומת "משה כהן" — הוספת בן/בת זוג בלבד (lib/lineageSpouse).
+  // בלי זה נוצר צומת כפול בכל פעם שמשלימים שם אישה בניסוח "ו<שם>".
+  const bySpouse = siblings.filter(n => addsSpouseOnly(n.name, wanted))
+  if (bySpouse.length === 1) return { node: bySpouse[0], how: 'husband', candidates: bySpouse }
+  if (bySpouse.length > 1) return { node: null, how: 'ambiguous', candidates: bySpouse }
 
   return { node: null, how: 'none', candidates: [] }
 }

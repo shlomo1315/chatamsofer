@@ -16,7 +16,7 @@
 // ⚠️ שינוי בנראות או בהתנהגות — כאן, ב-LineageStairs או ב-LineageBuilder בלבד.
 // מסך שמצייר שרשרת בעצמו חוזר לבעיה.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { GitBranch, Loader2, Lock } from 'lucide-react'
 import { chainFixCss as s } from './LineageChainView'
 import LineageStairs, { type StairGen } from './LineageStairs'
@@ -25,6 +25,14 @@ import { displayChain } from '@/lib/lineageDisplayChain'
 import { prefillForBuilder } from '@/lib/lineageBuilderChain'
 import { rel } from '@/lib/lineageChainEdit'
 import { tooFewMessage } from '@/lib/minGenerations'
+import { spouseGaps, gensText, addsSpouseOnly, type GenColor } from '@/lib/lineageSpouse'
+import { normalizeName } from '@/lib/lineageChainDiff'
+
+// 🔴 17.12 (שלמה, לפי שמרלר ו-y@): חלון בכניסה כשחסר שם בן/בת זוג בדור שאינו מאושר —
+// פעם אחת בכל כניסה (sessionStorage), כדי שלא יחכו לאישור ויגלו תיקון פשוט במייל.
+const SPOUSE_POPUP_KEY = 'lineage-spouse-popup-seen'
+const noopSubscribe = () => () => {}
+const readPopupSeen = () => { try { return !!sessionStorage.getItem(SPOUSE_POPUP_KEY) } catch { return false } }
 
 export type FamilyChain = { generation: number; name: string; relation?: 'son' | 'son_in_law' | null }[]
 export type GenColors = Record<number, 'green' | 'orange' | 'red'>
@@ -131,11 +139,47 @@ export function LineageSection({ chain, manual, selfName, failedGen, title, subt
   // ⚠️ לבורר נטענים רק האבות, בלי הנרשם (האחרון): אחרת הוא נטען כ"אב" ומוסיף את עצמו שוב
   const prefill = prefillForBuilder(names).map(c => ({ name: c.name, relation: rel(c.relation) }))
 
+  // 🔴 17.12: שם בן/בת הזוג. בשרשרת השמורה — לחלון בכניסה. בטיוטה שבעורך — לחסימת
+  // השליחה (ההורים והסבים) ולתזכורת (השאר). צבע דור בטיוטה: כמו בשמור כשהשם זהה
+  // (או שרק נוסף לו בן/בת זוג); דור שהוזן ידנית — כתום; דור חדש מהרשימה — לא נבדק.
+  const savedGaps = spouseGaps(names, (colors ?? {}) as Record<number, GenColor>)
+  const savedByGen = new Map(names.map(n => [n.generation, normalizeName(n.name)]))
+  const draftAnc = (result?.ancestors ?? []).filter(a => a.name?.trim())
+  const draftColors: Record<number, GenColor> = {}
+  draftAnc.forEach((a, i) => {
+    const g = i + 2
+    const saved = savedByGen.get(g)
+    if (saved && (saved === normalizeName(a.name) || addsSpouseOnly(saved, a.name))) {
+      const c = colors?.[g]; if (c) draftColors[g] = c
+    } else draftColors[g] = a.isNew ? 'orange' : 'green'
+  })
+  const draftSelfGen = draftAnc.length + 2
+  const draftGaps = spouseGaps(
+    // ⚠️ "זה אני" — הדור האחרון באבות הוא הנרשם עצמו, ולא מוסיפים אותו שוב
+    [...draftAnc.map((a, i) => ({ generation: i + 2, name: a.name })), ...(result?.selfIsExisting ? [] : [{ generation: draftSelfGen, name: selfName || 'self' }])],
+    draftColors,
+  )
+
+  // ⚠️ בשרת: "כבר הוצג" — החלון נפתח רק בדפדפן, בלי אי-התאמה בהידרציה.
+  const seenThisSession = useSyncExternalStore(noopSubscribe, readPopupSeen, () => true)
+  const [popupClosed, setPopupClosed] = useState(false)
+  const hasGaps = savedGaps.required.length + savedGaps.nudge.length > 0
+  const spousePopup = ready && canEdit && !editing && hasGaps && !seenThisSession && !popupClosed
+  const closeSpousePopup = (open: boolean) => {
+    try { sessionStorage.setItem(SPOUSE_POPUP_KEY, '1') } catch { /* פרטי */ }
+    setPopupClosed(true)
+    if (open) { setSent(false); setEditing(true) }
+  }
+
   const send = async () => {
     setErr('')
     const anc = (result?.ancestors ?? []).filter(a => a.name?.trim())
     if (anc.length === 0) { setErr('יש להשלים את שרשרת הדורות לפני השליחה'); return }
     if (!result?.valid) { setErr('יש להשלים את השרשרת עד אליכם, כולל "הוסף אותי" וסימון בן או חתן'); return }
+    if (draftGaps.required.length) {
+      setErr(`חסר שם בן/בת הזוג ב${gensText(draftGaps.required)}. לחצו "+ שם האישה" בשורה של הדור, וכתבו את השם.`)
+      return
+    }
     setSending(true)
     try {
       const selfRel = result.selfRelation ?? null
@@ -167,6 +211,30 @@ export function LineageSection({ chain, manual, selfName, failedGen, title, subt
   if (!editing) {
     return (
       <>
+        {spousePopup && (
+          <div className="dlg-backdrop" dir="rtl" role="dialog" aria-modal="true" aria-labelledby="spouse-popup-title">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+              <div className="px-5 pt-5">
+                <h3 id="spouse-popup-title" className="text-lg font-extrabold text-slate-900">חסר שם בן/בת הזוג בסדר הדורות</h3>
+              </div>
+              <div className="px-5 py-4 flex flex-col gap-3 text-[15px] leading-relaxed text-slate-700">
+                {savedGaps.required.length > 0 && (
+                  <p><b className="text-red-700">חובה להשלים:</b> שם בן/בת הזוג ב{gensText(savedGaps.required)} (ההורים והסבים). בלי זה לא נוכל לאשר את סדר הדורות.</p>
+                )}
+                {savedGaps.nudge.length > 0 && (
+                  <p><b>מומלץ להשלים:</b> שם בן/בת הזוג ב{gensText(savedGaps.nudge)}, אם ידוע לכם.</p>
+                )}
+                <p className="text-sm text-slate-500">ההשלמה לוקחת דקה, וחוסכת לכם המתנה לאישור ומייל עם בקשת תיקון.</p>
+              </div>
+              <div className="px-5 pb-5 flex gap-2">
+                <button type="button" onClick={() => closeSpousePopup(true)}
+                  className="flex-1 rounded-xl bg-navy hover:bg-navy-dark px-4 py-3 text-sm font-bold text-white">להשלמה עכשיו</button>
+                <button type="button" onClick={() => closeSpousePopup(false)}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50">אחר כך</button>
+              </div>
+            </div>
+          </div>
+        )}
         {sent && <p className={s.fixok} role="status">התיקון נקלט במערכת ועבר לבדיקת המשרד.</p>}
         <LineageStairs gens={gens} framed title={title} subtitle={subtitle} action={
           !ready ? null : canEdit ? (
@@ -189,6 +257,13 @@ export function LineageSection({ chain, manual, selfName, failedGen, title, subt
         <p>טענו את הסדר הרשום היום. מחקו את הדור שממנו הטעות מתחילה, ובחרו משם את הדורות הנכונים מתוך הרשימה המאושרת.</p>
       </div>
       <LineageBuilder selfName={selfName} onChange={setResult} prefillChain={prefill.length ? prefill : null} />
+      {(draftGaps.required.length > 0 || draftGaps.nudge.length > 0) && (
+        <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900" role="status">
+          {draftGaps.required.length > 0 && <p><b>חובה:</b> להשלים שם בן/בת הזוג ב{gensText(draftGaps.required)} (ההורים והסבים).</p>}
+          {draftGaps.nudge.length > 0 && <p><b>מומלץ:</b> להשלים שם בן/בת הזוג ב{gensText(draftGaps.nudge)}, אם ידוע.</p>}
+          <p className="text-xs text-amber-800 mt-1">לחצו &quot;+ שם האישה&quot; בשורה של הדור.</p>
+        </div>
+      )}
       {err && <p className={s.fixerr} role="alert">{err}</p>}
       <div className={s.fixbar}>
         <button type="button" className={s.fixsend} onClick={send} disabled={sending || !result?.valid}>
