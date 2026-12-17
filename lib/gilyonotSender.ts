@@ -11,6 +11,7 @@ import { cleanOutgoingHtml, stripInvisibleChars } from './emailSanitize'
 import { advanceIssueCounter, heichalotMissingError } from './gilyonotHeichalot'
 import { loadLists, resolveRecipients, type Recipient, type FixedEmail } from './gilyonotLists'
 import { wrapGilyonLinks } from './gilyonotTracking'
+import { reportGilyonotError, sendGilyonotSummary } from './gilyonotWatchdog'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // שליחת הגיליון השבועי לרשימת התפוצה, באותה שיטה כמו מנוע הניוזלטר
@@ -253,7 +254,9 @@ export async function startIssueSend(db: SupabaseClient, issueId: string, listId
   if (!file.ok) return file
   // נעילה אופטימית: רק טיוטה עוברת לשליחה, כך שלחיצה כפולה לא מכפילה
   const { data: claimed, error: claimErr } = await db.from('gilyonot_issues')
-    .update({ status: 'sending', delivery_mode: 'attachment', started_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    // total_count: null = "ההכנה עוד רצה". ה-worker לא נוגע בגיליון עד שהספירה נרשמת אחרי הכנסת כל הנמענים
+    // (17.12 ויגש: ה-worker תפס את הגיליון באמצע ההכנה, ראה 0 נמענים וסגר אותו כ"נשלח")
+    .update({ status: 'sending', delivery_mode: 'attachment', total_count: null, started_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq('id', issueId).eq('status', from).select('id').maybeSingle()
   if (claimErr) return { ok: false, error: 'עדכון הגיליון נכשל' }
   if (!claimed) return { ok: false, error: 'הגיליון כבר נשלח או בשליחה' }
@@ -360,8 +363,10 @@ async function runSender(): Promise<{ sent: number; failed: number }> {
 
   await promoteDueScheduled(db)
 
-  const { data: issues } = await db.from('gilyonot_issues').select('*').eq('status', 'sending').order('started_at')
-  if (!issues?.length) return empty
+  // רק גיליונות שההכנה שלהם הסתיימה (total_count נרשם). הכנה שנקטעה — השומר משלים אחרי 5 דקות (lib/gilyonotWatchdog.ts)
+  const { data: all } = await db.from('gilyonot_issues').select('*').eq('status', 'sending').order('started_at')
+  const issues = ((all ?? []) as IssueRow[]).filter(i => (i as { total_count?: number | null }).total_count !== null)
+  if (!issues.length) return empty
 
   const { data: gotLock } = await db.rpc('try_worker_lock', { p_key: LOCK_KEY })
   if (gotLock === false) return empty
@@ -369,13 +374,15 @@ async function runSender(): Promise<{ sent: number; failed: number }> {
 
   let sent = 0, failed = 0
   try {
-    for (const issue of issues as IssueRow[]) {
+    for (const issue of issues) {
       const res = await sendBatches(db, new Resend(apiKey), issue)
       sent += res.sent
       failed += res.failed
     }
   } catch (err) {
     console.error('[gilyonot] worker failed', err)
+    const first = issues[0]
+    if (first) await reportGilyonotError(db, first.id, first.parasha, `ה-worker נפל: ${err instanceof Error ? err.message : String(err)}`)
   } finally {
     await db.rpc('release_worker_lock', { p_key: LOCK_KEY })
   }
@@ -387,7 +394,7 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
   const deadline = Date.now() + TICK_BUDGET_MS
   const file = await loadAttachments(db, issue)
   if (!file.ok) {
-    console.error(`[gilyonot] ${issue.id}: ${file.error}`)
+    await reportGilyonotError(db, issue.id, issue.parasha, `הקובץ המצורף לא נטען: ${file.error}`)
     return { sent, failed }
   }
   // הצרופות נקבעות פעם אחת לסבב. כישלון בקישור מעביר את שאר הסבב ל-inline.
@@ -396,9 +403,14 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
 
   while (Date.now() < deadline && !stopping) {
     await renewLock(db)
-    const { data } = await db.from('gilyonot_deliveries')
+    const { data, error: batchErr } = await db.from('gilyonot_deliveries')
       .select('id, email, token, attempts, gilyonot_subscribers(full_name, token, status)')
       .eq('issue_id', issue.id).eq('status', 'pending').limit(BATCH_SIZE)
+    // שגיאת מסד אינה "אין יותר נמענים": לא סוגרים את הגיליון, מנסים שוב בטיק הבא
+    if (batchErr) {
+      await reportGilyonotError(db, issue.id, issue.parasha, `שליפת הנמענים מהמסד נכשלה: ${batchErr.message}`)
+      break
+    }
     let batch = (data ?? []) as unknown as DeliveryRow[]
 
     // מי שהסיר את עצמו אחרי שהרשימה הוקפאה — לא שולחים לו, והשורה יורדת מהספירה
@@ -499,12 +511,21 @@ async function optedOutEmails(db: SupabaseClient, emails: string[]): Promise<Set
 }
 
 async function finalize(db: SupabaseClient, issueId: string) {
-  const { count } = await db.from('gilyonot_deliveries').select('id', { count: 'exact', head: true }).eq('issue_id', issueId)
+  // בדיקה כפולה לפני סגירה: אין אף ממתין, ויש בכלל נמענים. אחרת משאירים בשליחה (השומר יתריע אם זה נתקע)
+  const { count: pending, error: pErr } = await db.from('gilyonot_deliveries').select('id', { count: 'exact', head: true }).eq('issue_id', issueId).eq('status', 'pending')
+  if (pErr || (pending ?? 0) > 0) return
+  const { count, error: cErr } = await db.from('gilyonot_deliveries').select('id', { count: 'exact', head: true }).eq('issue_id', issueId)
+  if (cErr || !count) {
+    console.error(`[gilyonot] ${issueId}: לא נסגר כ"נשלח" — ${cErr ? cErr.message : 'אין אף נמען'}`)
+    return
+  }
   const now = new Date().toISOString()
-  await db.from('gilyonot_issues')
+  const { data: closed } = await db.from('gilyonot_issues')
     .update({ status: 'sent', completed_at: now, updated_at: now, total_count: count ?? 0 })
-    .eq('id', issueId).eq('status', 'sending')
+    .eq('id', issueId).eq('status', 'sending').select('id').maybeSingle()
   console.log(`[gilyonot] גיליון ${issueId} נשלח · ${count ?? 0} נמענים`)
+  // מייל סיכום לבעלים ולשמרלר, רק מי שסגר בפועל (לא כפול)
+  if (closed) await sendGilyonotSummary(db, issueId)
 }
 
 export const ISSUE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
