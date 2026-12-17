@@ -27,6 +27,7 @@ import { FIX_PENDING_PREFIX, FIX_MISMATCH_PREFIX, isAutoDeepReason } from './ear
 import { familyCanEditLineage, familyEditLockedMessage, earlyGenerationsTouched, familyEarlyEditReason, isFamilyEarlyEditReason } from './familyLineageEdit'
 import { OUT_OF_REF_FAMILY_TEXT, OUT_OF_REF_NODE_REASON, outOfRefReason } from './outOfRefReason'
 import { isSpecialFamily, SPECIAL_NO_LINEAGE_MESSAGE } from './specialNoLineage'
+import { addsSpouseOnly } from './lineageSpouse'
 
 type ApplyChain = (admin: SupabaseClient, beneficiaryId: string, chain: ChainStep[]) => Promise<{ createdNodes: number; movedTo: string | null }>
 type TreeNode = ChainNode & { name: string; relation?: string | null }
@@ -181,7 +182,9 @@ async function applyAndRefresh(
     const want = chain[i].name.trim()
     const own = i === path.length - 1 && i === chain.length - 1
     if (!want || path[i].name === want || before.get(chain[i].generation) === want) continue
-    if (!opts.renameAll && !own) continue
+    // 🔴 17.12 (שלמה): הוספת שם בן/בת זוג בלבד (שם הבעל לא משתנה) מותרת בכל דור,
+    // גם לצוות בלי עריכת עץ וגם למשפחה — lib/lineageSpouse.
+    if (!opts.renameAll && !own && !addsSpouseOnly(path[i].name, want)) continue
     await admin.from('lineage_nodes').update({ name: want }).eq('id', path[i].id)
     path[i].name = want
     renamed.push(path[i].id)

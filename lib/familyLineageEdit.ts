@@ -16,6 +16,7 @@ import { normalizeName } from './lineageChainDiff'
 import { EARLY_DEPTH } from './lineageDeviation'
 import { isTooFewReason } from './minGenerations'
 import { isOutOfRefReason, OUT_OF_REF_FAMILY_TEXT } from './outOfRefReason'
+import { addsSpouseOnly } from './lineageSpouse'
 
 /**
  * 🔴 17.12 (שלמה: "תשחרר את המשפחות שננעלו לפני התיקון"): משפחה ששמרה תיקון לפני #1073
@@ -96,7 +97,8 @@ export function earlyGenerationsTouched(before: unknown, after: unknown, submitt
     const y = a.get(g)
     if (!x && !y) continue
     if (!x || !y) return g
-    if (x.name !== y.name) return g
+    // 🔴 17.12: הוספת שם בן/בת זוג בלבד אינה שינוי ייחוס (lib/lineageSpouse)
+    if (x.name !== y.name && !addsSpouseOnly(x.name, y.name)) return g
     const want = s.get(g)?.relation ?? y.relation
     if (x.relation && want && x.relation !== want) return g
   }

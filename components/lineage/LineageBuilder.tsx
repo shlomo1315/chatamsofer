@@ -12,6 +12,9 @@ import { composeLineageName, findTitles, lineageIdentityKey } from '@/lib/lineag
 import { genTone } from '@/lib/lineagePalette'
 import { EARLY_DEPTH } from '@/lib/lineageDeviation'
 import LineageStairs, { stairBtn } from './LineageStairs'
+import { hasSpouseName } from '@/lib/lineageSpouse'
+
+const SPOUSE_BAD = /[^֐-׿ ׳״'"-]/
 
 export interface LineageNode { id: string; name: string; generation: number; parent_id: string | null; status?: string; relation?: 'son' | 'son_in_law' | null }
 
@@ -96,6 +99,21 @@ export function LineageBuilder({ selfName, onChange, prefillChain }: {
   // חלונית אזהרה לפני הוספה ידנית — נפתחת מחדש בכל דור ובכל לחיצה (ללא זיכרון),
   // כי כל דור הוא בדיקה נפרדת וכפילות באחד מהם פוסלת את הרישום כולו.
   const [manualGate, setManualGate] = useState(false)
+  // 🔴 17.12 (שלמה): השלמת שם האישה לדור קיים — "רבי משה כהן" → "רבי משה כהן ומרת שרה".
+  // נשמר כשינוי שם שמוסיף בן/בת זוג בלבד (lib/lineageSpouse), גם בדור שמשותף לעץ.
+  const [spouseFor, setSpouseFor] = useState<number | null>(null)
+  const [spouseName, setSpouseName] = useState('')
+  const [spouseErr, setSpouseErr] = useState('')
+  const saveSpouse = () => {
+    const v = spouseName.trim().replace(/\s+/g, ' ')
+    if (!v) { setSpouseErr('נא לכתוב את שם האישה'); return }
+    if (SPOUSE_BAD.test(v)) { setSpouseErr('נא לכתוב בעברית בלבד'); return }
+    if (/^(מרת|הרבנית)\s/.test(v)) { setSpouseErr('כתבו רק את השם, בלי "מרת"'); return }
+    const k = spouseFor
+    if (k == null) return
+    setChain(c => c.map((x, i) => (i === k ? { ...x, name: `${x.name.trim()} ומרת ${v}` } : x)))
+    setSpouseFor(null); setSpouseName(''); setSpouseErr('')
+  }
 
   // ⚠️ חלונית שנייה — ברגע הכניסה לשדה השם עצמו.
   //
@@ -296,9 +314,18 @@ export function LineageBuilder({ selfName, onChange, prefillChain }: {
           relation: c.relation,
           color: c.isNew ? 'orange' as const : undefined,
           badge: c.id && c.id === selfExistingId ? 'זה אני' : c.isNew ? 'ממתין לאימות' : c.relation === 'son' ? 'בן' : undefined,
-          trailing: !selfAdded ? (
-            <button type="button" onClick={() => removeAt(k)} className={stairBtn.del}
-              title="מחיקת שם זה (וכל מה שאחריו)" aria-label={`מחיקת ${c.name} וכל מה שאחריו`}><X size={17} strokeWidth={2.5} /></button>
+          trailing: (!selfAdded || !hasSpouseName(c.name)) ? (
+            <>
+              {!hasSpouseName(c.name) && (
+                <button type="button" onClick={() => { setSpouseFor(k); setSpouseName(''); setSpouseErr('') }}
+                  className="whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100"
+                  title="השלמת שם האישה בדור הזה">+ שם האישה</button>
+              )}
+              {!selfAdded && (
+                <button type="button" onClick={() => removeAt(k)} className={stairBtn.del}
+                  title="מחיקת שם זה (וכל מה שאחריו)" aria-label={`מחיקת ${c.name} וכל מה שאחריו`}><X size={17} strokeWidth={2.5} /></button>
+              )}
+            </>
           ) : undefined,
         })),
         ...(selfAdded ? [{
@@ -317,6 +344,35 @@ export function LineageBuilder({ selfName, onChange, prefillChain }: {
           ),
         }] : []),
       ]} />
+
+      {spouseFor != null && chain[spouseFor] && (
+        <div className="dlg-backdrop" dir="rtl" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-5 pt-5">
+              <h3 className="text-base font-extrabold text-slate-900">השלמת שם האישה · דור {spouseFor + 2}</h3>
+              <p className="mt-1 text-sm text-slate-600">{chain[spouseFor].name}</p>
+            </div>
+            <div className="px-5 py-4 flex flex-col gap-2">
+              <label className="text-sm font-semibold text-slate-700" htmlFor="spouse-name">שם האישה (שם פרטי, כמו שהיה ידוע)</label>
+              <TextInput id="spouse-name" value={spouseName} autoFocus
+                onChange={e => { setSpouseName(e.target.value); setSpouseErr('') }}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); saveSpouse() } }} />
+              {spouseErr && <p className="text-sm text-red-700" role="alert">{spouseErr}</p>}
+              {spouseName.trim() && !spouseErr && (
+                <p className="text-xs text-slate-500">יירשם: {chain[spouseFor].name.trim()} ומרת {spouseName.trim()}</p>
+              )}
+            </div>
+            <div className="px-5 pb-5 flex gap-2">
+              <button type="button" onClick={saveSpouse}
+                className="flex-1 inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-navy hover:bg-navy-dark rounded-xl px-4 py-3">
+                <Check size={16} /> הוספה
+              </button>
+              <button type="button" onClick={() => setSpouseFor(null)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50">ביטול</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ⚠️ אזהרה מודגשת באדום — מיד אחרי דור החתם סופר, לפני בחירת דור 2.
           הוספה ידנית של דור שכבר קיים מייצרת כפילות בעץ הדורות ומחייבת
