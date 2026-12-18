@@ -299,6 +299,13 @@ describe('תיקון שם בדור קיים וחישוב מחדש של הבדי�
     expect(renames).toEqual([{ table: 'lineage_nodes', row: { name: NEW }, id: 'n7' }])
   })
 
+  it('עורך עץ: שם שונה בדורות 2–5 (הקובץ המאושר) לא נכתב לצומת המשותף — הבאג של הכתב סופר 18.12', async () => {
+    const { db, updates } = fakeDb(BEN7)
+    await saveChainByStaff(db, deps(SALZ, 'n7'), 'b1', chain('א', 'ב-אחר', 'ג', 'ד', 'ה', NEW), 'u1', { canEditTree: true })
+    const renames = updates.filter(u => u.table === 'lineage_nodes')
+    expect(renames).toEqual([{ table: 'lineage_nodes', row: { name: NEW }, id: 'n7' }])
+  })
+
   it('שם שלא שונה מול השרשרת השמורה לא דורס את העץ', async () => {
     const { db, updates } = fakeDb({ ...BEN7, lineage_chain: stored.map(s => s.generation === 3 ? { ...s, name: 'ב-ישן' } : s) })
     await saveChainByStaff(db, deps(SALZ, 'n7'), 'b1', chain('א', 'ב-ישן', 'ג', 'ד', 'ה', OLD), 'u1')

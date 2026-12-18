@@ -184,7 +184,15 @@ async function applyAndRefresh(
     if (!want || path[i].name === want || before.get(chain[i].generation) === want) continue
     // 🔴 17.12 (שלמה): הוספת שם בן/בת זוג בלבד (שם הבעל לא משתנה) מותרת בכל דור,
     // גם לצוות בלי עריכת עץ וגם למשפחה — lib/lineageSpouse.
-    if (!opts.renameAll && !own && !addsSpouseOnly(path[i].name, want)) continue
+    const spouseOnly = addsSpouseOnly(path[i].name, want)
+    // 🔴 18.12: דורות 2–5 (אזור הקובץ המאושר) לא משנים שם משמירת שרשרת של משפחה
+    // אחת, גם לא לעורך עץ. עורך שכתב "אברהם שמואל בנימין בעל הכתב סופר..." בלי
+    // "רבי" בכרטסת אחת — applyChain זיהה את צומת הכתב סופר לפי שם הבעל, השם נכתב
+    // לצומת המשותף, 4,285 שרשרות התרעננו והשם כבר לא תאם לקובץ ⇒ דור 2 אדום
+    // אצל כל צאצאי הכתב סופר. שינוי שם בדורות האלה — רק בעץ עצמו.
+    const earlyGen = path[i].generation != null && path[i].generation! >= 2 && path[i].generation! <= EARLY_DEPTH
+    if (earlyGen && !own && !spouseOnly) continue
+    if (!opts.renameAll && !own && !spouseOnly) continue
     await admin.from('lineage_nodes').update({ name: want }).eq('id', path[i].id)
     path[i].name = want
     renamed.push(path[i].id)
