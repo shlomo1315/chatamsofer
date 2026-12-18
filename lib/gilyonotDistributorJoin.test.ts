@@ -77,6 +77,8 @@ vi.mock('@/lib/gilyonotDistributorServer', async (orig) => ({
   ...(await orig<typeof import('./gilyonotDistributorServer')>()),
   loadDistributorSettings: async () => ({ agent_phone: '0527000000' }),
 }))
+const sendPendingJoinNotices = vi.fn(async () => ({ sent: 1, failed: 0 }))
+vi.mock('@/lib/gilyonotJoinNotify', () => ({ sendPendingJoinNotices: () => sendPendingJoinNotices() }))
 
 const { validateJoinRequest, submitJoinRequest, joinApprovedMail, joinCities, PHONE_TAKEN_MESSAGE, PENDING_EXISTS_MESSAGE } = await import('./gilyonotDistributorJoin')
 const joinRoute = await import('@/app/api/gilyonot/mefitz/join/route')
@@ -121,6 +123,8 @@ describe('הגשה', () => {
     expect(tables.gilyonot_distributor_applications).toEqual([expect.objectContaining({
       full_name: 'משה כהן', phone: '0521234567', email: 'moshe@example.com', reason: 'web', status: 'pending', quantity: 40, notes: 'בימי שישי',
     })])
+    // הרשמה שנשמרה ⇒ שליחת המייל ל-10@ מופעלת מיד
+    expect(sendPendingJoinNotices).toHaveBeenCalled()
   })
 
   it('טלפון של מפיץ קיים (גם טלפון שני) נחסם בלי לחשוף את שמו', async () => {

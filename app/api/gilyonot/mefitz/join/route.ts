@@ -1,4 +1,4 @@
-import { NextResponse, after } from 'next/server'
+import { NextResponse } from 'next/server'
 import { getServiceClient, serverMisconfigured } from '@/lib/apiAuth'
 import { rateLimit, clientIpOrNull } from '@/lib/rateLimit'
 import { submitJoinRequest, validateJoinRequest } from '@/lib/gilyonotDistributorJoin'
@@ -30,7 +30,8 @@ export async function POST(request: Request) {
 
   const res = await submitJoinRequest(db, v.value)
   if (!res.ok) return NextResponse.json({ error: res.error, code: res.code }, { status: res.code === 'failed' ? 500 : 409 })
-  // מייל עם כל הפרטים ל-10@chasamsofer.info, אחרי שהתשובה כבר חזרה לנרשם (כשל ⇒ ה-worker ינסה שוב)
-  after(() => sendPendingJoinNotices(db).then(() => {}, err => console.error('[gilyonot-join-notify] after-submit failed', err)))
+  // מייל עם כל הפרטים ל-10@chasamsofer.info, ברקע בלי לעכב את התשובה לנרשם (כשל ⇒ ה-worker ינסה שוב בתוך 5 דקות).
+  // ⚠️ לא after(): השרת ב-ECS רץ ברציפות, ו-after נכשל מחוץ להקשר בקשה (בבדיקות).
+  void sendPendingJoinNotices(db).catch(err => console.error('[gilyonot-join-notify] after-submit failed', err))
   return NextResponse.json({ ok: true })
 }
