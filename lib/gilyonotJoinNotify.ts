@@ -29,13 +29,13 @@ const SUMMARY_KEY = 'gilyonot_join_summary_state'
 const SITE = (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://chasamsofer.co.il').replace(/\/$/, '')
 const ADMIN_URL = `${SITE}/admin/gilyonot?tab=distributors`
 
-const APP_COLS = 'id, full_name, phone, email, city, synagogue, address, quantity, notes, status, created_at, handled_at, notify_sent_at, notify_attempts, notify_error, notify_message_id'
+const APP_COLS = 'id, full_name, phone, email, city, synagogue, address, quantity, notes, status, created_at, handled_at, notify_sent_at, notify_claimed_at, notify_attempts, notify_error, notify_message_id'
 
 export interface JoinApp {
   id: string; full_name: string | null; phone: string | null; email: string | null; city: string | null
   synagogue: string | null; address: string | null; quantity: number | null; notes: string | null
   status: string; created_at: string; handled_at?: string | null
-  notify_sent_at?: string | null; notify_attempts?: number; notify_error?: string | null; notify_message_id?: string | null
+  notify_sent_at?: string | null; notify_claimed_at?: string | null; notify_attempts?: number; notify_error?: string | null; notify_message_id?: string | null
 }
 
 const STATUS_LABEL: Record<string, string> = { pending: 'ממתינה לאישור', approved: 'אושרה', dismissed: 'נדחתה' }
@@ -102,13 +102,15 @@ async function doSend(dbArg?: SupabaseClient): Promise<{ sent: number; failed: n
   let lastError: string | null = null
 
   for (const a of (data ?? []) as JoinApp[]) {
-    // תפיסה: רק מי שעוד לא נשלח ולא נתפס לאחרונה. כך שני תהליכים לא ישלחו פעמיים.
+    // תפיסה: רק מי שעוד לא נשלח ולא נתפס ב-10 הדקות האחרונות (תהליך אחר באמצע שליחה).
+    // הנעילה עצמה = notify_attempts: רק תהליך אחד מצליח לקדם אותו מאותו ערך.
+    // ⚠️ בלי or() בעדכון: ה-PostgREST שלנו באמזון מחזיר 42703 על כל PATCH עם or (ב-GET זה עובד).
     const now = new Date()
-    const stale = new Date(now.getTime() - CLAIM_STALE_MS).toISOString()
-    const { data: claimed } = await db.from('gilyonot_distributor_applications')
+    if (a.notify_claimed_at && now.getTime() - new Date(a.notify_claimed_at).getTime() < CLAIM_STALE_MS) continue
+    const { data: claimed, error: claimErr } = await db.from('gilyonot_distributor_applications')
       .update({ notify_claimed_at: now.toISOString(), notify_attempts: (a.notify_attempts ?? 0) + 1 })
-      .eq('id', a.id).is('notify_sent_at', null).eq('notify_attempts', a.notify_attempts ?? 0)
-      .or(`notify_claimed_at.is.null,notify_claimed_at.lt.${stale}`).select('id')
+      .eq('id', a.id).is('notify_sent_at', null).eq('notify_attempts', a.notify_attempts ?? 0).select('id')
+    if (claimErr) { lastError = `תפיסה לשליחה נכשלה: ${claimErr.message}`; console.error('[gilyonot-join-notify] claim failed:', a.id, claimErr.message); out.failed++; continue }
     if (!claimed?.length) continue
 
     // הרשמה מלפני יותר משעה = נשלחת באיחור (בעיקר הבקשות שהגיעו לפני שהשליחה הופעלה)
