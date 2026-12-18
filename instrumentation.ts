@@ -505,6 +505,30 @@ export async function register() {
     }
     setTimeout(() => { void tickDistributorPull(); setInterval(() => { void tickDistributorPull() }, 60 * MINUTE_MS) }, 7 * MINUTE_MS)
 
+    // הרשמה למערך המפיצים בטופס באתר ⇒ מייל עם כל הפרטים ל-10@chasamsofer.info (lib/gilyonotJoinNotify.ts).
+    // נשלח מיד בהגשה; כאן כל 5 דקות נשלח מה שנשאר (כשלים, ובקשות מלפני שהשליחה הופעלה).
+    const tickJoinNotify = async () => {
+      try {
+        const { sendPendingJoinNotices } = await import('@/lib/gilyonotJoinNotify')
+        await sendPendingJoinNotices()
+      } catch (err) { console.error('[gilyonot-join-notify] tick failed', err) }
+    }
+    setTimeout(() => { void tickJoinNotify(); setInterval(() => { void tickJoinNotify() }, 5 * MINUTE_MS) }, 3 * MINUTE_MS)
+
+    // סיכום שבועי לבעלים ולשמרלר: כמה נרשמו להיות מפיצים, איפה ומתי, והאם הכול נשלח ל-10@. ראשון 09:00 שעון ישראל.
+    let lastJoinSummaryDate = ''
+    const checkJoinSummary = async () => {
+      const { date, hour, weekday } = israelParts()
+      if (weekday !== 'Sun' || hour !== 9 || date === lastJoinSummaryDate) return
+      lastJoinSummaryDate = date
+      try {
+        const { runWeeklyJoinSummary } = await import('@/lib/gilyonotJoinNotify')
+        const res = await runWeeklyJoinSummary()
+        console.log(`[gilyonot-join-summary] weekly sent=${res.sent} count=${res.count ?? 0}${res.error ? ` error=${res.error}` : ''}`)
+      } catch (err) { console.error('[gilyonot-join-summary] weekly run failed', err) }
+    }
+    setTimeout(() => { void checkJoinSummary(); setInterval(() => { void checkJoinSummary() }, 20 * MINUTE_MS) }, INITIAL_DELAY_MS)
+
     // משיכת בקשות קוויטל מטופס הקוויטל בנדרים פלוס, כל שעה (lib/kvitelNedarimPull.ts).
     // בלי הגדרות במסך הקוויטלאך — לא עושה כלום.
     const tickKvitelPull = async () => {

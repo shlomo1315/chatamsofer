@@ -1,7 +1,8 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
 import { getServiceClient, serverMisconfigured } from '@/lib/apiAuth'
 import { rateLimit, clientIpOrNull } from '@/lib/rateLimit'
 import { submitJoinRequest, validateJoinRequest } from '@/lib/gilyonotDistributorJoin'
+import { sendPendingJoinNotices } from '@/lib/gilyonotJoinNotify'
 
 // טופס ההצטרפות הציבורי למערך המפיצים (/gilyonot/mefitz/join).
 // ⚠️ ציבורי בלי התחברות, ויכול רק להגיש בקשה ממתינה: הגבלת קצב לפי IP, שדה מלכודת
@@ -29,5 +30,7 @@ export async function POST(request: Request) {
 
   const res = await submitJoinRequest(db, v.value)
   if (!res.ok) return NextResponse.json({ error: res.error, code: res.code }, { status: res.code === 'failed' ? 500 : 409 })
+  // מייל עם כל הפרטים ל-10@chasamsofer.info, אחרי שהתשובה כבר חזרה לנרשם (כשל ⇒ ה-worker ינסה שוב)
+  after(() => sendPendingJoinNotices(db).then(() => {}, err => console.error('[gilyonot-join-notify] after-submit failed', err)))
   return NextResponse.json({ ok: true })
 }
