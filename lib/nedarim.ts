@@ -311,7 +311,12 @@ export type NedarimClientFields = {
 export function isPassportId(fields: { id_number?: string | null; id_type?: string | null }): boolean {
   if (fields.id_type === 'passport') return true
   const s = String(fields.id_number ?? '').trim()
-  return s.length > 0 && /[^\d\s-]/.test(s)
+  if (s.length > 0 && /[^\d\s-]/.test(s)) return true
+  // 🔴 19.12: דרכון בספרות בלבד באורך 10+ נשלח ל-Zeout,
+  // ונדרים דחו "מספר זהות שגוי. נא לרשום מספר עד 9 ספרות" — 197 ניסיונות
+  // והיולדת בלי כרטיס. ת"ז ישראלית היא לכל היותר 9 ספרות, ולכן יותר מזה
+  // הוא בוודאות לא ת"ז, גם כשסוג המסמך לא הועבר.
+  return s.replace(/[\s-]/g, '').length > 9
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

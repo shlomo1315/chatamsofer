@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
   // פרטי המשפחה
   const { data: b, error: bErr } = await admin
     .from('beneficiaries')
-    .select('id, full_name, family_name, id_number, address, city, phone, phone2, email, nedarim_id')
+    .select('id, full_name, family_name, id_number, id_doc_type, address, city, phone, phone2, email, nedarim_id')
     .eq('id', aid.beneficiary_id)
     .maybeSingle()
   if (bErr || !b) return NextResponse.json({ error: 'המשפחה לא נמצאה' }, { status: 404 })
@@ -122,7 +122,8 @@ export async function POST(request: NextRequest) {
       clientId = await findClientByZeout(creds, String(b.id_number))
     }
     if (!clientId) {
-      clientId = await saveClientCard(creds, b)
+      // סוג המסמך מהכרטסת — דרכון נשלח למזהה ג׳ ולא ל-Zeout
+      clientId = await saveClientCard(creds, { ...b, id_type: b.id_doc_type })
       familyCreated = true
     }
     if (clientId && clientId !== b.nedarim_id) {

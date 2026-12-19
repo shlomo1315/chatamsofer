@@ -22,7 +22,7 @@ import { getOpenDistribution, type ActiveDistribution } from '@/lib/holidayDistr
 import {
   getHolidayNedarimCreds, setMagneticCard, getClientCardFull, findClientByZeout, saveClientCard,
 } from '@/lib/nedarim'
-import { pickZeoutForCreate, isAlreadyRegistered } from '@/lib/holidayClientCreate'
+import { pickIdForCreate, isAlreadyRegistered } from '@/lib/holidayClientCreate'
 import { isRetiredHolidayCard, RETIRED_CARD_ERROR } from '@/lib/holidayRetiredCards'
 
 export const HOLIDAY_CARD_DIGITS = 16
@@ -31,7 +31,9 @@ export const HOLIDAY_CARD_DIGITS = 16
 interface BenRow {
   id: string
   id_number?: string | null
+  id_doc_type?: string | null
   spouse_id_number?: string | null
+  spouse_doc_type?: string | null
   family_name?: string | null
   full_name?: string | null
   phone?: string | null
@@ -189,7 +191,7 @@ export async function linkHolidayCard(
   // שכרטיס תקין תמיד ישויך גם למשפחה שה-nedarim_id שלה לא נשמר בעבר.
   const { data: ben } = await db
     .from('beneficiaries')
-    .select('id, id_number, spouse_id_number, family_name, full_name, phone, phone2, email, address, city, nedarim_id_holiday')
+    .select('id, id_number, id_doc_type, spouse_id_number, spouse_doc_type, family_name, full_name, phone, phone2, email, address, city, nedarim_id_holiday')
     .eq('id', beneficiaryId)
     .maybeSingle()
   const bn = ben as BenRow | null
@@ -221,7 +223,8 @@ export async function linkHolidayCard(
 
   if (!nedarimId) {
     // 🔴 הקמה — אותה התנהגות בדיוק כמו בטעינה (lib/holidayCardLoad).
-    const createZeout = pickZeoutForCreate(bn?.id_number, bn?.spouse_id_number)
+    const createPick = pickIdForCreate(bn?.id_number, bn?.spouse_id_number, bn?.id_doc_type, bn?.spouse_doc_type)
+    const createZeout = createPick?.id_number ?? null
     if (!createZeout) {
       const error = 'אין תעודת זהות ברשומה'
       await db.from('distribution_recipients').update({ card_link_error: error }).eq('id', rec.id)
@@ -231,6 +234,7 @@ export async function linkHolidayCard(
       // ⚠️ Groupe 'חלוקת חגים' — אחרת המשפחה מתערבבת עם משפחות היולדות.
       nedarimId = await saveClientCard(creds, {
         id_number: createZeout,
+        id_type: createPick?.id_type,
         family_name: bn?.family_name ?? '',
         full_name: bn?.full_name ?? '',
         phone: bn?.phone, phone2: bn?.phone2, email: bn?.email,
@@ -284,11 +288,13 @@ export async function linkHolidayCard(
     // *כן* קיים אצלנו. זה בדיוק מה שקרה לנחמן — נכשל שוב ושוב.
     let fresh = await lookup()
     if (!fresh) {
-      const createZeout = pickZeoutForCreate(bn?.id_number, bn?.spouse_id_number)
+      const createPick = pickIdForCreate(bn?.id_number, bn?.spouse_id_number, bn?.id_doc_type, bn?.spouse_doc_type)
+      const createZeout = createPick?.id_number ?? null
       if (createZeout) {
         try {
           fresh = await saveClientCard(creds, {
             id_number: createZeout,
+            id_type: createPick?.id_type,
             family_name: bn?.family_name ?? '',
             full_name: bn?.full_name ?? '',
             phone: bn?.phone, phone2: bn?.phone2, email: bn?.email,
