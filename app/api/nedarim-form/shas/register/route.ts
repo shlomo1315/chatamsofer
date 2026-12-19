@@ -3,10 +3,12 @@ import { getServiceClient } from '@/lib/apiAuth'
 import { preflight } from '@/lib/cors'
 import { cleanPhone, isValidPhone, registerLearner } from '@/lib/shas/data'
 import { fail, guard, idGate, ok } from '@/lib/shas/nedarimApi'
+import { issueShasSession } from '@/lib/shas/nedarimSession'
 
-// POST /api/nedarim-form/shas/register — רישום לומד חדש.
-// { id_number, first_name, family_name, phone, city }
-// ת"ז שכבר רשומה (גם מהטלפון) — לא נדרסת: { ok: true, existing: true }.
+// POST /api/nedarim-form/shas/register — רישום לומד חדש (גרסה 2).
+// { id_number, first_name, family_name, phone, phone_confirm, city }
+// 🔴 בלי קוד אימות: הטלפון מוקלד פעמיים ושני השדות חייבים להיות זהים (phone_confirm_mismatch).
+// הצלחה → 201 עם session (בלי כניסה נוספת). ת"ז שכבר רשומה → 409 already_registered, בלי שום פרט עליה.
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -20,7 +22,7 @@ const str = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').tr
 export async function POST(request: NextRequest) {
   const g = await guard(request, 'register', 30)
   if ('res' in g) return g.res
-  if (typeof g.body.website === 'string' && g.body.website.trim()) return ok(g.origin, { existing: false }) // מלכודת
+  if (typeof g.body.website === 'string' && g.body.website.trim()) return ok(g.origin, {}) // מלכודת
   const db = getServiceClient()
   if (!db) return fail(g.origin, 500, 'server_error', 'שגיאת שרת')
   const gate = await idGate(db, g.body.id_number ?? g.body.id, g.origin)
@@ -29,14 +31,24 @@ export async function POST(request: NextRequest) {
   const first = str(g.body.first_name, 60)
   const family = str(g.body.family_name, 60)
   const phone = cleanPhone(g.body.phone)
+  const confirm = cleanPhone(g.body.phone_confirm)
   const city = str(g.body.city, 80)
   if (!first || !family) return fail(g.origin, 400, 'bad_request', 'יש למלא שם פרטי ושם משפחה')
   if (!isValidPhone(phone)) return fail(g.origin, 400, 'bad_request', 'מספר טלפון לא תקין')
+  if (phone !== confirm) return fail(g.origin, 400, 'phone_confirm_mismatch', 'שני מספרי הטלפון שהוקלדו אינם זהים')
   if (!city) return fail(g.origin, 400, 'bad_request', 'יש למלא עיר מגורים')
 
   const res = await registerLearner(db, {
     idNumber: gate.id, fullName: `${first} ${family}`, phone, city, source: 'nedarim', isTest: !gate.settings.open,
   })
   if (!res.ok) return fail(g.origin, 500, 'server_error', 'השמירה נכשלה. נסו שוב.')
-  return ok(g.origin, { existing: res.existing, learner: { fullName: res.learner.full_name ?? '', city: res.learner.city ?? '' } }, res.existing ? 200 : 201)
+  if (res.existing) {
+    return fail(g.origin, 409, 'already_registered', 'תעודת הזהות כבר רשומה בחלוקת הש"ס. יש להיכנס עם מספר הטלפון הרשום.')
+  }
+  const session = issueShasSession(res.learner.id, res.learner.id_number)
+  if (!session) return fail(g.origin, 500, 'server_error', 'שגיאת שרת')
+  return ok(g.origin, {
+    session: session.token, expiresAt: session.expiresAt,
+    learner: { fullName: res.learner.full_name ?? '', city: res.learner.city ?? '' }, commitments: [],
+  }, 201)
 }
