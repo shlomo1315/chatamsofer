@@ -1,11 +1,13 @@
 import { type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/apiAuth'
 import { preflight } from '@/lib/cors'
-import { ensureCycle, findLearner, learnerCommitments } from '@/lib/shas/data'
-import { commitmentDto, fail, guard, idGate, ok } from '@/lib/shas/nedarimApi'
+import { findLearner } from '@/lib/shas/data'
+import { fail, guard, idGate, ok } from '@/lib/shas/nedarimApi'
+import { maskPhone } from '@/lib/shas/nedarimSession'
 
-// GET /api/nedarim-form/shas/lookup?id_number=<ת"ז> — האם הת"ז רשומה, ומה קיבלה על עצמה.
-// לומד שנרשם בטלפון מוכר כאן מיד (אותו מאגר).
+// GET /api/nedarim-form/shas/lookup?id_number=<ת"ז> — האם הת"ז רשומה (גרסה 2).
+// 🔴 בלי שם, בלי עיר ובלי לימודים: אלה רק אחרי כניסה (login) עם הטלפון הרשום.
+//    מחזיר רמז לטלפון (05X-XXX-4567) כדי שהנרשם יידע איזה מספר להקליד.
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -23,14 +25,7 @@ async function handle(request: NextRequest) {
   if ('res' in gate) return gate.res
   const learner = await findLearner(db, gate.id)
   if (!learner) return ok(g.origin, { found: false })
-  const cycle = await ensureCycle(db)
-  if (!cycle) return fail(g.origin, 500, 'server_error', 'שגיאת שרת')
-  const list = await learnerCommitments(db, learner.id, cycle.id)
-  return ok(g.origin, {
-    found: true,
-    learner: { fullName: learner.full_name ?? '', city: learner.city ?? '', hasPhone: !!learner.phone },
-    commitments: list.map(commitmentDto),
-  })
+  return ok(g.origin, { found: true, hasPhone: !!learner.phone, phoneHint: maskPhone(learner.phone) })
 }
 
 export const GET = handle

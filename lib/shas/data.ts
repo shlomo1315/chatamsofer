@@ -5,6 +5,7 @@ import { fetchAllRows } from '@/lib/fetchAllRows'
 import { validateIsraeliId } from '@/lib/validation'
 import { TRACTATES, rangeLabel, tractateByKey } from './catalog'
 import { checkRange, currentCycle, freeSegments, takenCount, type DafRange } from './rules'
+import { logShasEvent } from './events'
 
 export type ShasSource = 'phone' | 'nedarim' | 'admin'
 
@@ -185,7 +186,11 @@ export async function registerLearner(db: SupabaseClient, input: LearnerInput):
     is_test: input.isTest === true,
     notes: trimTo(input.notes, 1000),
   }).select(LEARNER_COLS).single()
-  if (data) return { ok: true, learner: data as ShasLearner, existing: false }
+  if (data) {
+    const learner = data as ShasLearner
+    await logShasEvent(db, { learnerId: learner.id, kind: 'registered', source: input.source, details: learner.is_test ? { isTest: true } : {} })
+    return { ok: true, learner, existing: false }
+  }
   if (error?.code === '23505') {
     const again = await findLearner(db, id)
     if (again) return { ok: true, learner: again, existing: true }
@@ -194,8 +199,11 @@ export async function registerLearner(db: SupabaseClient, input: LearnerInput):
   return { ok: false, error: 'שמירת הרישום נכשלה' }
 }
 
+/** עדכון פרטים. כל שינוי נרשם ביומן: מה היה, מה נהיה ומי שינה. */
 export async function updateLearner(db: SupabaseClient, learnerId: string,
-  patch: { fullName?: string | null; phone?: string | null; city?: string | null; notes?: string | null }): Promise<boolean> {
+  patch: { fullName?: string | null; phone?: string | null; city?: string | null; notes?: string | null },
+  by?: { source: ShasSource; actor?: string | null }): Promise<boolean> {
+  const { data: before } = await db.from('shas_learners').select('full_name, phone, city, notes').eq('id', learnerId).maybeSingle()
   const row: Record<string, unknown> = { updated_at: new Date().toISOString() }
   if (patch.fullName !== undefined) row.full_name = trimTo(patch.fullName, 120)
   if (patch.city !== undefined) row.city = trimTo(patch.city, 80)
@@ -205,7 +213,15 @@ export async function updateLearner(db: SupabaseClient, learnerId: string,
     row.phone = p && isValidPhone(p) ? p : null
   }
   const { error } = await db.from('shas_learners').update(row).eq('id', learnerId)
-  return !error
+  if (error) return false
+  const prev = (before ?? {}) as Record<string, string | null>
+  const changes = (['full_name', 'phone', 'city', 'notes'] as const)
+    .filter((k) => k in row && (row[k] ?? null) !== (prev[k] ?? null))
+    .map((k) => ({ field: k, before: prev[k] ?? null, after: (row[k] as string | null) ?? null }))
+  if (changes.length) {
+    await logShasEvent(db, { learnerId, kind: 'details_changed', source: by?.source ?? 'admin', actor: by?.actor, details: { changes } })
+  }
+  return true
 }
 
 // ── התחייבויות ──
@@ -247,6 +263,9 @@ export type TakeResult =
 export async function takeRange(db: SupabaseClient, args: {
   learner: Pick<ShasLearner, 'id'>; cycle: ShasCycle; tractate: unknown; from?: unknown; to?: unknown; source: ShasSource
 }): Promise<TakeResult> {
+  const conflict = (tractate: string, f: number, t: number) => logShasEvent(db, {
+    learnerId: args.learner.id, kind: 'taken_conflict', source: args.source, details: { tractate, from: f, to: t },
+  })
   const chk = checkRange(args.tractate, args.from, args.to)
   if (!chk.ok) return { ok: false, reason: 'invalid', error: chk.error }
   const { tractate: tr, from, to } = chk
@@ -265,29 +284,52 @@ export async function takeRange(db: SupabaseClient, args: {
       error: free.length ? `חלק מהדפים שנבחרו במסכת ${tr.name} כבר נלקחו` : `כל דפי מסכת ${tr.name} כבר נלקחו`,
     }
   }
-  if (taken.some((r) => r.from <= to && r.to >= from)) return busy()
+  if (taken.some((r) => r.from <= to && r.to >= from)) { await conflict(tr.key, from, to); return busy() }
 
   const { data, error } = await db.from('shas_commitments').insert({
     cycle_id: cycle.id, round: cycle.current_round, learner_id: args.learner.id,
     tractate: tr.key, from_daf: from, to_daf: to, source: args.source,
   }).select(COMMIT_COLS).single()
-  if (data) return { ok: true, commitment: data as ShasCommitment, existing: false }
+  if (data) {
+    const c = data as ShasCommitment
+    await logShasEvent(db, {
+      learnerId: args.learner.id, commitmentId: c.id, kind: 'took', source: args.source,
+      details: { tractate: c.tractate, from: c.from_daf, to: c.to_daf },
+    })
+    return { ok: true, commitment: c, existing: false }
+  }
   // 23P01 = הפרת EXCLUDE: מישהו אחר לקח את הדפים ברגע זה
   if (error?.code === '23P01') {
     taken.splice(0, taken.length, ...(await takenRanges(db, cycle, tr.key)))
+    await conflict(tr.key, from, to)
     return busy()
   }
   console.error('[shas] שמירת התחייבות נכשלה:', error?.message)
   return { ok: false, reason: 'error', error: 'השמירה נכשלה' }
 }
 
-/** ביטול התחייבות (לא נמחקת — מסומנת, כדי שההיסטוריה תישמר). learnerId — רק של אותו לומד. */
-export async function cancelCommitment(db: SupabaseClient, commitmentId: string, by: string, learnerId?: string): Promise<boolean> {
-  let q = db.from('shas_commitments').update({ cancelled_at: new Date().toISOString(), cancelled_by: by.slice(0, 120) })
-    .eq('id', commitmentId).is('cancelled_at', null)
-  if (learnerId) q = q.eq('learner_id', learnerId)
-  const { data, error } = await q.select('id')
-  return !error && (data ?? []).length > 0
+/**
+ * ביטול התחייבות (לא נמחקת — מסומנת, כדי שההיסטוריה תישמר). learnerId — רק של אותו לומד.
+ * נרשם ביומן: מי ביטל, מאיזה ערוץ, וסיבה (חובה כשמנהל מבטל — נאכף בנתיב).
+ */
+export async function cancelCommitment(db: SupabaseClient, args: {
+  id: string; by: string; source: ShasSource; learnerId?: string; reason?: string | null; note?: string | null
+}): Promise<boolean> {
+  let q = db.from('shas_commitments').update({ cancelled_at: new Date().toISOString(), cancelled_by: args.by.slice(0, 120) })
+    .eq('id', args.id).is('cancelled_at', null)
+  if (args.learnerId) q = q.eq('learner_id', args.learnerId)
+  const { data, error } = await q.select('id, learner_id, tractate, from_daf, to_daf')
+  const row = (data ?? [])[0] as Pick<ShasCommitment, 'id' | 'learner_id' | 'tractate' | 'from_daf' | 'to_daf'> | undefined
+  if (error || !row) return false
+  await logShasEvent(db, {
+    learnerId: row.learner_id, commitmentId: row.id, kind: 'cancelled', source: args.source, actor: args.by,
+    details: {
+      tractate: row.tractate, from: row.from_daf, to: row.to_daf,
+      ...(args.reason ? { reason: args.reason.slice(0, 120) } : {}),
+      ...(args.note ? { note: args.note.slice(0, 500) } : {}),
+    },
+  })
+  return true
 }
 
 // ── כיסוי (למסך הניהול ולנדרים) ──

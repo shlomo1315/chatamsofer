@@ -107,6 +107,18 @@ describe('חלוקת הש"ס בטלפון', () => {
     expect(again.heard[1]).toContain('קיבלתם על עצמכם ללמוד: מסכת שבת מדף 10 עד דף 20')
   })
 
+  it('אחרי קבלה — הקראת סיכום, והשיחה נרשמת ביומן פעם אחת', async () => {
+    const { d } = fakeDeps({ learner: {} })
+    const calls: { learnerId: string; isNew: boolean }[] = []
+    const conflicts: unknown[] = []
+    d.logCall = async (learnerId, info) => { calls.push({ learnerId, ...info }) }
+    d.noteConflict = async (...a) => { conflicts.push(a) }
+    const r = await call(d, [ID, '1', '2', '1', '2', '10', '20', '1', '1', '2', '1', '2', '15', '16'])
+    expect(r.heard[8]).toContain('קיבלתם על עצמכם מסכת שבת מדף 10 עד דף 20. סך הכל 11 דפים.')
+    expect(calls).toEqual([{ learnerId: 'L1', isNew: false }])
+    expect(conflicts).toEqual([['L1', 'shabbat', 15, 16]])
+  })
+
   it('דף שלא קיים במסכת נדחה (ברכות היא 2–64)', async () => {
     const { d } = fakeDeps({ learner: {} })
     const r = await call(d, [ID, '1', '1', '2', '70'])

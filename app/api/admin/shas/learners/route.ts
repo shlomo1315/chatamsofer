@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission, forbidden, getServiceClient, serverMisconfigured } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
-import { cleanIdNumber, cleanPhone, ensureCycle, isValidPhone, registerLearner, updateLearner } from '@/lib/shas/data'
+import { cleanPhone, ensureCycle, isValidPhone, updateLearner } from '@/lib/shas/data'
 import { learnersWithCommitments } from '@/lib/shas/adminData'
 import { isUuid } from '@/lib/shas/admin'
 
 // חלוקת הש"ס — לומדים.
 // GET   → { cycle, learners: AdminLearner[] } (כל הלומדים, עם ההתחייבויות הפעילות בסבב הנוכחי)
-// POST  { idNumber, fullName, phone?, city?, notes? } → רישום ידני (source 'admin'). ת"ז קיימת → 409.
-// PATCH { id, fullName?, phone?, city?, notes? } → עדכון פרטים.
+// POST  → 403: הרישום רק בטלפון ובנדרים.
+// PATCH { id, fullName?, phone?, city?, notes? } → עדכון פרטים. כל שינוי נרשם ביומן הנרשם (לפני ← אחרי, מי שינה).
 // ⚠️ כל נתיב מגן על עצמו: ה-middleware אינו מכסה /api כלל.
 
 export const dynamic = 'force-dynamic'
@@ -48,39 +48,10 @@ export async function GET() {
   }
 }
 
-export async function POST(request: NextRequest) {
-  const staff = await requirePermission('shas', 'edit')
-  if (!staff) return forbidden()
-  const db = getServiceClient()
-  if (!db) return serverMisconfigured()
-  const body = await readBody(request)
-  if (!body) return NextResponse.json({ error: 'גוף בקשה שגוי' }, { status: 400 })
-
-  const idNumber = cleanIdNumber(body.idNumber)
-  if (!idNumber) return NextResponse.json({ error: 'מספר תעודת זהות לא תקין' }, { status: 400 })
-  const fullName = str(body.fullName, 120)
-  if (!fullName) return NextResponse.json({ error: 'חסר שם מלא' }, { status: 400 })
-  const phone = phoneField(body.phone)
-  if (!phone.ok) return NextResponse.json({ error: 'מספר טלפון לא תקין' }, { status: 400 })
-  const city = str(body.city, 80)
-  const notes = str(body.notes, 1000)
-  if (city === undefined && body.city !== undefined) return NextResponse.json({ error: 'עיר לא תקינה' }, { status: 400 })
-  if (notes === undefined && body.notes !== undefined) return NextResponse.json({ error: 'הערה ארוכה מדי' }, { status: 400 })
-
-  const res = await registerLearner(db, { idNumber, fullName, phone: phone.value, city, notes, source: 'admin' })
-  if (!res.ok) return NextResponse.json({ error: res.error }, { status: 500 })
-  if (res.existing) {
-    return NextResponse.json({
-      error: `לומד עם ת"ז ${idNumber} כבר רשום${res.learner.full_name ? ` (${res.learner.full_name})` : ''}`,
-      learnerId: res.learner.id,
-    }, { status: 409 })
-  }
-
-  await logActivity(db, {
-    userId: staff.userId, action: 'shas_learner_create', entityType: 'shas_learner', entityId: res.learner.id,
-    details: { source: 'admin' },
-  })
-  return NextResponse.json({ ok: true, learnerId: res.learner.id })
+// 🔴 החלטת שלמה 18.12: אין הוספת לומד ממסך הניהול — הרישום רק בטלפון ובנדרים (חסום גם בפנייה ישירה).
+export async function POST() {
+  if (!(await requirePermission('shas', 'edit'))) return forbidden()
+  return NextResponse.json({ error: 'הרישום נעשה בטלפון או בנדרים בלבד' }, { status: 403 })
 }
 
 export async function PATCH(request: NextRequest) {
@@ -105,7 +76,7 @@ export async function PATCH(request: NextRequest) {
   const { data: exists } = await db.from('shas_learners').select('id').eq('id', body.id).maybeSingle()
   if (!exists) return NextResponse.json({ error: 'הלומד לא נמצא' }, { status: 404 })
 
-  const ok = await updateLearner(db, body.id, { fullName, phone: phone.value, city, notes })
+  const ok = await updateLearner(db, body.id, { fullName, phone: phone.value, city, notes }, { source: 'admin', actor: staff.email ?? staff.userId })
   if (!ok) return NextResponse.json({ error: 'השמירה נכשלה' }, { status: 500 })
 
   await logActivity(db, {

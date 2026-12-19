@@ -3,40 +3,72 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import PageHeader from '@/components/ui/PageHeader'
 import Tabs from '@/components/ui/Tabs'
-import { TOTAL_DAFIM } from '@/lib/shas/catalog'
-import { percent } from '@/lib/shas/admin'
+import { tractateState } from '@/lib/shas/admin'
 import ShasBoard from './ShasBoard'
-import ShasLearners from './ShasLearners'
+import ShasLearners, { type LearnerRow } from './ShasLearners'
+import ShasActivity from './ShasActivity'
 import ShasSettingsTab from './ShasSettingsTab'
-import LearnerPanel from './LearnerPanel'
-import { api, type AdminLearner, type Overview } from './types'
+import LearnerCard, { type LearnerTab } from './LearnerCard'
+import CancelDialog from './CancelDialog'
+import { api, type AdminLearner, type Overview, type ShasEvent } from './types'
 
-// מסך חלוקת הש"ס: כותרת עם מצב ומונה כללי, ושלוש לשוניות. כל הנתונים נטענים יחד ונטענים מחדש אחרי כל שינוי.
+const EVENT_DAYS = 30
+const REFRESH_MS = 30_000
+
+// מסך חלוקת הש"ס (מוקאפ שאושר 20.12): כותרת עם שורת עובדות (בלי "X מתוך 2,711"), וארבע לשוניות —
+// לוח הש"ס ("מסכת ודפיה") · נרשמים · פעילות · ערוצים והגדרות. כרטיס נרשם וביטול נפתחים באמצע המסך.
+// 🔴 אין כאן רישום ולא שיוך דפים — רק בטלפון ובנדרים. מכאן: צפייה, עריכת פרטים וביטול עם סיבה (הכל ביומן).
+// הנתונים נטענים יחד, מתרעננים כל 30 שניות כשהמסך גלוי, ואחרי כל שינוי.
 export default function ShasClient({ canEdit }: { canEdit: boolean }) {
   const [overview, setOverview] = useState<Overview | null>(null)
   const [learners, setLearners] = useState<AdminLearner[]>([])
+  const [events, setEvents] = useState<ShasEvent[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [openLearnerId, setOpenLearnerId] = useState<string | null>(null)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [now, setNow] = useState(0)
+  const [openLearner, setOpenLearner] = useState<{ id: string; tab: LearnerTab } | null>(null)
+  const [cancelId, setCancelId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
-      const [o, l] = await Promise.all([
+      const [o, l, e] = await Promise.all([
         api<Overview>('/api/admin/shas/overview'),
         api<{ learners: AdminLearner[] }>('/api/admin/shas/learners'),
+        api<{ events: ShasEvent[] }>(`/api/admin/shas/events?days=${EVENT_DAYS}`),
       ])
       setOverview(o)
       setLearners(l.learners)
+      setEvents(e.events)
       setError(null)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'הטעינה נכשלה')
+      setRefreshKey((k) => k + 1)
+      setNow(Date.now())
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'הטעינה נכשלה')
     }
   }, [])
 
-  // טעינה ראשונה מה-API (אסינכרונית, לא סנכרון state)
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void load() }, [load])
+  // טעינה ראשונה ורענון תקופתי מה-API (אסינכרוני, לא סנכרון state)
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load()
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') void load() }, REFRESH_MS)
+    return () => window.clearInterval(t)
+  }, [load])
 
-  const openLearner = useMemo(() => learners.find((l) => l.id === openLearnerId) ?? null, [learners, openLearnerId])
+  const byId = useMemo(() => new Map(learners.map((l) => [l.id, l])), [learners])
+  const rows: LearnerRow[] = useMemo(() => {
+    const last = new Map<string, string>()
+    for (const e of events) if (!last.has(e.learner_id)) last.set(e.learner_id, e.created_at)
+    return learners.map((l) => {
+      const fromCommit = l.commitments.reduce((m, c) => (c.created_at > m ? c.created_at : m), l.created_at)
+      const fromLog = last.get(l.id)
+      return { ...l, last_at: fromLog && fromLog > fromCommit ? fromLog : fromCommit }
+    })
+  }, [learners, events])
+
+  const openCard = useCallback((id: string, tab: LearnerTab = 'commit') => setOpenLearner({ id, tab }), [])
+  const card = openLearner ? byId.get(openLearner.id) ?? null : null
+  const toCancel = cancelId ? overview?.commitments.find((c) => c.id === cancelId) ?? null : null
 
   if (!overview) {
     return (
@@ -44,57 +76,74 @@ export default function ShasClient({ canEdit }: { canEdit: boolean }) {
         <PageHeader title='חלוקת הש"ס' />
         {error
           ? <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>
-          : <div className="flex items-center gap-2 py-16 justify-center text-ink-soft"><Loader2 className="h-5 w-5 animate-spin" aria-hidden /> טוען…</div>}
+          : <div className="flex items-center justify-center gap-2 py-16 text-ink-soft"><Loader2 className="h-5 w-5 animate-spin" aria-hidden /> טוען…</div>}
       </div>
     )
   }
 
-  const { cycle, settings, totals } = overview
-  const pct = percent(totals.taken, TOTAL_DAFIM)
+  const { cycle, settings } = overview
+  const done = overview.coverage.filter((c) => tractateState(c) === 'done').length
+  const empty = overview.coverage.filter((c) => tractateState(c) === 'empty').length
+  const todayStr = new Date(now).toDateString()
+  const regToday = learners.filter((l) => new Date(l.created_at).toDateString() === todayStr).length
+  const daysLeft = Math.max(0, Math.ceil((new Date(cycle.yahrzeit_date).getTime() - now) / 86_400_000))
+
+  const facts: { n: number; label: string; gold?: boolean }[] = [
+    { n: learners.length, label: 'נרשמים' },
+    { n: done, label: 'מסכתות הושלמו' },
+    { n: empty, label: 'מסכתות עדיין פנויות כולן' },
+    { n: regToday, label: 'נרשמו היום' },
+    { n: daysLeft, label: 'ימים עד כ״ה תשרי', gold: true },
+  ]
 
   return (
-    <div className="space-y-6">
-      <PageHeader title='חלוקת הש"ס' subtitle={`עד כ"ה תשרי ${cycle.label}${cycle.current_round > 1 ? ` · סבב ${cycle.current_round}` : ''}`}>
+    <div className="space-y-5">
+      <PageHeader title='חלוקת הש"ס'
+        subtitle={`לימוד כל הש"ס עד יום ההילולא, כ"ה בתשרי ${cycle.label}${cycle.current_round > 1 ? ` · סבב ${cycle.current_round}` : ''} · רישום בטלפון ובנדרים בלבד`}>
         {settings.open
-          ? <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm font-bold text-emerald-800">פתוח לציבור</span>
-          : <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-sm font-bold text-amber-900">סגור לציבור — מצב ניסיון</span>}
+          ? <span className="rounded-full border border-[#CFE2D4] bg-[#E8F1EA] px-3 py-1 text-xs font-bold text-[#2F6B4F]">● פתוח לציבור</span>
+          : <span className="rounded-full border border-[#EED9A8] bg-[#FBF0D6] px-3 py-1 text-xs font-bold text-[#8A5A00]">● סגור לציבור · מצב ניסיון</span>}
       </PageHeader>
 
       {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
 
-      <section aria-label="התקדמות כללית" className="rounded-xl border border-line bg-white px-5 py-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-sm text-ink-soft">
-            <span className="text-2xl font-black text-navy">{totals.taken.toLocaleString('he-IL')}</span>
-            {' '}מתוך {TOTAL_DAFIM.toLocaleString('he-IL')} דפים נלקחו
-          </p>
-          <p className="text-sm text-ink-soft">
-            <span className="font-bold text-navy">{pct}%</span>
-            {' · '}{totals.learners.toLocaleString('he-IL')} לומדים
-          </p>
-        </div>
-        <div className="mt-3 h-2.5 rounded-full bg-slate-100" role="progressbar" aria-valuemin={0} aria-valuemax={TOTAL_DAFIM} aria-valuenow={totals.taken}>
-          <div className="h-full rounded-full bg-navy transition-all" style={{ width: `${pct}%` }} />
-        </div>
-      </section>
+      <div className="flex flex-wrap border-y border-line" aria-label="עובדות">
+        {facts.map((f, i) => (
+          <div key={f.label} className={`py-3 pe-4 sm:pe-7 ${i ? 'border-s border-line ps-4 sm:ps-6' : ''}`}>
+            <b className={`block text-xl font-black leading-tight tabular-nums sm:text-2xl ${f.gold ? 'text-gold' : 'text-navy'}`}>{f.n.toLocaleString('he-IL')}</b>
+            <span className="text-xs text-ink-soft">{f.label}</span>
+          </div>
+        ))}
+      </div>
 
       <Tabs tabs={[
         {
           key: 'board', label: 'לוח הש"ס',
-          content: <ShasBoard overview={overview} learners={learners} canEdit={canEdit} onChanged={load} onOpenLearner={setOpenLearnerId} />,
+          content: <ShasBoard overview={overview} learners={learners} canEdit={canEdit} onOpenLearner={openCard} onCancel={setCancelId} />,
         },
         {
-          key: 'learners', label: `לומדים (${learners.length.toLocaleString('he-IL')})`,
-          content: <ShasLearners learners={learners} canEdit={canEdit} onChanged={load} onOpenLearner={setOpenLearnerId} />,
+          key: 'learners', label: `נרשמים (${learners.length.toLocaleString('he-IL')})`,
+          content: <ShasLearners learners={rows} onOpenLearner={openCard} />,
         },
         {
-          key: 'settings', label: 'הגדרות',
-          content: <ShasSettingsTab settings={settings} canEdit={canEdit} onChanged={load} />,
+          key: 'activity', label: 'פעילות',
+          content: <ShasActivity events={events} days={EVENT_DAYS} now={now} learners={byId} onOpenLearner={(id) => openCard(id, 'hist')} />,
+        },
+        {
+          key: 'settings', label: 'ערוצים והגדרות',
+          content: <ShasSettingsTab settings={settings} canEdit={canEdit} onChanged={load} events={events} learners={learners} />,
         },
       ]} />
 
-      {openLearner && (
-        <LearnerPanel key={openLearner.id} learner={openLearner} canEdit={canEdit} onChanged={load} onClose={() => setOpenLearnerId(null)} />
+      {card && (
+        <LearnerCard key={card.id} learner={card} canEdit={canEdit} initialTab={openLearner?.tab} refreshKey={refreshKey}
+          onChanged={load} onClose={() => { if (!cancelId) setOpenLearner(null) }} onCancel={setCancelId} />
+      )}
+
+      {toCancel && (
+        <CancelDialog
+          commitment={{ id: toCancel.id, label: toCancel.label, learnerName: toCancel.learner_name, dafim: toCancel.to_daf - toCancel.from_daf + 1 }}
+          onClose={() => setCancelId(null)} onDone={load} />
       )}
     </div>
   )

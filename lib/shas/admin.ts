@@ -1,6 +1,6 @@
 // חלוקת הש"ס — עזרים טהורים למסך הניהול (חיפוש, רשימת בודקים, מפת דפים). בלי מסד, בטוח ללקוח.
 import { cleanIdNumber, cleanPhone, isValidPhone, type ShasSource } from './data'
-import type { Tractate } from './catalog'
+import { dafLetters, type Tractate } from './catalog'
 
 export const SOURCE_LABEL: Record<ShasSource, string> = { phone: 'טלפון', nedarim: 'נדרים', admin: 'ידני' }
 
@@ -69,3 +69,47 @@ export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID
 /** אחוז מעוגל לספרה אחת: 1234/2711 → 45.5. */
 export const percent = (part: number, total: number): number =>
   total > 0 ? Math.round((part / total) * 1000) / 10 : 0
+
+// ── לוח הש"ס: "מסכת ודפיה" (מוקאפ שאושר 20.12) — על כל דף כתוב במפורש פנוי, או נלקח ועל ידי מי ──
+
+export type TractateState = 'empty' | 'partial' | 'done'
+
+export const tractateState = (c: { taken: number; total: number }): TractateState =>
+  c.taken <= 0 ? 'empty' : c.taken >= c.total ? 'done' : 'partial'
+
+/** אות הדף בלי גרשיים, לריבוע הדף: 12 → "יב". */
+export const dafPlain = (n: number): string => dafLetters(n).replace(/[׳״'"]/g, '')
+
+/** "ב׳–כ״ה" או "ל׳". */
+export const rangeText = (from: number, to: number): string =>
+  from === to ? dafLetters(from) : `${dafLetters(from)}–${dafLetters(to)}`
+
+/** הדפים הפנויים במילים: "ב׳–כ״ה · כ״ח–מ״ב · ועוד 3". */
+export function freeRangesText(free: readonly { from: number; to: number }[], max = Infinity): string {
+  const shown = free.slice(0, max).map((r) => rangeText(r.from, r.to)).join(' · ')
+  return free.length > max ? `${shown} · ועוד ${free.length - max}` : shown
+}
+
+/** שם קצר לריבוע הדף: "משה כהן" → "מ׳ כהן". */
+export function shortName(name: string | null | undefined): string {
+  const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length < 2) return parts[0] ?? 'ללא שם'
+  return `${parts[0][0]}׳ ${parts.slice(1).join(' ')}`
+}
+
+/** "לפני 5 דק׳", "לפני שעתיים", "אתמול", "לפני 4 ימים". */
+export function timeAgo(iso: string | null | undefined, now: number = Date.now()): string {
+  if (!iso) return '—'
+  const t = new Date(iso).getTime()
+  if (Number.isNaN(t)) return '—'
+  const m = Math.floor((now - t) / 60_000)
+  if (m < 1) return 'עכשיו'
+  if (m < 60) return `לפני ${m} דק׳`
+  const h = Math.round(m / 60)
+  if (h < 24) return h === 1 ? 'לפני שעה' : h === 2 ? 'לפני שעתיים' : `לפני ${h} שעות`
+  const d = Math.round(h / 24)
+  return d === 1 ? 'אתמול' : d === 2 ? 'שלשום' : `לפני ${d} ימים`
+}
+
+/** מספר דפים במילים: 1 → "דף אחד", 5 → "5 דפים". */
+export const dafimText = (n: number): string => (n === 1 ? 'דף אחד' : `${n.toLocaleString('he-IL')} דפים`)

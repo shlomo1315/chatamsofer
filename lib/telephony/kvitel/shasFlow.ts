@@ -35,6 +35,8 @@ export interface ShasState {
   to?: number
   cancelIds?: string[]
   cancelId?: string
+  /** השיחה כבר נרשמה ביומן של הלומד */
+  callLogged?: boolean
 }
 
 export interface ShasDeps {
@@ -50,6 +52,10 @@ export interface ShasDeps {
   hear(rec: { fileId?: string; path?: string; tlText?: string }, kind: 'name' | 'city', take: number): Promise<{ text: string; audio: string | null }>
   /** היישוב הרשמי הקרוב לתמלול, או ריק. */
   matchCity(text: string): Promise<string>
+  /** רישום השיחה ביומן של הלומד (פעם אחת בשיחה). */
+  logCall?(learnerId: string, info: { isNew: boolean }): Promise<void>
+  /** ניסה לבחור דפים שכבר תפוסים (ביומן — עוזר להבין ביקוש). */
+  noteConflict?(learnerId: string, tractate: string, from: number, to: number): Promise<void>
 }
 
 export type ShasCtx = { callerPhone: string; callId: string }
@@ -175,9 +181,10 @@ async function chooseTractate(s: ShasState, lead: string[], d: ShasDeps, ctx: Sh
 }
 
 /** מעבר לאזור האישי של לומד קיים. */
-async function toHome(s: ShasState, learner: ShasLearner, lead: string[], d: ShasDeps, ctx: ShasCtx): Promise<ShasOut> {
+async function toHome(s: ShasState, learner: ShasLearner, lead: string[], d: ShasDeps, ctx: ShasCtx, isNew = false): Promise<ShasOut> {
   const name = learner.full_name || learner.name_transcript
-  return enter({ ...s, learnerId: learner.id, learnerName: name, learnerPhone: learner.phone, reg: undefined },
+  if (!s.callLogged && d.logCall) await d.logCall(learner.id, { isNew })
+  return enter({ ...s, learnerId: learner.id, learnerName: name, learnerPhone: learner.phone, reg: undefined, callLogged: true },
     'home', [...lead, name ? `${T.hello} ${name}.` : ''], d, ctx)
 }
 
@@ -192,7 +199,7 @@ async function saveRegistration(s: ShasState, d: ShasDeps, ctx: ShasCtx): Promis
     isTest: !settings.open,
   })
   if (!res.ok) return { state: s, result: bye(T.error) }
-  return toHome(s, res.learner, [T.registered], d, ctx)
+  return toHome(s, res.learner, [T.registered], d, ctx, true)
 }
 
 // ── קריאת התשובה ──
@@ -320,6 +327,7 @@ export async function shasTurn(state: ShasState, params: TlParams, ctx: ShasCtx,
       if (!cycle) return { state: s, result: bye(T.error) }
       const taken = await d.taken(cycle, chk.tractate.key)
       if (!isRangeFree({ from: chk.from, to: chk.to }, taken)) {
+        if (s.learnerId && d.noteConflict) await d.noteConflict(s.learnerId, chk.tractate.key, chk.from, chk.to)
         return enter({ ...s, from: undefined, to: undefined }, 'from',
           [T.rangeTaken, T.freeAre, spokenFree(freeSegments(chk.tractate, taken))], d, ctx)
       }
@@ -331,7 +339,11 @@ export async function shasTurn(state: ShasState, params: TlParams, ctx: ShasCtx,
       const cycle = await d.cycle()
       if (!cycle || !s.learnerId) return { state: s, result: bye(T.error) }
       const res = await d.take({ learner: { id: s.learnerId }, cycle, tractate: s.tractate!, from: s.from!, to: s.to! })
-      if (res.ok) return enter({ ...s, from: undefined, to: undefined }, 'after', [T.took], d, ctx)
+      // סיכום במילים: "קיבלתם על עצמכם מסכת שבת מדף 10 עד דף 20. סך הכל 11 דפים."
+      if (res.ok) {
+        return enter({ ...s, from: undefined, to: undefined }, 'after',
+          [T.took, T.youTook, `${spokenRange(s.tractate!, s.from!, s.to!)}.`, T.dafCount(s.to! - s.from! + 1)], d, ctx)
+      }
       if (res.reason === 'taken') {
         // מישהו אחר לקח את הדפים ברגע זה
         return enter({ ...s, from: undefined, to: undefined }, 'mode', [T.rangeTaken], d, ctx)

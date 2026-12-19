@@ -12,6 +12,7 @@ import {
   cancelCommitment, cleanPhone, ensureCycle, findLearner, getShasSettings, isAllowed, learnerCommitments,
   registerLearner, takeRange, takenRanges, type ShasCycle,
 } from '@/lib/shas/data'
+import { logShasEvent } from '@/lib/shas/events'
 import { hangup, say } from '../modules'
 import type { TlHandler, TlParams, TlResponse, TlResult } from '../types'
 import { kvitelLaneTurn } from './kvitelLane'
@@ -64,7 +65,7 @@ async function saveState(db: SupabaseClient, callId: string, state: LineState) {
   if (error) console.error('[tl-kvitel] שמירת מצב השיחה נכשלה:', error.message)
 }
 
-function shasDeps(db: SupabaseClient, callId: string): ShasDeps {
+function shasDeps(db: SupabaseClient, callId: string, caller: string): ShasDeps {
   let cycle: Promise<ShasCycle | null> | null = null
   return {
     settings: () => getShasSettings(db),
@@ -74,9 +75,11 @@ function shasDeps(db: SupabaseClient, callId: string): ShasDeps {
     commitments: (learnerId, cycleId) => learnerCommitments(db, learnerId, cycleId),
     taken: (c, tractate) => takenRanges(db, c, tractate),
     take: (a) => takeRange(db, { ...a, source: 'phone' }),
-    cancel: (id, learnerId) => cancelCommitment(db, id, 'טלפון', learnerId),
+    cancel: (id, learnerId) => cancelCommitment(db, { id, by: 'טלפון', source: 'phone', learnerId }),
     hear: (rec, kind, take) => hearInCall(db, callId, rec, kind, take),
     matchCity: (text) => matchCityName(db, text),
+    logCall: (learnerId, info) => logShasEvent(db, { learnerId, kind: 'call', source: 'phone', details: { callId, phone: caller || null, isNew: info.isNew } }),
+    noteConflict: (learnerId, tractate, from, to) => logShasEvent(db, { learnerId, kind: 'taken_conflict', source: 'phone', details: { tractate, from, to } }),
   }
 }
 
@@ -101,7 +104,7 @@ export const kvitelLine: TlHandler = async ({ phone: rawPhone, params, callId })
     return kvitelLaneTurn(db, params, rawPhone, callId)
   }
 
-  const out = await shasTurn(top.state.shas ?? { seq: 0, tries: 0 }, params, { callerPhone: caller, callId }, shasDeps(db, callId))
+  const out = await shasTurn(top.state.shas ?? { seq: 0, tries: 0 }, params, { callerPhone: caller, callId }, shasDeps(db, callId, caller))
   await saveState(db, callId, { ...top.state, shas: out.state })
   return out.result
 }
