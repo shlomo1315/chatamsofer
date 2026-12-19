@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pickZeoutForCreate, isAlreadyRegistered, isUnknownClient, reviveLookupOrder } from './holidayClientCreate'
+import { pickZeoutForCreate, pickIdForCreate, isAlreadyRegistered, isUnknownClient, reviveLookupOrder } from './holidayClientCreate'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 🔴 הקמת משפחה בנדרים לפני טעינת כרטיס החגים.
@@ -102,5 +102,31 @@ describe('🔴 reviveLookupOrder — לחפש לפני שמקימים', () => {
   it('⚠️ אין ת"ז כלל — רשימה ריקה, ואז ההקמה היא המוצא היחיד', () => {
     expect(reviveLookupOrder(null, null)).toEqual([])
     expect(reviveLookupOrder('  ', '')).toEqual([])
+  })
+})
+
+describe('pickIdForCreate — 🔴 19.12 דרכון בספרות בלבד', () => {
+  it('שני בני הזוג עם דרכון בספרות → נשלח כדרכון (מזהה ג׳), לא כ-Zeout', () => {
+    expect(pickIdForCreate('1234567890', '123456780', 'passport', 'passport'))
+      .toEqual({ id_number: '1234567890', id_type: 'passport' })
+  })
+
+  it('דרכון של 9 ספרות מזוהה לפי סוג המסמך בכרטסת', () => {
+    expect(pickIdForCreate('123456780', null, 'passport', null))
+      .toEqual({ id_number: '123456780', id_type: 'passport' })
+  })
+
+  it('מעדיף ת"ז ישראלית של בן/בת הזוג על דרכון בספרות', () => {
+    expect(pickIdForCreate('1234567890', '022963573', 'passport', 'id'))
+      .toEqual({ id_number: '022963573', id_type: 'id' })
+  })
+
+  it('10 ספרות בלי סוג מסמך → דרכון (ת"ז היא עד 9 ספרות)', () => {
+    expect(pickIdForCreate('1234567890', null)).toEqual({ id_number: '1234567890', id_type: 'passport' })
+  })
+
+  it('ת"ז רגילה נשארת ת"ז', () => {
+    expect(pickIdForCreate('325031656', null, 'id')).toEqual({ id_number: '325031656', id_type: 'id' })
+    expect(pickIdForCreate('325031656', null)).toEqual({ id_number: '325031656', id_type: 'id' })
   })
 })

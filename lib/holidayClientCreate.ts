@@ -26,11 +26,28 @@ export function pickZeoutForCreate(
   idNumber: string | null | undefined,
   spouseIdNumber: string | null | undefined,
 ): string | null {
-  const candidates = [idNumber, spouseIdNumber]
-    .map(v => String(v ?? '').trim())
-    .filter(Boolean)
-  if (!candidates.length) return null
-  return candidates.find(v => !isPassportId({ id_number: v })) ?? candidates[0]
+  return pickIdForCreate(idNumber, spouseIdNumber)?.id_number ?? null
+}
+
+/**
+ * כמו pickZeoutForCreate, אבל מחזיר גם את סוג המזהה — כדי ש-saveClientCard
+ * ינתב דרכון למזהה ג׳ ולא ל-Zeout.
+ *
+ * 🔴 19.12: סוג המסמך שבכרטסת (id_doc_type / spouse_doc_type) לא הועבר, והדרכון
+ * זוהה רק לפי אות במספר. דרכון בספרות בלבד נשלח ל-Zeout ונדחה, והיולדת
+ * (שני בני הזוג עם דרכון) נשארה בלי כרטיס.
+ */
+export function pickIdForCreate(
+  idNumber: string | null | undefined,
+  spouseIdNumber: string | null | undefined,
+  idDocType?: string | null,
+  spouseDocType?: string | null,
+): { id_number: string; id_type: 'id' | 'passport' } | null {
+  const candidates = ([[idNumber, idDocType], [spouseIdNumber, spouseDocType]] as const)
+    .map(([v, t]) => ({ v: String(v ?? '').trim(), t }))
+    .filter(c => c.v)
+    .map(c => ({ id_number: c.v, id_type: isPassportId({ id_number: c.v, id_type: c.t }) ? 'passport' as const : 'id' as const }))
+  return candidates.find(c => c.id_type === 'id') ?? candidates[0] ?? null
 }
 
 /**

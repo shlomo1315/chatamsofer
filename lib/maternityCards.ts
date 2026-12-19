@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
 import { maternityCardEmail } from '@/lib/emailTemplates'
-import { getNedarimCreds, findClientByZeout, saveClientCard, addTlush, getClientCard, getMaternityLimitedId, isPassportId } from '@/lib/nedarim'
+import { getNedarimCreds, findClientByZeout, saveClientCard, addTlush, getClientCard, getMaternityLimitedId } from '@/lib/nedarim'
+import { pickIdForCreate } from '@/lib/holidayClientCreate'
 import { NedarimGuardError, GUARD_PAUSED_MESSAGE } from '@/lib/nedarimGuard'
 import { acquireLoadGuard, confirmLoadGuard, releaseLoadGuard, previousTlushStillActive } from '@/lib/maternityLoadGuard'
 import { logActivity } from '@/lib/activityLog'
@@ -143,7 +144,7 @@ export async function loadMaternityCardOnApproval(
 
   const { data: b } = await admin
     .from('beneficiaries')
-    .select('id, full_name, family_name, id_number, spouse_id_number, address, city, phone, phone2, email, nedarim_id')
+    .select('id, full_name, family_name, id_number, id_doc_type, spouse_id_number, spouse_doc_type, address, city, phone, phone2, email, nedarim_id')
     .eq('id', aid.beneficiary_id).maybeSingle()
   if (!b) {
     // הכרטיס כבר נוכה מהמלאי — מחזירים אותו כדי שלא ייבלע
@@ -166,8 +167,10 @@ export async function loadMaternityCardOnApproval(
   // ⚠️ מעדיפים ת"ז ישראלית על דרכון כשיש שתיים: נדרים מחפש בעיקר לפי Zeout,
   // ומשפחה שהוקמה על דרכון בלבד קשה יותר לאיתור בהמשך. אם *שתיהן* דרכונים
   // (או שיש רק אחת) — נשלח מה שיש, והוא ינותב למזהה ג'.
-  const idCandidates = [b.id_number, b.spouse_id_number].filter(Boolean).map(String)
-  const zeout = idCandidates.find(v => !isPassportId({ id_number: v })) ?? idCandidates[0] ?? null
+  // 🔴 19.12: לפי סוג המסמך שבכרטסת — דרכון בספרות בלבד נשלח קודם ל-Zeout ונדחה.
+  const picked = pickIdForCreate(b.id_number, b.spouse_id_number, b.id_doc_type, b.spouse_doc_type)
+  const zeout = picked?.id_number ?? null
+  const idType = picked?.id_type ?? null
   let clientId = b.nedarim_id ? String(b.nedarim_id) : null
   try {
     // ⚠️ החיפוש (GetClient_Table) עלול להיכשל מצד נדרים. זה אינו סיבה
@@ -187,7 +190,7 @@ export async function loadMaternityCardOnApproval(
     }
     // ⚠️ SaveClientCard משמש גם כ"הקמה אם לא קיימת" וגם כעדכון: נדרים
     // מחזירים ClientId בשני המקרים. לכן אין צורך לבדוק קיום מראש.
-    if (!clientId) clientId = await saveClientCard(creds, { ...b, id_number: zeout })
+    if (!clientId) clientId = await saveClientCard(creds, { ...b, id_number: zeout, id_type: idType })
     if (clientId && clientId !== b.nedarim_id) await admin.from('beneficiaries').update({ nedarim_id: clientId }).eq('id', b.id)
   } catch (e) {
     // ⚠️ "מספר זהות זה כבר רשום אצל X" — המשפחה כבר קיימת בנדרים תחת רשומה
@@ -288,7 +291,7 @@ export async function loadMaternityCardOnApproval(
 
     // לא נמצאה כלל — עכשיו ההקמה מוצדקת.
     try {
-      const fresh = await saveClientCard(creds, { ...b, id_number: zeout }, null)
+      const fresh = await saveClientCard(creds, { ...b, id_number: zeout, id_type: idType }, null)
       if (fresh && fresh !== b.nedarim_id) {
         await admin.from('beneficiaries').update({ nedarim_id: fresh }).eq('id', b.id)
         console.warn(`[maternityCards] nedarim_id ${b.nedarim_id} לא זוהה — הוקם מחדש כ-${fresh}`)
