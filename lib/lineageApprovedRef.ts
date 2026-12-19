@@ -20,6 +20,9 @@ const TTL_MS = 5 * 60_000
 
 const keyOf = (name: string, generation: number) => `${normalizeName(name)}|${generation}`
 
+/** "רבי משה ומרת שרה לאה" → "רבי משה" — הכול מ"ומרת/ואשתו/ורעייתו/ואשת" והלאה. */
+export const withoutSpouse = (name: string) => String(name ?? '').replace(/\s(ומרת|ואשתו|ורעייתו|ואשת)\s.*$/, '').trim()
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 🔴 כינויים מאושרים: אותו אדם שנכתב אחרת בקובץ ובעץ.
 //
@@ -51,6 +54,12 @@ const lookupOf = (keys: Set<string>, rows: { name: string; generation: number }[
   if (keys.has(keyOf(name, gen))) return true
   const h = coupleKey(name)
   if (h && keys.has(`h:${h}|${gen}`)) return true
+  // 🔴 20.12: הוספת שם בן/בת זוג מותרת בכל דור (lib/lineageSpouse, 17.12). בקובץ
+  // "רבי אברהם שמואל בנימין בעל הכתב סופר", ובעץ נוסף "ומרת חוה לאה" — שם אשה בן
+  // שתי מילים בלי שם משפחה, ו-husbandName השאיר את "לאה" כשם משפחה ⇒ דור 2 אדום
+  // אצל 4,373 משפחות. שם הבעל המלא בלי בת הזוג, מול הקובץ באותו דור.
+  const noSpouse = withoutSpouse(name)
+  if (noSpouse && noSpouse !== name && keys.has(keyOf(noSpouse, gen))) return true
   // 🔴 (12.10) אחרי יישור העץ לקובץ, צומת עשוי לשאת את השם *המלא* ("רבי מנחם
   // זאב ומרת רבקה גרוס") כשבקובץ רק "מרת רבקה גרוס". אותו אדם — לא אדום.
   return rows.some(r => r.generation === gen && (samePerson(r.name, name) || isApprovedAlias(r.name, name)))
@@ -163,6 +172,8 @@ function sameRefName(a: string, b: string): boolean {
   if (normalizeName(a) === normalizeName(b)) return true
   const ka = coupleKey(a)
   if (ka && ka === coupleKey(b)) return true
+  // 🔴 20.12: בן/בת זוג שנוספו בצד אחד בלבד — ראו lookupOf (הכתב סופר).
+  if (normalizeName(withoutSpouse(a)) === normalizeName(withoutSpouse(b))) return true
   // ⚠️ שם מלא מול שם חלקי בקובץ — ראו lookupOf.
   return samePerson(a, b) || isApprovedAlias(a, b)
 }

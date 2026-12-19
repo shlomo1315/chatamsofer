@@ -101,3 +101,27 @@ describe('🔴 כינוי מאושר — צבי הירש יהודה לייב ק�
     expect(inRef('רבי צבי הירש ומרת מרים קרויס', 5)).toBe(false)
   })
 })
+
+// 🔴 20.12 — "ומרת חוה לאה" נוסף לצומת הכתב סופר (הוספת בת זוג מותרת בכל דור),
+// ודור 2 נצבע אדום אצל 4,373 משפחות: שם אשה בן שתי מילים בלי שם משפחה.
+describe('🔴 בת זוג שנוספה לשם שבקובץ — הכתב סופר', () => {
+  it('🔴 "...בעל הכתב סופר ומרת חוה לאה" מתאים לקובץ בדור 2', async () => {
+    invalidateApprovedRef()
+    const inRef = await getApprovedRefLookup(fakeDb())
+    expect(inRef('רבי אברהם שמואל בנימין בעל הכתב סופר ומרת חוה לאה', 2)).toBe(true)
+  })
+  it('אותו שם בדור אחר — עדיין לא מתאים', async () => {
+    invalidateApprovedRef()
+    const inRef = await getApprovedRefLookup(fakeDb())
+    expect(inRef('רבי אברהם שמואל בנימין בעל הכתב סופר ומרת חוה לאה', 3)).toBe(false)
+  })
+  it('בעל אחר עם אותה אשה — לא מתאים', async () => {
+    invalidateApprovedRef()
+    const inRef = await getApprovedRefLookup(fakeDb())
+    expect(inRef('רבי אברהם בעל הכתב סופר ומרת חוה לאה', 2)).toBe(false)
+  })
+  it('🔴 גם בבדיקה עם הורה (בורר / שער)', () => {
+    const tree = buildApprovedRefTree([{ key: 'k', name: 'רבי אברהם שמואל בנימין בעל הכתב סופר', generation: 2, parent_key: null }])
+    expect(tree('רבי אברהם שמואל בנימין בעל הכתב סופר ומרת חוה לאה', 2, 'מרן החתם סופר זי"ע')).toBe(true)
+  })
+})
