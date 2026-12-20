@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Activity, BarChart3, Download, Info, Loader2, RefreshCw, Search } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import type { IssueStats, StatKey } from '@/lib/gilyonotStats'
+import type { EventSummary, IssueStats, StatKey } from '@/lib/gilyonotStats'
 import { Badge, Card, CardHeader, Stat, input } from './ui'
 import type { IssueView } from './GilyonotClient'
 
@@ -40,7 +40,7 @@ function useInterval(fn: () => void, enabled = true) {
 
 export function IssueAnalytics({ issue, base }: { issue: IssueView; base: string }) {
   const router = useRouter()
-  const [data, setData] = useState<(IssueStats & { status: IssueView['status'] }) | null>(null)
+  const [data, setData] = useState<(IssueStats & { status: IssueView['status']; events?: EventSummary }) | null>(null)
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(false)
   const [at, setAt] = useState<Date | null>(null)
@@ -62,14 +62,16 @@ export function IssueAnalytics({ issue, base }: { issue: IssueView; base: string
 
   const c = data?.counts
   const sent = c?.sent ?? issue.sent_count
+  // הבסיס לאחוזי הפתיחה, ההקלקה וההורדה: מי שהמייל נשלח אליו ולא חזר
+  const reach = data?.reachable ?? sent
   const linkMode = issue.delivery_mode === 'link'
   const funnel = c ? [
     { label: 'נשלחו', value: c.sent, of: data.total, hint: `מתוך ${num(data.total)} נמענים`, color: '#94a3b8' },
     { label: 'נמסרו לתיבה', value: c.delivered, of: sent, hint: 'אישור מסירה מ-Resend', color: '#2563eb' },
-    { label: 'פתחו', value: c.opened, of: sent, hint: 'הערכה, לפי טעינת תמונה', color: '#0891b2' },
-    { label: 'הקליקו', value: c.clicked, of: sent, hint: 'לחצו על קישור במייל', color: '#14213D' },
-    { label: 'הסירו את עצמם', value: c.unsubscribed, of: sent, hint: 'לחצו על הסרה מהרשימה', color: '#d97706' },
-    ...(linkMode || c.downloaded > 0 ? [{ label: 'הורידו את הקובץ', value: c.downloaded, of: sent, hint: 'לחצו על כפתור ההורדה', color: '#059669' }] : []),
+    { label: 'פתחו', value: c.opened, of: reach, hint: `אנשים בלבד, מתוך ${num(reach)} שהמייל הגיע אליהם (בלי חוזרים)`, color: '#0891b2' },
+    { label: 'הקליקו', value: c.clicked, of: reach, hint: 'לחצו על קישור במייל (סורקי אבטחה לא נספרים)', color: '#14213D' },
+    { label: 'הסירו את עצמם', value: c.unsubscribed, of: reach, hint: 'לחצו על הסרה מהרשימה', color: '#d97706' },
+    ...(linkMode || c.downloaded > 0 ? [{ label: 'הורידו את הקובץ', value: c.downloaded, of: reach, hint: 'לחצו על כפתור ההורדה', color: '#059669' }] : []),
     { label: 'חזרו', value: c.bounced, of: sent, hint: 'כתובת לא קיימת או תיבה מלאה', color: '#e11d48' },
   ] : []
   const fmtT = (t: string) => new Date(t).toLocaleString('he-IL', data?.bucket === 'day'
@@ -92,15 +94,15 @@ export function IssueAnalytics({ issue, base }: { issue: IssueView; base: string
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="נשלחו" value={num(c.sent)} sub={data.pending ? `${num(data.pending)} ממתינים` : `מתוך ${num(data.total)}`} />
             <Stat label="נמסרו" value={num(c.delivered)} sub={`${rate(c.delivered, c.sent)}%`} />
-            <Stat label="פתחו" value={num(c.opened)} sub={`${rate(c.opened, c.sent)}%`} />
+            <Stat label="פתחו" value={num(c.opened)} sub={`${rate(c.opened, reach)}% מתוך ${num(reach)} שהגיעו`} />
             <Stat label="חזרו / ספאם / נכשלו" value={`${num(c.bounced)} / ${num(c.complained)} / ${num(data.failed)}`} tone={c.bounced + c.complained + data.failed ? 'rose' : undefined} sub={`${rate(c.bounced, c.sent)}% חזרו`} />
           </dl>
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="שיעור פתיחה" value={`${rate(c.opened, c.sent)}%`} sub={`${num(c.opened)} נמענים`} />
-            <Stat label="הורידו את הקובץ" value={linkMode || c.downloaded > 0 ? num(c.downloaded) : 'אין נתונים'} sub={linkMode || c.downloaded > 0 ? `${rate(c.downloaded, c.sent)}% מהנשלחו` : 'נשלח כקובץ מצורף, לא נספר'} />
-            <Stat label="הקליקו" value={num(c.clicked)} sub={`${rate(c.clicked, c.sent)}%`} />
-            <Stat label="הסירו את עצמם" value={num(c.unsubscribed)} sub={`${rate(c.unsubscribed, c.sent)}%`} tone={c.unsubscribed ? 'rose' : undefined} />
-            <Stat label="עוד לא פתחו" value={num(Math.max(0, c.sent - c.opened))} sub={`${rate(Math.max(0, c.sent - c.opened), c.sent)}%`} />
+            <Stat label="שיעור פתיחה" value={`${rate(c.opened, reach)}%`} sub={`${num(c.opened)} נמענים · ${num(data.totalOpens)} פתיחות כולל חזרות`} />
+            <Stat label="הורידו את הקובץ" value={linkMode || c.downloaded > 0 ? num(c.downloaded) : 'אין נתונים'} sub={linkMode || c.downloaded > 0 ? `${rate(c.downloaded, reach)}% מאלה שהגיעו` : 'נשלח כקובץ מצורף, לא נספר'} />
+            <Stat label="הקליקו" value={num(c.clicked)} sub={`${rate(c.clicked, reach)}%`} />
+            <Stat label="הסירו את עצמם" value={num(c.unsubscribed)} sub={`${rate(c.unsubscribed, reach)}%`} tone={c.unsubscribed ? 'rose' : undefined} />
+            <Stat label="עוד לא פתחו" value={num(Math.max(0, reach - c.opened))} sub={`${rate(Math.max(0, reach - c.opened), reach)}%`} />
           </dl>
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
@@ -161,6 +163,8 @@ export function IssueAnalytics({ issue, base }: { issue: IssueView; base: string
             </div>
           )}
 
+          <HowMeasured events={data.events} opened={c.opened} />
+
           {c.sent > 0 && c.delivered === 0 && c.bounced === 0 && (
             <p className="flex items-start gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -171,6 +175,59 @@ export function IssueAnalytics({ issue, base }: { issue: IssueView; base: string
       )}
       {c && c.sent > 0 && <Recipients base={base} />}
       {!c && !err && <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />טוען נתונים...</p>}
+    </div>
+  )
+}
+
+// ─── איך נמדדו הפתיחות ───────────────────────────────────────────────────────
+
+/** פתיחות של אדם לפי תוכנת מייל, ומה שסונן כמכונה. יש נתונים רק לגיליונות שנשלחו אחרי 20.12. */
+function HowMeasured({ events, opened }: { events?: EventSummary; opened: number }) {
+  if (!events?.hasData) {
+    return (
+      <p className="flex items-start gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+        פתיחה = הלוגו שבראש המייל נטען, או שהנמען לחץ על קישור או הוריד. פילוח לפי תוכנת מייל וסינון של אפל וסורקי אבטחה מוצגים בגיליונות שנשלחו מ-20.12 ואילך.
+      </p>
+    )
+  }
+  const top = events.clients.slice(0, 6)
+  return (
+    <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+      <p className="text-sm font-semibold text-slate-800">איך נמדדו הפתיחות</p>
+      <p className="mt-0.5 text-xs leading-relaxed text-slate-500">נספרים רק אנשים: הלוגו נטען בתוכנת המייל, או לחיצה על קישור או הורדה. מכונות נרשמות ביומן ולא נספרות.</p>
+      <div className="mt-3 grid gap-4 sm:grid-cols-2">
+        <div>
+          <p className="mb-1.5 text-xs font-medium text-slate-500">פתחו לפי תוכנת מייל (נמענים)</p>
+          {top.length ? (
+            <ul className="space-y-1 text-sm">
+              {top.map(c => (
+                <li key={c.client} className="flex items-baseline justify-between gap-2">
+                  <span className="text-slate-700">{c.client}</span>
+                  <span className="tabular-nums text-slate-900"><b>{num(c.people)}</b> <span className="text-xs text-slate-500">({Math.round(rate(c.people, opened))}%)</span></span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-slate-500">עוד אין פתיחות.</p>}
+        </div>
+        <div>
+          <p className="mb-1.5 text-xs font-medium text-slate-500">סונן ולא נספר</p>
+          <ul className="space-y-1 text-sm">
+            <li className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-700">אפל: טוענת תמונות מראש, גם בלי שנפתח</span>
+              <b className="tabular-nums text-slate-900">{num(events.appleOpens)}</b>
+            </li>
+            <li className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-700">סורקי אבטחה של שרתי דואר (נמענים)</span>
+              <b className="tabular-nums text-slate-900">{num(events.scannerPeople)}</b>
+            </li>
+            <li className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-700">הקלקות של סורקים</span>
+              <b className="tabular-nums text-slate-900">{num(events.scannerClicks)}</b>
+            </li>
+          </ul>
+        </div>
+      </div>
     </div>
   )
 }
@@ -198,7 +255,7 @@ export function IssuesDashboard({ rows }: { rows: IssueView[] }) {
         hint={`${done.length} הגיליונות האחרונים${sending ? ' · מתעדכן כל 30 שניות בזמן שליחה' : ''}`} />
       <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="נשלחו" value={num(sent)} />
-        <Stat label="שיעור פתיחה" value={`${rate(sum('opened_count'), sent)}%`} />
+        <Stat label="שיעור פתיחה" value={`${rate(sum('opened_count'), sent - sum('bounced_count'))}%`} sub="מתוך מי שהמייל הגיע אליו" />
         <Stat label="שיעור מסירה" value={`${rate(sum('delivered_count'), sent)}%`} />
         <Stat label="הקליקו / הסירו" value={`${num(sum('clicked_count'))} / ${num(sum('unsubscribed_count'))}`} sub={`${rate(sum('clicked_count'), sent)}% / ${rate(sum('unsubscribed_count'), sent)}%`} />
         <Stat label="חזרו" value={num(sum('bounced_count'))} sub={`${rate(sum('bounced_count'), sent)}%`} tone={sum('bounced_count') ? 'rose' : undefined} />
