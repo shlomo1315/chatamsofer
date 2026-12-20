@@ -35,14 +35,15 @@ export const ATTEND_MSG = 'שלום וברכה. הודעה לנרשמים לכי
 export const ATTEND_ASK = 'לאישור השתתפות הקישו 1 כעת. באם נבצר מכם להשתתף הקישו 2.'
 export const ATTEND_YES = 'תודה, השתתפותכם בכינוס אושרה. בהצלחה!'
 export const ATTEND_NO = 'תודה רבה על העדכון.'
-export const KENES_ANN = 'הודעה חשובה, למשתתפי כינוס בהצלחה, שעל ידי ארגון הגפן. הכינוס ייערך הערב, יום ראשון, בשעה שמונה בערב, באולם שמחת ירושלים, רחוב אהרן פישל שמונה, ירושלים. שמירת מקומות לאלו שנרשמו, עד לשעה שמונה ועשרים. בהצלחה!'
+export const CLOSED = 'הרישום לכנס נסגר בהצלחה'
+export const KENES_ANN ='הודעה חשובה, למשתתפי כינוס בהצלחה, שעל ידי ארגון הגפן. הכינוס ייערך הערב, יום ראשון, בשעה שמונה בערב, באולם שמחת ירושלים, רחוב אהרן פישל שמונה, ירושלים. שמירת מקומות לאלו שנרשמו, עד לשעה שמונה ועשרים. בהצלחה!'
 
 /** הטקסט הזמני של כל הודעה: מושמע כשלא הועלתה הקלטה. */
 export const VOICE_TEXTS: Record<VoiceId, string> = {
   intro: INTRO, enter: ENTER, not_entered: NOT_ENTERED, ask_mobile: ASK_MOBILE, bad_mobile: BAD_MOBILE, no_caller: NO_CALLER, give_up: GIVE_UP,
   ask_name: ASK_NAME, ask_city: ASK_CITY, terms: TERMS_DEFAULT, terms_confirm: TERMS_CONFIRM,
   not_approved: NOT_APPROVED, tzintuk_confirm: TZINTUK_CONFIRM, tzintuk_declined: TZINTUK_DECLINED, thanks: THANKS, already: ALREADY, fail: FAIL,
-  attend_msg: ATTEND_MSG, attend_ask: ATTEND_ASK, attend_yes: ATTEND_YES, attend_no: ATTEND_NO, kenes_ann: KENES_ANN,
+  attend_msg: ATTEND_MSG, attend_ask: ATTEND_ASK, attend_yes: ATTEND_YES, attend_no: ATTEND_NO, kenes_ann: KENES_ANN, closed: CLOSED,
 }
 
 /** ההקלטות של השיחה: המפה השמורה, ומה כבר הועלה לשלוחה שממנה פונים (ext = PBXextensionId). */
