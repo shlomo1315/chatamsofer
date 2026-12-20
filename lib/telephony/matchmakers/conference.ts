@@ -60,6 +60,10 @@ export const attendKey: TlHandler = async ({ phone, params, callId }) => {
 export const KENES_ANN_UNTIL = Date.parse('2026-12-20T19:00:00Z')
 const kenesAnnOn = (voices: Voices) => !!voices.map.kenes_ann && Date.now() < KENES_ANN_UNTIL
 
+// 20.12 בלילה, אחרי הכינוס: הרישום בטלפון נסגר. כל מתקשר שומע "הרישום לכנס נסגר" ומנותק.
+// לפתוח שוב = false.
+export const conferenceLine = { closed: true }
+
 export const conference: TlHandler = async ({ phone, params, callId }) => {
   const caller = normalizePhone(phone) ?? ''
   // הגנה מהצפה: עד 200 פניות בשעה למתקשר (שיחה רגילה היא כמה פניות בודדות)
@@ -78,6 +82,7 @@ export const conference: TlHandler = async ({ phone, params, callId }) => {
   }
   // יש מה ליצור או להעלות לשלוחה הזו → ברקע (המתקשר הנוכחי שומע טקסט עד שזה מוכן)
   kickConferenceVoiceSync(ext, pendingUploads(map, tl!.state, ext).length > 0 || toGenerate(map, tl!.state).length > 0)
+  if (conferenceLine.closed) return bye(voices, 'closed')
 
   // 16.12 אישור השתתפות: נרשם שמתקשר (אחרי השליחה) שומע את ההודעה ומקיש 1/2, לפני הרישום.
   // מי שלא נרשם, או שמספרו חסוי, ממשיך לרישום כרגיל.

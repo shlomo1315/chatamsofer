@@ -39,6 +39,7 @@ vi.mock('@/lib/apiAuth', () => ({
 
 import { dispatch } from '../index'
 import { __resetRateLimits } from '@/lib/rateLimit'
+import { conferenceLine } from './conference'
 
 const SECRET = 'mm-secret-9'
 const CALLER = '0501234567'
@@ -57,6 +58,16 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   __resetRateLimits()
   store.regs = []; store.voices = null; store.tl = null; store.attend = null; store.beforeInsert = null; kick.mockReset()
+  conferenceLine.closed = false
+})
+
+it('20.12: הרישום נסגר — כל מתקשר, רשום או לא, שומע "הרישום לכנס נסגר" ומנותק בלי שמירה', async () => {
+  conferenceLine.closed = true
+  for (const r of [await call0({}), await call({ mobile1: CALLER, ...NAME, ...CITY, terms: '1', tzintuk: '1' })]) {
+    expect(json(r)).toContain('הרישום לכנס נסגר')
+    expect(json(r)).toContain('hangup')
+  }
+  expect(store.regs).toHaveLength(0)
 })
 afterEach(() => { delete process.env.TECHNOLINE_MATCHMAKERS_SECRET; vi.restoreAllMocks() })
 
@@ -216,7 +227,7 @@ describe('רישום לכנס שדכנים בטלפון', () => {
   })
 
   it('שיחה מלאה עם הקלטות שהועלו לטכנוליין: כל הודעה מושמעת מהקובץ שם (fileName), בלי קישור חיצוני', async () => {
-    const ids = ['intro', 'enter', 'not_entered', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'tzintuk_confirm', 'tzintuk_declined', 'thanks', 'already', 'fail', 'attend_msg', 'attend_ask', 'attend_yes', 'attend_no']
+    const ids = ['intro', 'enter', 'not_entered', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'tzintuk_confirm', 'tzintuk_declined', 'thanks', 'already', 'fail', 'attend_msg', 'attend_ask', 'attend_yes', 'attend_no', 'closed']
     store.voices = JSON.stringify(Object.fromEntries(ids.map((id) => [id, `${id}-aaaaaaaaaaaa.wav`])))
     store.tl = JSON.stringify({ ext: '77', uploaded: ids.map((id) => `mm_${id}_aaaaaaaaaaaa`), generated: [] })
     const call = (params: Record<string, string>, over: Record<string, string> = {}) => call0({ enter: '1', ...params }, { PBXextensionId: '77', ...over })
