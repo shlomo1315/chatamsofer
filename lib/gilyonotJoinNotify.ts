@@ -10,7 +10,7 @@ import { ALERT_EMAILS } from '@/lib/gilyonotWatchdog'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // מערך המפיצים: כל הרשמה בטופס באתר (/gilyonot/mefitz/join) נשלחת במייל
-// מסודר ל-10@chasamsofer.info, עם כל פרטי הנרשם.
+// מסודר ל-h10@chasamsofer.info (לשעבר 10@, שנשאר כינוי שלה בגוגל), עם כל פרטי הנרשם.
 //  • נשלח מיד אחרי ההגשה (app/api/gilyonot/mefitz/join), וה-worker ב-instrumentation.ts
 //    עובר כל 5 דקות על כל מה שלא נשלח (גם הבקשות שהגיעו לפני השינוי, וגם כשלים).
 //  • פעם בשבוע (ראשון 09:00) נשלח סיכום לבעלים ולשמרלר (ALERT_EMAILS): כמה נרשמו,
@@ -19,7 +19,7 @@ import { ALERT_EMAILS } from '@/lib/gilyonotWatchdog'
 // ⚠️ הדומיין שלנו לא מקבל מענה אוטומטי (lib/maintenanceReply.ts), ולכן אין סכנת לולאה.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const JOIN_NOTIFY_TO = (process.env.GILYONOT_JOIN_NOTIFY_TO || '10@chasamsofer.info').trim()
+export const JOIN_NOTIFY_TO = (process.env.GILYONOT_JOIN_NOTIFY_TO || 'h10@chasamsofer.info').trim()
 const MAX_ATTEMPTS = 5
 const CLAIM_STALE_MS = 10 * 60_000
 const BATCH = 50

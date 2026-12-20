@@ -232,3 +232,14 @@ describe('כינוי זמני s@ → יריד', () => {
     expect(resolveAllMailboxes({ direct: ['s@chasamsofer.info'] })).toEqual(['yerid@chasamsofer.info'])
   })
 })
+
+// 20.12 — תיבה 10 שונתה בגוגל ל-h10@. הדואר לשתי הכתובות נשמר באותה תיבה (10@ במסד).
+describe('תיבה 10 ← h10@', () => {
+  it('מייל ל-h10@ נשמר בתיבה 10, כמו מייל ל-10@', () => {
+    expect(resolveMailbox({ direct: ['H10@chasamsofer.info'] })).toBe('10@chasamsofer.info')
+    expect(resolveMailbox({ direct: ['10@chasamsofer.info'] })).toBe('10@chasamsofer.info')
+  })
+  it('h10@ עם office ב-Cc — נשאר בתיבה 10', () => {
+    expect(resolveMailbox({ direct: ['h10@chasamsofer.info'], cc: ['office@chasamsofer.info'] })).toBe('10@chasamsofer.info')
+  })
+})
