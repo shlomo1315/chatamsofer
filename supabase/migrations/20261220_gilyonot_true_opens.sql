@@ -213,7 +213,7 @@ $$;
 -- ── פילוח לפי תוכנת מייל ומכונות, למסך הגיליון ──
 create or replace function public.gilyonot_event_breakdown(p_issue uuid)
 returns table (kind text, client text, is_machine boolean, machine_reason text, events bigint, people bigint)
-language sql stable security definer set search_path = public as $
+language sql stable security definer set search_path = public as $$
   select kind, coalesce(client, 'לא ידוע'), is_machine, machine_reason,
          count(*), count(distinct delivery_id)
   from public.gilyonot_events where issue_id = p_issue
