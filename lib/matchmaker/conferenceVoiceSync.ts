@@ -24,7 +24,7 @@ const LOCK_KEY = 'matchmakers_voices_sync_lock'
 const LOCK_TTL_MS = 10 * 60 * 1000
 /** הודעות שלא נוצרות בקול המשובט (מקום שמור לטקסט אמיתי). */
 // 16.12: ההודעה ובקשת ההקשה של אישור ההשתתפות הן ההקלטה ששלמה אישר בדיוק (Herzl Ben), והועלו כקבצים.
-const NO_GENERATE = new Set<VoiceId>(['terms', 'attend_msg', 'attend_ask'])
+const NO_GENERATE = new Set<VoiceId>(['terms', 'attend_msg', 'attend_ask', 'kenes_ann'])
 /** קול ElevenLabs Herzl Ben (ספריית הקולות, עברית מקצועי) — שנבחר להודעת אישור ההשתתפות. */
 export const HERZL_VOICE_ID = '6Ijsl5024dyMrE00loVE'
 /** הודעות שנוצרות בקול אחר מהקול המשובט, כדי שיישמעו כהמשך של אותה הודעה. */

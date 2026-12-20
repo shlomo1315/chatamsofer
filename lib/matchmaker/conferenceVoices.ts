@@ -32,6 +32,8 @@ export const VOICE_MESSAGES = [
   { id: 'attend_ask', label: 'אישור השתתפות: בקשת ההקשה (חזרה)' },
   { id: 'attend_yes', label: 'אישור השתתפות: הוקש 1' },
   { id: 'attend_no', label: 'אישור השתתפות: הוקש 2' },
+  // 20.12: הודעת הכינוס (מקום ושעה) — נרשם שמתקשר לקו שומע אותה במקום אישור ההשתתפות
+  { id: 'kenes_ann', label: 'הודעת הכינוס (נרשם שמתקשר לקו)' },
 ] as const
 
 export type VoiceId = (typeof VOICE_MESSAGES)[number]['id']

@@ -53,7 +53,7 @@ describe('הקלטות הכנס: יצירה בקול המשובט והעלאה �
     files.set('matchmaker-voice/intro-aaaaaaaaaaaa.wav', new Uint8Array(wav()))
 
     const r = await syncConferenceVoices('77')
-    expect(r).toMatchObject({ ok: true, generated: VOICE_MESSAGES.length - 4, uploaded: VOICE_MESSAGES.length - 3 })
+    expect(r).toMatchObject({ ok: true, generated: VOICE_MESSAGES.length - 5, uploaded: VOICE_MESSAGES.length - 4 })
     expect(speech).toHaveBeenCalledWith('הזן מספר נייד וסולמית לסיום, או הקש סולמית לשמירת הנייד שממנו התקשרתם כעת.', { voiceId: 'my-voice-id', outputFormat: 'pcm_8000' })
     expect(speech.mock.calls.map((c) => c[0])).not.toContain('כאן יוקרא תקנון הכנס.')
     // 16.12: ההודעה ובקשת ההקשה של אישור ההשתתפות הן קבצים שאושרו — לא נוצרים. התודות בקול Herzl Ben.
@@ -64,11 +64,11 @@ describe('הקלטות הכנס: יצירה בקול המשובט והעלאה �
     expect(map().intro).toBe('intro-aaaaaaaaaaaa.wav') // הקלטה קיימת לא מוחלפת
     expect(upload).toHaveBeenCalledWith('matchmakers', '77', 'mm_intro_aaaaaaaaaaaa', expect.any(ArrayBuffer), 'mm_intro_aaaaaaaaaaaa.wav')
     expect(tl()).toMatchObject({ ext: '77' })
-    expect(tl().uploaded).toHaveLength(VOICE_MESSAGES.length - 3)
+    expect(tl().uploaded).toHaveLength(VOICE_MESSAGES.length - 4)
     expect(tl().error).toBeUndefined()
 
     speech.mockClear(); upload.mockClear()
-    expect(await syncConferenceVoices('77')).toMatchObject({ ok: true, generated: 0, uploaded: 0, ready: VOICE_MESSAGES.length - 3 })
+    expect(await syncConferenceVoices('77')).toMatchObject({ ok: true, generated: 0, uploaded: 0, ready: VOICE_MESSAGES.length - 4 })
     expect(speech).not.toHaveBeenCalled()
     expect(upload).not.toHaveBeenCalled()
   })
@@ -85,7 +85,7 @@ describe('הקלטות הכנס: יצירה בקול המשובט והעלאה �
 
   it('בלי שלוחה ידועה: יוצר, לא מעלה, ומסביר למה', async () => {
     const r = await syncConferenceVoices()
-    expect(r.generated).toBe(VOICE_MESSAGES.length - 3)
+    expect(r.generated).toBe(VOICE_MESSAGES.length - 4)
     expect(upload).not.toHaveBeenCalled()
     expect(r.ok).toBe(false)
     expect(tl().error).toContain('עוד לא ידוע לאיזו שלוחה')
@@ -103,14 +103,14 @@ describe('הקלטות הכנס: יצירה בקול המשובט והעלאה �
     expect(tl().uploaded).toHaveLength(1)
     upload.mockResolvedValue({ ok: true, data: {} })
     expect(await syncConferenceVoices('77')).toMatchObject({ ok: true })
-    expect(tl().uploaded).toHaveLength(VOICE_MESSAGES.length - 3)
+    expect(tl().uploaded).toHaveLength(VOICE_MESSAGES.length - 4)
   })
 
   it('שלוחה אחרת: מעלים הכל מחדש אליה', async () => {
     await syncConferenceVoices('77')
     upload.mockClear()
     await syncConferenceVoices('88')
-    expect(upload).toHaveBeenCalledTimes(VOICE_MESSAGES.length - 3)
+    expect(upload).toHaveBeenCalledTimes(VOICE_MESSAGES.length - 4)
     expect(tl().ext).toBe('88')
   })
 

@@ -55,6 +55,11 @@ export const attendKey: TlHandler = async ({ phone, params, callId }) => {
   return [{ type: 'goTo', goTo: '/', addParams: { attend_done: answer } }]
 }
 
+// 20.12: נרשם שמתקשר לקו עד אחרי תחילת הכינוס שומע את הודעת הכינוס (מקום ושעה) ומנותק.
+// פעיל רק כשההקלטה kenes_ann שמורה במפה, ועד 21:00 שעון ישראל.
+export const KENES_ANN_UNTIL = Date.parse('2026-12-20T19:00:00Z')
+const kenesAnnOn = (voices: Voices) => !!voices.map.kenes_ann && Date.now() < KENES_ANN_UNTIL
+
 export const conference: TlHandler = async ({ phone, params, callId }) => {
   const caller = normalizePhone(phone) ?? ''
   // הגנה מהצפה: עד 200 פניות בשעה למתקשר (שיחה רגילה היא כמה פניות בודדות)
@@ -86,6 +91,7 @@ export const conference: TlHandler = async ({ phone, params, callId }) => {
       if (params.attend === undefined && (reg.attend === 'yes' || reg.attend === 'no') && reg.attend_via === 'call' && Date.now() - at < 3 * 60_000) {
         return bye(voices, reg.attend === 'yes' ? 'attend_yes' : 'attend_no')
       }
+      if (params.attend === undefined && kenesAnnOn(voices)) return bye(voices, 'kenes_ann')
       return attendStep(db, reg.id, params, voices, callId)
     }
   }
@@ -99,6 +105,7 @@ export const conference: TlHandler = async ({ phone, params, callId }) => {
   if (existing) {
     if (turn.save && callId && existing.call_id === callId) return bye(voices, 'thanks')
     // נרשם שהגיע לכאן בהקשת הנייד (מספר חסוי או נייד אחר): אישור ההשתתפות במקום "נרשמת כבר"
+    if (kenesAnnOn(voices)) return bye(voices, 'kenes_ann')
     if ((await readAttendState(db).catch(() => ({ open: false }))).open) return attendStep(db, existing.id, params, voices, callId)
     return bye(voices, 'already')
   }
