@@ -21,6 +21,17 @@ function vavIndex(n: string): number {
   return -1
 }
 
+// 🔴 20.12: צומת של אשה ("מרת גיטל קורניצר / שפיצר") — בת החתם סופר או צאצאית.
+// אין לה "בן זוג" להוסיף במחרוזת: משפחה שהטופס ביקש ממנה להשלים כתבה "ומרת גיטל",
+// husbandName חתך את "מרת" משני הצדדים, addsSpouseOnly ראה "אותו בעל" והשם נכתב
+// לצומת המשותף בדור 2 ⇒ 244 משפחות קיבלו "מרת גיטל קורניצר / שפיצר ומרת גיטל".
+const WOMAN_ONLY = /^(מרת|הרבנית|הצדקנית)\s/
+
+/** שם של אשה לבדה — "מרת ..." / "הרבנית ...". נחשב שלם, בלי בן זוג להשלים. */
+export function isWomanOnlyName(name: string | null | undefined): boolean {
+  return WOMAN_ONLY.test(normalizeName(name))
+}
+
 export function hasSpouseName(name: string | null | undefined): boolean {
   const s = ` ${normalizeName(name)} `
   return JOIN.test(s) || vavIndex(String(name ?? '')) !== -1
@@ -39,6 +50,7 @@ function baseName(name: string): string {
 export function addsSpouseOnly(oldName: string | null | undefined, newName: string | null | undefined): boolean {
   const before = normalizeName(oldName), after = normalizeName(newName)
   if (!before || !after || before === after) return false
+  if (isWomanOnlyName(before)) return false
   if (hasSpouseName(before) || !hasSpouseName(after)) return false
   const a = baseName(before), b = baseName(after)
   if (!a || !b) return false
@@ -66,7 +78,7 @@ export function spouseGaps(
     const gen = Number(g.generation)
     if (gen <= 1 || gen >= self) continue
     if (colors[gen] === 'green') continue
-    if (hasSpouseName(g.name)) continue
+    if (hasSpouseName(g.name) || isWomanOnlyName(g.name)) continue
     ;(gen >= self - 2 ? required : nudge).push(gen)
   }
   return { required: required.sort((x, y) => y - x), nudge: nudge.sort((x, y) => y - x) }
