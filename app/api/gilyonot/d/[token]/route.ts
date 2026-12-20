@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { attachmentDisposition, gilyonFileName } from '@/lib/gilyonotFileName'
 import { getServiceClient } from '@/lib/apiAuth'
+import { recordGilyonEvent } from '@/lib/gilyonotTrackEvent'
 
 // קישור ההורדה שבמייל. רושם הורדה לנמען (וגם פתיחה, אם הפיקסל נחסם),
 // ומגיש את הקובץ מהדלי הפרטי documents (גיליונות ישנים שנשלחו כקישור).
@@ -16,16 +17,17 @@ function notFound() {
   )
 }
 
-export async function GET(_r: Request, { params }: { params: Promise<{ token: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
   if (!UUID_RE.test(token)) return notFound()
   const db = getServiceClient()
   if (!db) return notFound()
 
-  const { data: issueId, error } = await db.rpc('gilyonot_track', { p_token: token, p_kind: 'download' })
-  if (error || !issueId) return notFound()
+  // סורק אבטחה שמוריד את הקובץ מקבל אותו, אבל לא נספר כהורדה ולא כפתיחה: lib/gilyonotTrackEvent.ts
+  const issueId = await recordGilyonEvent(db, { token, kind: 'download', ua: request.headers.get('user-agent'), method: request.method }).catch(() => null)
+  if (!issueId) return notFound()
 
-  const { data: issue } = await db.from('gilyonot_issues').select('file_path, file_name, title, parasha').eq('id', issueId as string).maybeSingle()
+  const { data: issue } = await db.from('gilyonot_issues').select('file_path, file_name, title, parasha').eq('id', issueId).maybeSingle()
   if (!issue?.file_path) return notFound()
 
   // הקובץ מוגש מכאן ולא בהפניה לקישור חתום: שם עברי בפרמטר ההורדה של האחסון יוצא מקודד (%D7...).

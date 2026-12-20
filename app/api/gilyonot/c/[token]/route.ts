@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getServiceClient } from '@/lib/apiAuth'
 import { verifyGilyonClick } from '@/lib/gilyonotTracking'
-import { machineReason } from '@/lib/newsletter/tracking'
+import { recordGilyonEvent } from '@/lib/gilyonotTrackEvent'
 
 // קישור מעקב במייל הגיליון: רושם קליק למשלוח ומפנה ליעד.
 // מפנה רק כשהחתימה תואמת לטוקן ולכתובת, כדי שזו לא תהיה הפניה פתוחה לכל אתר.
@@ -22,10 +22,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   const url = target(request, token)
   if (!url) return NextResponse.redirect(SITE, 302)
   const db = getServiceClient()
-  // סורקי אבטחה ובוטים מפנים בלי שנספר קליק
-  if (db && !machineReason({ ua: request.headers.get('user-agent'), method: request.method, kind: 'click' })) {
-    const { error } = await db.rpc('gilyonot_track_click', { p_token: token, p_url: url })
-    if (error) console.error('[gilyonot] רישום קליק נכשל:', error.message)
+  // נרשם ביומן תמיד. סורקי אבטחה (לפי User-Agent, או הקלקה בתוך 2 דקות מהשליחה) לא נספרים: lib/gilyonotTrackEvent.ts
+  if (db) {
+    try {
+      await recordGilyonEvent(db, { token, kind: 'click', link: url, ua: request.headers.get('user-agent'), method: request.method })
+    } catch (e) { console.error('[gilyonot] רישום קליק נכשל:', e) }
   }
   return NextResponse.redirect(url, { status: 302, headers: { 'Cache-Control': 'no-store' } })
 }

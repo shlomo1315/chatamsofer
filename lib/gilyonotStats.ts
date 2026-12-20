@@ -13,6 +13,8 @@ export interface DeliveryStatRow {
   complained_at: string | null
   clicked_at?: string | null
   unsubscribed_at?: string | null
+  /** כמה פעמים נטען הלוגו (פתיחות של אדם בלבד, כולל חזרות) */
+  open_count?: number | null
 }
 
 export const STAT_KEYS = ['sent', 'delivered', 'opened', 'clicked', 'downloaded', 'unsubscribed', 'bounced', 'complained'] as const
@@ -23,6 +25,10 @@ export interface IssueStats {
   pending: number
   failed: number
   counts: Record<StatKey, number>
+  /** נשלחו ולא חזרו: הבסיס לאחוזים (מי שהמייל באמת יכול היה להגיע אליו) */
+  reachable: number
+  /** כל הפתיחות כולל חזרות של אותו נמען */
+  totalOpens: number
   /** נקודות מצטברות: t = תחילת הדלי (ISO) */
   timeline: ({ t: string } & Record<StatKey, number>)[]
   bucket: 'hour' | 'day'
@@ -43,11 +49,13 @@ const COL: Record<StatKey, keyof DeliveryStatRow> = {
 
 export function buildIssueStats(rows: DeliveryStatRow[], now: Date = new Date()): IssueStats {
   const counts = Object.fromEntries(STAT_KEYS.map(k => [k, 0])) as Record<StatKey, number>
-  let pending = 0, failed = 0, first = Infinity
+  let pending = 0, failed = 0, first = Infinity, totalOpens = 0, reachable = 0
   const times: { key: StatKey; at: number }[] = []
   for (const r of rows) {
     if (r.status === 'pending') pending++
     if (r.status === 'failed') failed++
+    if (r.sent_at && !r.bounced_at) reachable++
+    totalOpens += Math.max(0, Number(r.open_count) || 0)
     for (const key of STAT_KEYS) {
       const v = r[COL[key]]
       if (!v) continue
@@ -59,7 +67,7 @@ export function buildIssueStats(rows: DeliveryStatRow[], now: Date = new Date())
     }
   }
 
-  if (!times.length) return { total: rows.length, pending, failed, counts, timeline: [], bucket: 'hour', byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, opened: 0, clicked: 0, downloaded: 0 })) }
+  if (!times.length) return { total: rows.length, pending, failed, counts, reachable, totalOpens, timeline: [], bucket: 'hour', byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, opened: 0, clicked: 0, downloaded: 0 })) }
 
   const end = Math.max(now.getTime(), ...times.map(x => x.at))
   const bucket = end - first > 3 * DAY ? 'day' : 'hour'
@@ -76,5 +84,48 @@ export function buildIssueStats(rows: DeliveryStatRow[], now: Date = new Date())
   })
   const byHour = Array.from({ length: 24 }, (_, hour) => ({ hour, opened: 0, clicked: 0, downloaded: 0 }))
   for (const { key, at } of times) if (key === 'opened' || key === 'clicked' || key === 'downloaded') byHour[israelHour(at)][key]++
-  return { total: rows.length, pending, failed, counts, timeline, bucket, byHour }
+  return { total: rows.length, pending, failed, counts, reachable, totalOpens, timeline, bucket, byHour }
+}
+
+// ─── פילוח האירועים (gilyonot_event_breakdown) ──────────────────────────────
+
+export interface EventBreakdownRow {
+  /** 'any' = שורת סיכום: כמה נמענים שונים "ביקר" אצלם סורק */
+  kind: 'open' | 'click' | 'download' | 'any'
+  client: string
+  is_machine: boolean
+  machine_reason: string | null
+  events: number
+  people: number
+}
+
+export interface EventSummary {
+  /** יש יומן אירועים לגיליון (נשלח אחרי 20.12) */
+  hasData: boolean
+  /** פתיחות של אדם לפי תוכנת מייל (נמענים) */
+  clients: { client: string; people: number }[]
+  /** אפל טוענת את כל התמונות מראש, גם בלי שהמייל נפתח: לא נספר */
+  appleOpens: number
+  /** סורקי אבטחה: פתיחות והקלקות של מכונה (לפי User-Agent, הקלקה מהירה, כמה קישורים בבת אחת) */
+  scannerPeople: number
+  scannerClicks: number
+}
+
+const SCANNER = new Set(['scanner', 'fast', 'multi', 'scanner_pair'])
+
+export function summarizeEvents(rows: EventBreakdownRow[]): EventSummary {
+  const byClient = new Map<string, number>()
+  let appleOpens = 0, scannerPeople = 0, scannerClicks = 0
+  for (const r of rows) {
+    const people = Number(r.people) || 0
+    if (!r.is_machine) {
+      if (r.kind === 'open') byClient.set(r.client, (byClient.get(r.client) ?? 0) + people)
+      continue
+    }
+    if (r.kind === 'any') { if (r.machine_reason === 'scanner_any') scannerPeople = people; continue }
+    if (r.machine_reason === 'apple') { if (r.kind === 'open') appleOpens += people }
+    else if (SCANNER.has(r.machine_reason ?? '') && r.kind === 'click') scannerClicks += Number(r.events) || 0
+  }
+  const clients = [...byClient].map(([client, people]) => ({ client, people })).sort((a, b) => b.people - a.people)
+  return { hasData: rows.some(r => r.kind !== 'any' || Number(r.events) > 0), clients, appleOpens, scannerPeople, scannerClicks }
 }
