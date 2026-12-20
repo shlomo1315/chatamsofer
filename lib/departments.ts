@@ -40,6 +40,11 @@ export const HOLIDAYS_DEPT_EMAIL = process.env.HOLIDAYS_DEPT_EMAIL || 'c@chasams
 // כתובות ישנות שנוחתות עכשיו במחלקת סיוע.
 export const AID_ALIAS_EMAILS = ['a@chasamsofer.info', 'r@chasamsofer.info']
 
+// 🔁 20.12 — תיבה 10 שונתה בגוגל ל-h10@ (10@ נשאר שם ככינוי, ודואר אליו ממשיך להגיע).
+// ⚠️ בתוך המערכת התיבה נשארת 10@: היסטוריית הדואר, ההרשאות והספירות שמורות
+// במסד תחת הכתובת הזו. h10@ מזוהה כאותה תיבה בדיוק, וכלפי חוץ מפרסמים את h10@.
+export const INBOX10_PUBLIC_EMAIL = 'h10@chasamsofer.info'
+
 // המפתחות הישנים widows ו-medical אינם תיבות נפרדות: הם מתורגמים ל-aid.
 export type LegacyAidKey = 'widows' | 'medical'
 export const LEGACY_AID_KEYS: readonly string[] = ['widows', 'medical']
@@ -57,7 +62,7 @@ export const DEPARTMENTS: Record<DepartmentKey, Department> = {
   kvitel:    { key: 'kvitel',    label: 'קוויטלאך',          email: 'k@chasamsofer.info',      color: '#b45309', mailboxOnly: true },
   inbox8:    { key: 'inbox8',    label: 'תיבה 8',           email: '8@chasamsofer.info',      color: '#14b8a6', mailboxOnly: true },
   inbox9:    { key: 'inbox9',    label: 'תיבה 9',           email: '9@chasamsofer.info',      color: '#a855f7', mailboxOnly: true },
-  inbox10:   { key: 'inbox10',   label: 'תיבה 10',          email: '10@chasamsofer.info',     color: '#f97316', mailboxOnly: true },
+  inbox10:   { key: 'inbox10',   label: 'תיבה H10',         email: '10@chasamsofer.info',     color: '#f97316', mailboxOnly: true },
 }
 
 // איתור מחלקה לפי כתובת מייל (נכנס: to; יוצא: from). מחזיר null אם לא נמצא.
@@ -65,6 +70,7 @@ export function departmentByEmail(email?: string | null): Department | null {
   if (!email) return null
   const e = email.toLowerCase().trim()
   if (AID_ALIAS_EMAILS.includes(e)) return DEPARTMENTS.aid
+  if (e === INBOX10_PUBLIC_EMAIL) return DEPARTMENTS.inbox10
   return Object.values(DEPARTMENTS).find(d => d.email.toLowerCase() === e) ?? null
 }
 

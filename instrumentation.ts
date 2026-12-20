@@ -505,7 +505,7 @@ export async function register() {
     }
     setTimeout(() => { void tickDistributorPull(); setInterval(() => { void tickDistributorPull() }, 60 * MINUTE_MS) }, 7 * MINUTE_MS)
 
-    // הרשמה למערך המפיצים בטופס באתר ⇒ מייל עם כל הפרטים ל-10@chasamsofer.info (lib/gilyonotJoinNotify.ts).
+    // הרשמה למערך המפיצים בטופס באתר ⇒ מייל עם כל הפרטים ל-h10@chasamsofer.info (lib/gilyonotJoinNotify.ts).
     // נשלח מיד בהגשה; כאן כל 5 דקות נשלח מה שנשאר (כשלים, ובקשות מלפני שהשליחה הופעלה).
     const tickJoinNotify = async () => {
       try {

@@ -489,7 +489,7 @@ export function defaultAutoReplyMap(): AutoReplyMap {
         title: 'אגף הוצאה לאור',
         text: 'גיליון שבועי \'היכל החתם סופר\', קובץ חודשי \'היכלות\', ספר שבת בהיכלו ועוד.\n' +
               'להצטרפות לקבלת הגיליון במייל, או להצטרפות לרשת המפיצים באזור מגוריכם.',
-        buttons: [{ label: 'הצטרפות לרשת המפיצים', url: 'mailto:10@chasamsofer.info' }],
+        buttons: [{ label: 'הצטרפות לרשת המפיצים', url: 'mailto:h10@chasamsofer.info' }],
       },
       {
         title: 'מדור "לחידודי" בגיליון השבועי',

@@ -44,7 +44,7 @@ describe('גוף ההודעה — הכתובות נשמרות', () => {
     // ⚠️ ההסרה נועדה לחזרות בתחתית בלבד. הקישורים שהמנהל הגדיר בסעיפים
     // הם תוכן המייל עצמו.
     expect(mail.html).toContain('igud@chasamsofer.info')
-    expect(mail.html).toContain('10@chasamsofer.info')
+    expect(mail.html).toContain('h10@chasamsofer.info')
   })
 })
 

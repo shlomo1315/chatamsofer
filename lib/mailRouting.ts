@@ -1,4 +1,4 @@
-import { departmentByEmail } from './departments'
+import { departmentByEmail, DEPARTMENTS, INBOX10_PUBLIC_EMAIL } from './departments'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // לאיזו תיבה שייך מייל נכנס.
@@ -45,8 +45,16 @@ function knownBox(addr: string, custom?: string[]): string | null {
 const TEMP_ALIASES: Record<string, string> = {
   's@chasamsofer.info': 'yerid@chasamsofer.info',
 }
+/**
+ * כינויים קבועים: הכתובת הציבורית החדשה של תיבה ששמה שונה בגוגל, מול הכתובת
+ * שתחתיה היא שמורה במסד (היסטוריה, הרשאות, ספירות).
+ */
+const PERMANENT_ALIASES: Record<string, string> = {
+  [INBOX10_PUBLIC_EMAIL]: DEPARTMENTS.inbox10.email,
+}
 export function applyAlias(addr: string): string {
-  return TEMP_ALIASES[addr.toLowerCase().trim()] ?? addr
+  const a = addr.toLowerCase().trim()
+  return TEMP_ALIASES[a] ?? PERMANENT_ALIASES[a] ?? addr
 }
 
 const ORG_DOMAIN = '@chasamsofer.info'
