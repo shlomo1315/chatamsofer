@@ -306,6 +306,16 @@ describe('תיקון שם בדור קיים וחישוב מחדש של הבדי�
     expect(renames).toEqual([{ table: 'lineage_nodes', row: { name: NEW }, id: 'n7' }])
   })
 
+  it('הוספת בן/בת זוג לצומת *מאושר* בדורות 2–5 לא נכתבת לעץ; לצומת ממתין — כן (20.12, מרת גיטל קורניצר)', async () => {
+    const T: Node[] = SALZ.map(n => n.id === 'n2' ? { ...n, name: 'רבי משה כהן', status: 'verified' } as Node
+      : n.id === 'n3' ? { ...n, name: 'רבי אהרן לוי', status: 'pending' } as Node : n)
+    const { db, updates } = fakeDb(BEN7)
+    await saveChainByStaff(db, deps(T, 'n7'), 'b1',
+      chain('רבי משה ומרת שרה כהן', 'רבי אהרן ומרת רחל לוי', 'ג', 'ד', 'ה', OLD), 'u1', { canEditTree: false })
+    const renames = updates.filter(u => u.table === 'lineage_nodes')
+    expect(renames).toEqual([{ table: 'lineage_nodes', row: { name: 'רבי אהרן ומרת רחל לוי' }, id: 'n3' }])
+  })
+
   it('שם שלא שונה מול השרשרת השמורה לא דורס את העץ', async () => {
     const { db, updates } = fakeDb({ ...BEN7, lineage_chain: stored.map(s => s.generation === 3 ? { ...s, name: 'ב-ישן' } : s) })
     await saveChainByStaff(db, deps(SALZ, 'n7'), 'b1', chain('א', 'ב-ישן', 'ג', 'ד', 'ה', OLD), 'u1')

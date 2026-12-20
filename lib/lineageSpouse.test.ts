@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { hasSpouseName, addsSpouseOnly, spouseGaps, gensText } from './lineageSpouse'
+import { hasSpouseName, addsSpouseOnly, spouseGaps, gensText, isWomanOnlyName } from './lineageSpouse'
 
 describe('hasSpouseName', () => {
   it('מזהה "ומרת" ו-"ו<שם>" באמצע', () => {
@@ -22,6 +22,16 @@ describe('addsSpouseOnly — הוספת שם בן/בת זוג בלבד', () => {
     expect(addsSpouseOnly('רבי משה ומרת שרה כהן', 'רבי משה ומרת רחל כהן')).toBe(false)
     expect(addsSpouseOnly('רבי משה כהן', 'רבי משה כהן')).toBe(false)
     expect(addsSpouseOnly('רבי משה כהן', 'רבי משה ומרת שרה לוי שטרן')).toBe(false)
+  })
+  it('צומת של אשה — אין בן זוג להוסיף (20.12, "מרת גיטל קורניצר / שפיצר ומרת גיטל")', () => {
+    expect(addsSpouseOnly('מרת גיטל קורניצר / שפיצר', 'מרת גיטל קורניצר / שפיצר ומרת גיטל')).toBe(false)
+    expect(addsSpouseOnly('הרבנית שרה כהן', 'הרבנית שרה ומרת רחל כהן')).toBe(false)
+  })
+  it('צומת של אשה לא נדרש להשלמת בן זוג', () => {
+    const c = [1, 2, 3, 4].map(g => ({ generation: g, name: g === 2 ? 'מרת גיטל קורניצר / שפיצר' : `רבי דור${g} כהן` }))
+    expect(spouseGaps(c)).toEqual({ required: [3], nudge: [] })
+    expect(isWomanOnlyName('מרת שמחה אשת רבי משה טוביה לעהמאן')).toBe(true)
+    expect(isWomanOnlyName('רבי משה כהן')).toBe(false)
   })
 })
 

@@ -192,6 +192,11 @@ async function applyAndRefresh(
     // אצל כל צאצאי הכתב סופר. שינוי שם בדורות האלה — רק בעץ עצמו.
     const earlyGen = path[i].generation != null && path[i].generation! >= 2 && path[i].generation! <= EARLY_DEPTH
     if (earlyGen && !own && !spouseOnly) continue
+    // 🔴 20.12: צומת *מאושר* בדורות 2–5 הוא שורת הקובץ המאושר ומשותף לאלפי משפחות —
+    // גם הוספת בן/בת זוג לא נכתבת אליו משמירת שרשרת. פעמיים זה שבר את דור 2:
+    // "ומרת חוה לאה" לכתב סופר (17.12, 4,373 משפחות) ו"ומרת גיטל" למרת גיטל
+    // קורניצר (19.12, 244 משפחות). השלמה כזו — רק בעץ עצמו. צומת ממתין עדיין מתעדכן.
+    if (earlyGen && !own && (path[i] as { status?: string | null }).status === 'verified') continue
     if (!opts.renameAll && !own && !spouseOnly) continue
     await admin.from('lineage_nodes').update({ name: want }).eq('id', path[i].id)
     path[i].name = want
