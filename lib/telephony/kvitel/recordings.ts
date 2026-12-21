@@ -1,8 +1,10 @@
-// הקלטות בקו הקוויטלאך (מערכת 'kvitel'): הורדה מטכנוליין במפתח של המערכת הזו בלבד,
+// הקלטות בקו הקוויטלאך: הורדה מטכנוליין במפתח של המערכת שממנה הגיעה השיחה בלבד
+// (21.12: הקו רץ על מספר הכינוס, מערכת 'matchmakers'; המערכת 'kvitel' נשארה לקו נפרד בעתיד),
 // עותק בדלי documents, ותמלול ב-ElevenLabs.
 // ⚠️ best-effort: כשל לעולם אינו מפיל שיחה — ההקלטה נשארת בטכנוליין, והמסך מראה שאין תמלול.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getSystem } from '../systems'
+import type { TelephonySystemId } from '../types'
 import { transcribeHebrew } from '@/lib/elevenStt'
 import { cleanTranscript } from '@/lib/matchmaker/conference'
 import { matchStreet } from '@/lib/streetMatch'
@@ -10,8 +12,8 @@ import { getCities } from '@/lib/govData'
 
 const TL_FILES = 'https://api.tlivr.com/ivrFilesApi.php'
 
-export async function downloadKvitelLineFile(fileId: string | undefined, timeoutMs = 5000): Promise<ArrayBuffer | null> {
-  const apiKey = getSystem('kvitel').apiKey
+export async function downloadKvitelLineFile(fileId: string | undefined, timeoutMs = 5000, system: TelephonySystemId = 'kvitel'): Promise<ArrayBuffer | null> {
+  const apiKey = getSystem(system).apiKey
   if (!fileId || !apiKey) return null
   try {
     const url = `${TL_FILES}?${new URLSearchParams({ action: 'fileDownload', audio: fileId, apiKey })}`
@@ -40,9 +42,9 @@ const safe = (v: string) => v.replace(/[^\w-]/g, '').slice(0, 80) || 'call'
  * מחזיר את התמלול (ElevenLabs, ואם אין — התמלול של טכנוליין) ואת נתיב העותק.
  */
 export async function hearInCall(db: SupabaseClient, callId: string, rec: { fileId?: string; tlText?: string },
-  kind: 'name' | 'city', take: number): Promise<{ text: string; audio: string | null }> {
+  kind: 'name' | 'city', take: number, system: TelephonySystemId = 'kvitel'): Promise<{ text: string; audio: string | null }> {
   const t0 = Date.now()
-  const audio = await downloadKvitelLineFile(rec.fileId)
+  const audio = await downloadKvitelLineFile(rec.fileId, 5000, system)
   if (!audio) return { text: cleanTranscript(rec.tlText), audio: null }
   const [heard, stored] = await Promise.all([
     transcribeHebrew(audio, { timeoutMs: 6000, filename: `${kind}.mp3`, mimeType: 'audio/mpeg' }).catch(() => null),

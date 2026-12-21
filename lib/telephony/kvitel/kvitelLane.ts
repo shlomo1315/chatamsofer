@@ -8,7 +8,7 @@ import { ingestKvitel } from '@/lib/kvitelIngest'
 import { KV_REC, MAX_SPOKEN } from '@/lib/kvitelPhone'
 import { transcribeHebrewDetailed } from '@/lib/elevenStt'
 import { kvitelTurn } from '../main/kvitel'
-import type { TlParams, TlResult } from '../types'
+import type { TelephonySystemId, TlParams, TlResult } from '../types'
 import { downloadKvitelLineFile, storeAudio } from './recordings'
 
 const TRANSCRIBED_FLAG = 'מתמלול ElevenLabs, לבדוק מול ההקלטה'
@@ -40,9 +40,9 @@ export async function saveKvitelRecording(db: SupabaseClient, a: { callId: strin
   return res.duplicate ? null : res.requestId
 }
 
-export async function processKvitelRecording(db: SupabaseClient, requestId: string, a: { callId: string; fileId?: string }) {
+export async function processKvitelRecording(db: SupabaseClient, requestId: string, a: { callId: string; fileId?: string; system?: TelephonySystemId }) {
   let audio: ArrayBuffer | null = null
-  for (let i = 0; i < 3 && !audio; i++) audio = await downloadKvitelLineFile(a.fileId, 20_000)
+  for (let i = 0; i < 3 && !audio; i++) audio = await downloadKvitelLineFile(a.fileId, 20_000, a.system ?? 'kvitel')
   const key = audio ? await storeAudio(db, `kvitel/phone/${a.callId.replace(/[^\w-]/g, '') || requestId}.mp3`, audio) : null
   let text = ''
   let sttFailed = !audio
@@ -79,7 +79,7 @@ export async function processKvitelRecording(db: SupabaseClient, requestId: stri
 }
 
 /** צעד אחד במסלול הקוויטל. */
-export async function kvitelLaneTurn(db: SupabaseClient, params: TlParams, rawPhone: string, callId: string): Promise<TlResult> {
+export async function kvitelLaneTurn(db: SupabaseClient, params: TlParams, rawPhone: string, callId: string, system: TelephonySystemId = 'kvitel'): Promise<TlResult> {
   const phone = normalizePhone(rawPhone)
   const saved = await savedNames(db, phone)
   const turn = kvitelTurn(params, saved)
@@ -91,7 +91,7 @@ export async function kvitelLaneTurn(db: SupabaseClient, params: TlParams, rawPh
     const requestId = await saveKvitelRecording(db, { callId, phone, fileId, path: turn.action.path })
     // ⚠️ ברקע: המתקשר שומע "נקלטו" מיד, ולא ממתין להורדה ולתמלול
     if (requestId) {
-      void processKvitelRecording(db, requestId, { callId, fileId })
+      void processKvitelRecording(db, requestId, { callId, fileId, system })
         .catch((e) => console.error('[tl-kvitel] עיבוד הקלטה נכשל:', e instanceof Error ? e.message : e))
     }
   }

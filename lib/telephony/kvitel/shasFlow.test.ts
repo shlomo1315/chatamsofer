@@ -181,8 +181,27 @@ describe('חלוקת הש"ס בטלפון', () => {
 })
 
 describe('תפריט הפתיחה של הקו', () => {
-  it('חלוקת הש"ס סגורה למתקשר — ישר לקוויטל, בלי לשמוע את מקש 2', () => {
-    expect(topTurn({}, {}, false)).toMatchObject({ lane: 'kv' })
+  it('21.12: כולם שומעים את הפתיחה של שלמה עם 1 ו-2', () => {
+    const t = topTurn({}, {}, false)
+    expect(text(t.result!)).toContain('שלום, הגעתם להיכל החתם סופר')
+    expect(text(t.result!)).toContain('לשליחת קוויטל לציון הקדוש הקישו 1')
+    expect(text(t.result!)).toContain('לחלוקת הש"ס הקישו 2')
+    expect(topTurn(t.state, { top: '1' }, false)).toMatchObject({ lane: 'kv' })
+  })
+  it('סגור ולא בודק: מקש 2 = "תיפתח בקרוב" וחזרה לתפריט, בלי להיכנס לש"ס', () => {
+    const t = topTurn({}, {}, false)
+    const r = topTurn(t.state, { top: '2' }, false)
+    expect(r.lane).toBeUndefined()
+    expect(text(r.result!)).toContain('תיפתח בקרוב')
+    expect(text(r.result!)).toContain('הקישו 1')
+    expect(validateResult(r.result!).ok).toBe(true)
+  })
+  it('קבצים בקול Herzl מחליפים את הטקסט', () => {
+    const p = { welcome: [{ fileName: 'mm_line_welcome_a' }], menu: [{ fileName: 'mm_line_menu_b' }], soon: [{ fileName: 'mm_line_shas_soon_c' }] }
+    const t = topTurn({}, {}, false, p)
+    expect(JSON.stringify(t.result)).toContain('mm_line_welcome_a')
+    expect(JSON.stringify(t.result)).toContain('mm_line_menu_b')
+    expect(JSON.stringify(topTurn(t.state, { top: '2' }, false, p).result)).toContain('mm_line_shas_soon_c')
   })
   it('פתוח — שואלים 1 או 2', () => {
     const t = topTurn({}, {}, true)

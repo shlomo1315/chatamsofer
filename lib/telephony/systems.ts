@@ -14,7 +14,7 @@ export const SYSTEM_LABELS: Record<TelephonySystemId, string> = {
   main: 'מערכת ראשית',
   yerid: 'יריד ספרים',
   distributors: 'מפיצים',
-  matchmakers: 'שדכנים',
+  matchmakers: 'היכל החתם סופר (מספר הכינוס)',
   kvitel: 'קוויטלאך וחלוקת הש"ס',
 }
 

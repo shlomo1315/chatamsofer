@@ -20,7 +20,7 @@ const TABLE = 'matchmaker_conference_registrations'
 const NO_VOICES: Voices = { map: {} }
 
 /** ההקלטות של השיחה (תקלה בטעינה = טקסטים זמניים, השיחה לא נופלת). */
-async function loadVoices(db: SupabaseClient, params: TlParams): Promise<Voices> {
+export async function loadVoices(db: SupabaseClient, params: TlParams): Promise<Voices> {
   const { data: settings } = await db.from('app_settings').select('key, value').in('key', [VOICES_SETTING_KEY, TL_SETTING_KEY])
   const valueOf = (k: string) => (settings ?? []).find((s: { key: string }) => s.key === k)?.value as string | undefined
   const ext = String(params.PBXextensionId ?? '').trim()

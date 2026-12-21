@@ -28,7 +28,10 @@ const NO_GENERATE = new Set<VoiceId>(['terms', 'attend_msg', 'attend_ask', 'kene
 /** קול ElevenLabs Herzl Ben (ספריית הקולות, עברית מקצועי) — שנבחר להודעת אישור ההשתתפות. */
 export const HERZL_VOICE_ID = '6Ijsl5024dyMrE00loVE'
 /** הודעות שנוצרות בקול אחר מהקול המשובט, כדי שיישמעו כהמשך של אותה הודעה. */
-const VOICE_OVERRIDE: Partial<Record<VoiceId, string>> = { attend_yes: HERZL_VOICE_ID, attend_no: HERZL_VOICE_ID, closed: HERZL_VOICE_ID }
+const VOICE_OVERRIDE: Partial<Record<VoiceId, string>> = {
+  attend_yes: HERZL_VOICE_ID, attend_no: HERZL_VOICE_ID, closed: HERZL_VOICE_ID,
+  line_welcome: HERZL_VOICE_ID, line_menu: HERZL_VOICE_ID, line_shas_soon: HERZL_VOICE_ID,
+}
 
 export type ConferenceVoiceSync = {
   ok: boolean
