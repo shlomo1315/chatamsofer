@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
       recovery_from, recovery_to, card_number, recovery_arrived,
       recovery_amount, recovery_amount_status, recovery_nights, recovery_receipt_number,
       recovery_stay_from, recovery_stay_to, recovery_stay_dates,
-      recovery_receipt_url, recovery_locked, recovery_edit_requested_at, recovery_topup_at,
+      recovery_receipt_url, recovery_locked, recovery_edit_requested_at, recovery_topup_at, approved_at,
       beneficiary:beneficiaries(
         id, full_name, family_name, spouse_name, spouse_id_number, phone, address, city
       )

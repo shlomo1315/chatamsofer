@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { shouldJumpMonth, toggleStayDay, isConsecutive } from '@/lib/recoveryRange'
 import { ChevronRight, ChevronLeft, Check } from 'lucide-react'
+import { hebDay } from '@/lib/recoveryEligibility'
 
 // לוח לסימון ימי השהייה בבית ההחלמה — קליל ומהיר.
 // המשתמש לוחץ על יום ההגעה, והמערכת משלימה אוטומטית את יום הסיום לפי מספר הלילות
@@ -37,9 +38,17 @@ interface Props {
   onChange: (dates: string[]) => void
   /** היום האחרון בחלון הזכאות (ISO) — תקרה לימים שנוספים ידנית. */
   lastDay?: string | null
+  /**
+   * תקופת הזכאות (ISO) לצביעה בלבד: ירוק = בתוך הזכאות, מקווקו = מהלידה ועד
+   * יום האישור. ⚠️ לא משנה מה מותר לבחור — לילה מחוץ לזכאות מקבל אזהרה
+   * בטופס, ולא נחסם (החלטת שלמה, 21.12.2026).
+   */
+  eligStart?: string | null
+  eligEnd?: string | null
+  birth?: string | null
 }
 
-export default function RecoveryDatePicker({ maxDays, dates, onChange, lastDay }: Props) {
+export default function RecoveryDatePicker({ maxDays, dates, onChange, lastDay, eligStart, eligEnd, birth }: Props) {
   const today = startOfDay(new Date())
   const minDate = new Date(today.getTime() - WINDOW_DAYS * DAY_MS)
   // חודש התצוגה — מתחיל מחודש היום, ניתן לדפדף אחורה עד חלון הזכאות
@@ -93,7 +102,7 @@ export default function RecoveryDatePicker({ maxDays, dates, onChange, lastDay }
   const canGoFwd = monthIdx(viewMonth) < monthIdx(maxSelectable)
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3 select-none" dir="rtl">
+    <div className="rounded-xl border border-[#e5e0d5] bg-white p-3 select-none" dir="rtl">
       {/* הנחיה */}
       <p className="text-xs text-slate-500 leading-relaxed mb-2 text-center">
         נא סמנו את היום הראשון שבו היולדת הגיעה — המערכת תסמן אוטומטית את שאר הימים בהתאם לזכאות שקיבלה.
@@ -126,6 +135,11 @@ export default function RecoveryDatePicker({ maxDays, dates, onChange, lastDay }
           const pickable = canPick(d)
           const sel = isSelected(d)
           const isArrival = fromD && d.getTime() === fromD.getTime()
+          const key = iso(d)
+          const inWin = !!eligEnd && (!eligStart || key >= eligStart) && key <= eligEnd
+          const pre = !!(eligStart && birth && key >= birth && key < eligStart)
+          const out = sel && !!eligEnd && !inWin
+          const isToday = d.getTime() === today.getTime()
           return (
             <button
               key={iso(d)}
@@ -135,13 +149,19 @@ export default function RecoveryDatePicker({ maxDays, dates, onChange, lastDay }
               // ⚠️ הסימון גובר על "אינו לחיץ": ימי הזכאות שאחרי ההגעה נופלים
               // בעתיד ואינם ניתנים ללחיצה, אבל חייבים להיראות מסומנים — אחרת
               // הנציג מסמן יום ורואה תא בודד, בלי שום חיווי לשאר הימים.
-              className={`aspect-square rounded-lg text-xs font-semibold transition-colors relative
-                ${sel ? `bg-pink-600 text-white${pickable ? '' : ' cursor-default'}`
-                  : !pickable ? 'text-slate-300 cursor-not-allowed'
-                  : 'text-slate-700 hover:bg-pink-50'}`}
+              title={key === eligStart ? 'יום אישור הזכאות' : key === eligEnd ? 'היום האחרון של הזכאות' : undefined}
+              className={`aspect-square rounded-lg text-xs font-semibold transition-colors relative flex flex-col items-center justify-center leading-none
+                ${sel ? `${out ? 'bg-[#b3261e]' : 'bg-[#1a2330]'} text-white${pickable ? '' : ' cursor-default'}`
+                  : !pickable ? `cursor-not-allowed ${inWin ? 'bg-[#e2f0ec]/60 text-[#0b564d]/45' : 'text-slate-300'}`
+                  : inWin ? 'bg-[#e2f0ec] text-[#0b564d] hover:bg-[#cfe7e0]'
+                  : pre ? 'text-[#8b8f96] [background:repeating-linear-gradient(-45deg,#f1eee7_0_4px,#fbfaf7_4px_8px)] hover:text-[#1a2330]'
+                  : 'text-slate-700 hover:bg-[#f3f0e8]'}
+                ${isToday ? ' ring-2 ring-inset ring-[#1a2330]' : ''}`}
             >
-              {d.getDate()}
-              {isArrival && <span className="absolute -top-0.5 -right-0.5"><Check size={10} className="text-white bg-pink-700 rounded-full p-0.5" /></span>}
+              <span className="ltr-num">{d.getDate()}</span>
+              <span className="text-[9px] font-medium opacity-75 mt-0.5">{hebDay(key)}</span>
+              {key === eligStart && !sel && <span className="absolute bottom-0.5 w-1 h-1 rounded-full bg-[#0f6e63]" />}
+              {isArrival && <span className="absolute -top-0.5 -right-0.5"><Check size={10} className="text-white bg-[#0f6e63] rounded-full p-0.5" /></span>}
             </button>
           )
         })}
@@ -149,6 +169,13 @@ export default function RecoveryDatePicker({ maxDays, dates, onChange, lastDay }
 
       {/* חיווי הטווח שנבחר */}
       <div className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-500 text-center">
+        {(eligStart || eligEnd) && (
+          <span className="flex flex-wrap justify-center gap-x-3 gap-y-1 mb-1.5 text-[11px] text-[#6b7179]">
+            <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-[#e2f0ec]" />בתוך הזכאות</span>
+            {eligStart && <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm [background:repeating-linear-gradient(-45deg,#e6e2d8_0_3px,#fbfaf7_3px_6px)]" />לפני האישור</span>}
+            <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm bg-[#1a2330]" />נבחר</span>
+          </span>
+        )}
         {fromD && toD ? (
           <span className="font-semibold text-slate-700">
             {selected.length} מתוך {maxDays} ימים · {isConsecutive(selected)
