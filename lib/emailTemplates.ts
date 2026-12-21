@@ -2954,6 +2954,8 @@ export function financialAidApplicantEmail(o: { name: string; female?: boolean; 
   const no = o.requestNo ? ` · בקשה ${o.requestNo}` : ''
   const to = o.name.trim() ? (o.female ? `לכבוד מרת ${escapeHtml(o.name)} תחי׳,` : `לכבוד ר׳ ${escapeHtml(o.name)} שליט"א,`) : 'שלום וברכה,'
   const p = (t: string) => `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.8;">${t}</p>`
+  // 🔴 21.12.2026: נוסח מחלונית האישור — שורה ריקה = פסקה חדשה, שורה רגילה = ירידת שורה
+  const noteHtml = o.note?.trim() ? o.note.trim().split(/\n{2,}/).map(t => p(escapeHtml(t).replace(/\n/g, '<br>'))).join('') : ''
   const wish = o.medical ? p('מאחלים רפואה שלמה, ובשורות טובות.') : p('בברכת בשורות טובות.')
   const sign = `<p style="margin:22px 0 0;padding-top:14px;border-top:1px solid #e5e7eb;color:#64748b;font-size:13px;">${AID_FROM}</p>`
   const body = o.approved ? `
@@ -2963,14 +2965,14 @@ export function financialAidApplicantEmail(o: { name: string; female?: boolean; 
       <p style="margin:0;color:#065f46;font-size:13px;">סכום הסיוע</p>
       <p style="margin:6px 0 0;color:#047857;font-size:30px;font-weight:900;" dir="ltr">${aidMoney(o.amount, o.currency)}</p>
     </td></tr></table>
-    ${o.note?.trim() ? p(escapeHtml(o.note.trim())) : ''}
+    ${noteHtml}
     ${wish}${sign}` : `
     ${p(to)}
     <p style="margin:0 0 14px;color:#0f172a;font-size:20px;font-weight:800;">הבקשה נבדקה בעיון.</p>
     ${o.customText?.trim()
       ? o.customText.trim().split(/\n{2,}/).map(t => p(escapeHtml(t).replace(/\n/g, '<br>'))).join('')
       : p('לצערנו, בשלב זה לא נוכל להיענות לבקשה. אם יחול שינוי במצב, אפשר להגיש בקשה חדשה בכל עת.')}
-    ${o.note?.trim() ? p(escapeHtml(o.note.trim())) : ''}
+    ${noteHtml}
     ${wish}${sign}`
   const subject = o.approved ? `בקשת הסיוע שלך אושרה${no}` : `תשובה לבקשת הסיוע שלך${no}`
   return { subject, html: shell({ preheader: subject, accent: o.approved ? '#10b981' : '#1e2a4a', title: o.approved ? 'בקשתך אושרה' : 'תשובה לבקשתך', subtitle: AID_FROM, body }) }

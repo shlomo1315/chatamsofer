@@ -108,6 +108,9 @@
 .ws-btn:disabled{opacity:.55;cursor:default;transform:none}
 .ws-btn.pri{background:var(--w-navy);border-color:var(--w-navy);color:#fff}
 .ws-btn.pri:hover{background:var(--w-navy2)}
+/* 21.12.2026: "אישור הבקשה" */
+.ws-btn.ok{background:var(--w-ok);border-color:var(--w-ok);color:#fff}
+.ws-btn.ok:hover{background:#185A2B}
 .ws-btn.ghost{border-color:transparent;background:transparent;color:var(--w-mute)}
 .ws-btn.sm{min-height:36px;padding:0 12px}
 .ws-btn.danger{color:var(--w-no);border-color:#E7C4BC}

@@ -18,11 +18,13 @@ import { registrationSourceLabel } from '@/lib/distributionSources'
 import {
   ST, displayStatus, REASON_LABEL, aidPersonName, isGrandchild, grandchildLabel, missingDocsOf, pastAidOf, isInquiryReturned,
   asFamily, asIncome, totalIncome, souls, perCapita, ageFrom, fmtMoney, fmtDate, fmtDateTime, fmtShort,
-  needsFamilyApproval, findPrevious, prevText, type DisplayStatus,
+  needsFamilyApproval, findPrevious, prevText, parseManagerReply, type DisplayStatus,
 } from '@/lib/aidDepartmentV2'
+import { useCan } from '@/components/StaffPermissions'
+import AidApproveDialog from './AidApproveDialog'
 import AidThreads, { type Channel } from './AidThreads'
 import FinancialAidDetail from './FinancialAidDetail'
-import { ManageBar, ReturnedTag, type AidRow } from '../FinancialAidClient'
+import { BackFromManagerTag, ManageBar, ReturnedTag, type AidRow } from '../FinancialAidClient'
 
 type Tab = 'overview' | 'family' | 'docs' | 'mail' | 'history'
 type Filter = 'all' | 'pending' | 'deep' | 'manager' | 'inquiry'
@@ -98,7 +100,10 @@ const typing = (t: EventTarget | null) => {
   return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
 }
 
-const Pill = ({ st }: { st: DisplayStatus }) => <span className={`ws-pill ws-p-${st}`}>{ST[st]}</span>
+// 🔴 21.12.2026: "חזר מהמנהל" = "אצל המנהל" + תג כתום מהבהב
+const Pill = ({ st }: { st: DisplayStatus }) => st === 'back'
+  ? <span className="inline-flex flex-wrap items-center gap-1.5"><span className="ws-pill ws-p-manager">{ST.manager}</span><BackFromManagerTag /></span>
+  : <span className={`ws-pill ws-p-${st}`}>{ST[st]}</span>
 
 function Overlay({ label, onClose, wide, children }: { label: string; onClose: () => void; wide?: boolean; children: React.ReactNode }) {
   useEffect(() => {
@@ -129,6 +134,9 @@ export default function AidWorkspace({ requests, initialId, initialLineage, open
   const [err, setErr] = useState('')
   const [mgrEmail, setMgrEmail] = useState('')
   const [lineage, setLineage] = useState<Record<string, string[]>>(() => ({ [initialId]: initialLineage }))
+  // 🔴 21.12.2026 (שלמה): חלונית "אישור הבקשה" מסטטוס "אצל המנהל" / "חזר מהמנהל"
+  const [approveOpen, setApproveOpen] = useState(false)
+  const canEdit = useCan('financial_aid', 'edit')
   const [thread, setThread] = useState<{ seed: number; tab: Channel; text: string }>({ seed: 0, tab: openApplicant ? 'applicant' : 'manager', text: '' })
 
   const cur = requests.find(r => r.id === curId) ?? requests[0]
@@ -204,6 +212,8 @@ export default function AidWorkspace({ requests, initialId, initialLineage, open
   if (!cur) return <div className="ws-card ws-pad">אין בקשות סיוע להצגה.</div>
 
   const st = displayStatus(cur)
+  const atManager = st === 'manager' || st === 'back'
+  const mgrParsed = parseManagerReply(cur.decision_reply)
   const name = aidPersonName(cur) || 'ללא שם'
   const b = (cur.beneficiary ?? null) as Ben | null
   const det = details(cur)
@@ -258,9 +268,9 @@ export default function AidWorkspace({ requests, initialId, initialLineage, open
       btn: { label: 'להתכתבות עם הגורם המאשר', run: () => openThread('manager') },
     }
     if (st === 'back') return {
-      tone: '', ic: '←', title: 'התקבלה תשובה מהגורם המאשר: לעדכן את ההחלטה',
+      tone: '', ic: '←', title: 'התקבלה תשובה מהגורם המאשר: לאשר ולשלוח מייל למגיש',
       sub: cur.decision_reply ? `"${cur.decision_reply.slice(0, 140)}${cur.decision_reply.length > 140 ? '…' : ''}"` : `התקבלה ${fmtDateTime(cur.decision_replied_at)}`,
-      btn: { label: 'עדכון ההחלטה', run: () => openThread('manager') },
+      btn: { label: 'להתכתבות עם הגורם המאשר', run: () => openThread('manager') },
     }
     if (st === 'approved') return {
       tone: 'ok', ic: '✓', title: `הבקשה אושרה${cur.amount ? ` · ${aidMoney(cur.amount, cur.amount_currency)}` : ''}`,
@@ -635,7 +645,13 @@ export default function AidWorkspace({ requests, initialId, initialLineage, open
             <span className="ws-ic" aria-hidden>{next.ic}</span>
             <div className="ws-tx"><b>{next.title}</b><span>{next.sub}</span></div>
             <div className="ws-bt">
-              <button type="button" className="ws-btn pri" onClick={next.btn.run}>{next.btn.label}</button>
+              {atManager && canEdit && <>
+                <button type="button" className="ws-btn ok" onClick={() => setApproveOpen(true)}>
+                  ✓ אישור הבקשה{mgrParsed.decision === 'approved' && mgrParsed.amount ? ` · ${aidMoney(mgrParsed.amount, mgrParsed.currency)}` : ''}
+                </button>
+                <button type="button" className="ws-btn" onClick={() => setManage('reject')}>לא מאושר</button>
+              </>}
+              <button type="button" className={`ws-btn ${atManager && canEdit ? '' : 'pri'}`} onClick={next.btn.run}>{next.btn.label}</button>
               {OPEN.includes(st) && (st === 'deep'
                 ? <button type="button" className="ws-btn" disabled={!!busy} onClick={() => setStatus('pending')}>{busy === 'pending' ? 'מעדכן…' : 'החזרה לממתין'}</button>
                 : <button type="button" className="ws-btn" disabled={!!busy} onClick={() => setStatus('deep_review')}>{busy === 'deep_review' ? 'מעביר…' : 'בדיקה מעמיקה'}</button>)}
@@ -680,6 +696,13 @@ export default function AidWorkspace({ requests, initialId, initialLineage, open
           <div className="ws-mh"><b>{manage === 'edit' ? 'עריכת הבקשה' : manage === 'reject' ? 'דחיית הבקשה' : 'מחיקת הבקשה'} · {name}</b><button type="button" className="ws-btn ghost sm" onClick={() => setManage(null)}>סגירה ✕</button></div>
           <ManageBar key={`${cur.id}-${manage}`} r={cur} initial={manage} onDone={() => { setManage(null); router.refresh() }} onClose={() => setManage(null)} />
         </Overlay>
+      )}
+      {approveOpen && (
+        <AidApproveDialog key={cur.id} requestId={cur.id} requestNo={cur.request_no ?? null} applicantName={name}
+          applicantEmail={cur.applicant_email || b?.email || null} createdAt={cur.created_at}
+          initialAmount={mgrParsed.decision === 'approved' ? mgrParsed.amount : null} initialCurrency={mgrParsed.currency}
+          managerReply={cur.decision_reply ?? null}
+          onClose={() => setApproveOpen(false)} onDone={() => { setApproveOpen(false); router.refresh() }} />
       )}
       {noteOpen && <NoteDialog key={cur.id} id={cur.id} value={cur.notes ?? ''} onClose={() => setNoteOpen(false)} onSaved={() => { setNoteOpen(false); router.refresh() }} />}
     </div>

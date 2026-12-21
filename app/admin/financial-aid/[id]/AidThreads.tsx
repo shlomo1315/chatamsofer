@@ -11,6 +11,7 @@ import { useDocViewer } from '@/components/ui/DocViewer'
 import { AID_REPLIES_CHANGED } from '@/components/admin/AidReplyAlert'
 import { DEFAULT_AID_TEMPLATES, appendTemplate, type AidTemplate } from '@/lib/aidTemplates'
 import AidTemplatesDialog from './AidTemplatesDialog'
+import AidApproveDialog from './AidApproveDialog'
 import { aidMoney, currencySymbol, type AidCurrency } from '@/lib/aidCurrency'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -120,6 +121,8 @@ export default function AidThreads(p: AidThreadsProps) {
       .catch(() => {})
     return () => { alive = false }
   }, [])
+  // 🔴 21.12.2026: אישור — אותה חלונית כמו כפתור "אישור הבקשה" (סכום, שטאנצים, תצוגת המייל)
+  const [approve, setApprove] = useState<{ amount: number | null; currency: AidCurrency } | null>(null)
   const [mgrText, setMgrText] = useState('')
   const [mgrDocs, setMgrDocs] = useState<string[]>([])
   const [showDocPick, setShowDocPick] = useState(false)
@@ -427,7 +430,7 @@ export default function AidThreads(p: AidThreadsProps) {
                 )}
                 <div className="col-span-2 mt-2 flex flex-wrap items-center gap-2">
                   {parsed.decision === 'approved' && parsed.amount && !manual && (
-                    <button type="button" onClick={() => openDecision(true, parsed.amount, parsed.currency)} disabled={!!busy}
+                    <button type="button" onClick={() => setApprove({ amount: parsed.amount, currency: parsed.currency })} disabled={!!busy}
                       className="min-h-11 rounded-md bg-[#1E6B3A] px-4 text-[13px] font-bold text-white transition active:scale-[.98] disabled:opacity-50">
                       אישור על {money(parsed.amount, parsed.currency)} ושליחת הודעה למבקש
                     </button>
@@ -451,7 +454,7 @@ export default function AidThreads(p: AidThreadsProps) {
                           )
                         })}
                       </div>
-                      <button type="button" disabled={!(Number(manualAmount) > 0) || !!busy} onClick={() => openDecision(true, Math.round(Number(manualAmount)), manualCur ?? parsed.currency)}
+                      <button type="button" disabled={!(Number(manualAmount) > 0) || !!busy} onClick={() => setApprove({ amount: Math.round(Number(manualAmount)), currency: manualCur ?? parsed.currency })}
                         className="min-h-11 rounded-md bg-[#1E6B3A] px-4 text-[13px] font-bold text-white disabled:opacity-40">אישור בסכום הזה</button>
                       <button type="button" disabled={!!busy} onClick={() => openDecision(false, null)}
                         className="min-h-11 rounded-md border border-red-200 bg-white px-4 text-[13px] font-bold text-red-700">לא מאושר</button>
@@ -558,6 +561,13 @@ export default function AidThreads(p: AidThreadsProps) {
             </div>
           )}
         </section>
+      )}
+
+      {approve && (
+        <AidApproveDialog requestId={p.requestId} requestNo={p.requestNo ?? null} applicantName={p.applicantName}
+          applicantEmail={p.applicantEmail ?? null} createdAt={p.createdAt}
+          initialAmount={approve.amount} initialCurrency={approve.currency} managerReply={p.decisionReply ?? null}
+          onClose={() => setApprove(null)} onDone={async () => { setApprove(null); await load(); router.refresh() }} />
       )}
 
       {/* חלון באמצע עם טשטוש: המייל שיישלח למבקש */}

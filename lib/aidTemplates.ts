@@ -50,3 +50,11 @@ export function parseAidTemplates(value: string | null | undefined): AidTemplate
 
 /** הוספת תבנית להודעה: תיבה ריקה → התבנית; אחרת בשורה חדשה בסוף. */
 export const appendTemplate = (cur: string, text: string) => (cur.trim() ? `${cur.replace(/\s+$/, '')}\n\n${text}` : text)
+
+// 🔴 21.12.2026 (שלמה): שטאנצים לנוסח מייל האישור (חלונית "אישור הבקשה") — רשימה נפרדת, אותו מנגנון.
+export const AID_APPROVAL_TEMPLATES_KEY = 'aid_approval_templates'
+export const DEFAULT_AID_APPROVAL_TEMPLATES: AidTemplate[] = [
+  { label: 'העברה לבנק', text: 'הסכום יועבר לחשבון הבנק שמסרתם בימים הקרובים.' },
+  { label: 'אחרי אישור חשבון', text: 'ההעברה תבוצע לאחר קבלת צילום צ׳ק מבוטל או אישור ניהול חשבון.' },
+  { label: 'אישור קבלה', text: 'נבקש לאשר במייל חוזר את קבלת הסכום.' },
+]
