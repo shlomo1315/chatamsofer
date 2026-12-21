@@ -3,6 +3,7 @@ import { buildMergeData, type MergeSource } from './merge'
 import { suppressionSet } from '../unsubscribe'
 import { fetchAllRows } from '../fetchAllRows'
 import { joinOne } from '../joinOne'
+import { loadLists, resolveRecipients } from '../gilyonotLists'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // בונה הקהל.
@@ -12,7 +13,7 @@ import { joinOne } from '../joinOne'
 // בטווח גילים מסוים".
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type SegmentSource = 'beneficiaries' | 'staff' | 'recovery_homes' | 'contact_list' | 'distribution'
+export type SegmentSource = 'beneficiaries' | 'staff' | 'recovery_homes' | 'contact_list' | 'distribution' | 'gilyonot'
 
 /**
  * מצבי הנרשמים בחלוקת חגים.
@@ -43,6 +44,11 @@ export interface SegmentDef {
   hadMaternity?: boolean
   // רשימה חיצונית
   contactListId?: string
+
+  // ── מקבלי הגיליון השבועי ──
+  // רשימות התפוצה של מסך הגיליונות. ריק = הרשימות שמסומנות שם כברירת מחדל
+  // (אותו קהל שמקבל את הגיליון השבועי). הודעה מכאן לא נוגעת במונה הגיליונות.
+  gilyonotListIds?: string[]
 
   // ── חלוקת חגים ──
   // ⚠️ כל קטגוריה מסננת בנפרד, וריקה = בלי סינון (כל הנרשמים).
@@ -225,6 +231,16 @@ export async function resolveSegment(
     rows = withCenter
       .filter(b => b.email?.trim())
       .map(b => ({ email: String(b.email).trim(), beneficiaryId: b.id, src: b }))
+
+  } else if (def.source === 'gilyonot') {
+    // ── מקבלי הגיליון השבועי ──
+    // resolveRecipients כבר מאחד לפי מייל, מסנן מי שביטל הרשמה (גיליונות או
+    // ניוזלטר) ודולג על כתובות שחוזרות שוב ושוב — בדיוק כמו בשליחת הגיליון.
+    const listIds = def.gilyonotListIds?.length
+      ? def.gilyonotListIds
+      : (await loadLists(db)).filter(l => l.active && l.preselected).map(l => l.id)
+    const res = listIds.length ? await resolveRecipients(db, listIds) : null
+    rows = (res?.recipients ?? []).map(r => ({ email: r.email, beneficiaryId: null, src: {} }))
 
   } else if (def.source === 'contact_list' && def.contactListId) {
     const { rows: data } = await fetchAllRows<{ email: string; data: unknown }>(

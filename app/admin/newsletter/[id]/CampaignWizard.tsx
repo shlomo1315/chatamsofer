@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowRight, Users, FileText, Eye, Send, Loader2, Save, Check, AlertTriangle, Clock } from 'lucide-react'
+import { ArrowRight, Users, FileText, Eye, Send, Loader2, Save, Check, AlertTriangle, Clock, Paperclip, X } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import SegmentBuilder from '@/components/newsletter/SegmentBuilder'
 import BlockEditor, { MergeTagPicker, insertAtCursor } from '@/components/newsletter/BlockEditor'
@@ -12,8 +12,12 @@ import type { SegmentDef } from '@/lib/newsletter/segments'
 import type { Block } from '@/lib/newsletter/blocks'
 import { DEPARTMENTS } from '@/lib/departments'
 import { fetchJson } from '@/lib/newsletter/fetchJson'
+import { parseAttachments, type CampaignAttachment } from '@/lib/newsletter/attachments'
 
-type PreviewData = { html: string; subject: string; sampleEmail: string | null; index: number; total: number }
+type PreviewData = {
+  html: string; subject: string; sampleEmail: string | null; index: number; total: number
+  attachments?: { name: string; size: number }[]
+}
 
 export interface Campaign {
   id: string
@@ -26,6 +30,7 @@ export interface Campaign {
   raw_html: string | null
   segment: SegmentDef
   status: string
+  attachments?: unknown
 }
 
 const STEPS = [
@@ -203,6 +208,10 @@ export default function CampaignWizard({ campaign: initial, embedded }: { campai
             </select>
           </div>
 
+          {/* הקבצים נשמרים בשרת מיד; כאן רק מעדכנים את המצב המקומי, בלי לסמן "לא נשמר" */}
+          <AttachmentsCard campaignId={c.id} initial={c.attachments}
+                           onChange={a => setC(prev => ({ ...prev, attachments: a }))} />
+
           <BlockEditor
             blocks={c.content ?? []}
             onChange={b => patch('content', b)}
@@ -246,6 +255,99 @@ export default function CampaignWizard({ campaign: initial, embedded }: { campai
           </button>
         )}
       </div>
+    </div>
+  )
+}
+
+const fmtSize = (b: number) => b >= 1048576 ? `${(b / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(b / 1024))}KB`
+
+// ── קבצים מצורפים (למשל גיליון PDF) ──
+// נשמרים מיד בשרת, בלי לחכות לכפתור השמירה של הקמפיין.
+function AttachmentsCard({ campaignId, initial, onChange }: {
+  campaignId: string; initial: unknown; onChange: (a: CampaignAttachment[]) => void
+}) {
+  const toast = useToast()
+  const [atts, setAttsState] = useState<CampaignAttachment[]>(() => parseAttachments(initial))
+  const setAtts = (a: CampaignAttachment[]) => { setAttsState(a); onChange(a) }
+  const [busy, setBusy] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  async function upload(file: File) {
+    setBusy(true)
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const res = await fetch(`/api/admin/campaigns/${campaignId}/attachments`, { method: 'POST', body: form })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(d.error || 'העלאת הקובץ נכשלה')
+      setAtts(parseAttachments(d.attachments))
+      toast.success('הקובץ צורף')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'שגיאה')
+    } finally {
+      setBusy(false)
+      if (inputRef.current) inputRef.current.value = ''
+    }
+  }
+
+  async function remove(path: string) {
+    setBusy(true)
+    try {
+      const res = await fetch(`/api/admin/campaigns/${campaignId}/attachments?path=${encodeURIComponent(path)}`, { method: 'DELETE' })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(d.error || 'המחיקה נכשלה')
+      setAtts(parseAttachments(d.attachments))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'שגיאה')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <label className="text-sm font-semibold text-slate-700">
+          קבצים מצורפים <span className="font-normal text-slate-400">(לא חובה)</span>
+        </label>
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={busy}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2
+                     text-xs font-bold text-navy-dark transition hover:bg-sand disabled:opacity-40"
+        >
+          {busy ? <Loader2 size={13} className="animate-spin" /> : <Paperclip size={13} />} צירוף קובץ
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+          className="hidden"
+          onChange={e => { const f = e.target.files?.[0]; if (f) void upload(f) }}
+        />
+      </div>
+      <p className="mb-3 text-xs text-slate-500">
+        PDF, Word או תמונה, עד 25MB לקובץ. הקובץ יצורף לכל מייל שנשלח.
+      </p>
+      {atts.length > 0 && (
+        <ul className="flex flex-col gap-1.5">
+          {atts.map(a => (
+            <li key={a.path} className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm">
+              <Paperclip size={14} className="shrink-0 text-slate-400" />
+              <span className="min-w-0 flex-1 truncate font-semibold text-slate-700">{a.name}</span>
+              <span className="shrink-0 text-xs text-slate-400">{fmtSize(a.size)}</span>
+              <button
+                type="button"
+                onClick={() => remove(a.path)}
+                disabled={busy}
+                title="הסרת הקובץ"
+                className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+              >
+                <X size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
@@ -323,6 +425,15 @@ function PreviewStep({ campaignId, onSave, dirty }: {
           <div className="mb-3 rounded-xl bg-slate-50 px-4 py-2.5">
             <div className="text-xs text-slate-400">נושא</div>
             <div className="text-sm font-semibold text-slate-800">{data.subject}</div>
+            {(data.attachments?.length ?? 0) > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {data.attachments!.map(a => (
+                  <span key={a.name} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600">
+                    <Paperclip size={12} className="text-slate-400" /> {a.name} · {fmtSize(a.size)}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -382,14 +493,15 @@ function SendStep({ campaignId, onSave, onSent }: {
 }) {
   const toast = useToast()
   const [count, setCount] = useState<number | null>(null)
+  const [files, setFiles] = useState<{ name: string; size: number }[]>([])
   const [confirmText, setConfirmText] = useState('')
   const [sending, setSending] = useState(false)
   const [when, setWhen] = useState<'now' | 'later'>('now')
   const [scheduledAt, setScheduledAt] = useState('')
 
   useEffect(() => {
-    fetchJson<{ total?: number }>(`/api/admin/campaigns/${campaignId}/preview`)
-      .then(({ data: d }) => setCount(d.total ?? 0))
+    fetchJson<{ total?: number; attachments?: { name: string; size: number }[] }>(`/api/admin/campaigns/${campaignId}/preview`)
+      .then(({ data: d }) => { setCount(d.total ?? 0); setFiles(d.attachments ?? []) })
       .catch(() => setCount(0))
   }, [campaignId])
 
@@ -446,7 +558,22 @@ function SendStep({ campaignId, onSave, onSent }: {
           {count === null ? '…' : count.toLocaleString('he-IL')}
         </div>
         <div className="mt-1 text-xs text-navy">נמענים</div>
+        {files.length > 0 && (
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            {files.map(f => (
+              <span key={f.name} className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-xs text-slate-600">
+                <Paperclip size={12} className="text-slate-400" /> {f.name}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
+
+      {files.length > 0 && (count ?? 0) > 0 && (
+        <p className="mb-4 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-500">
+          מייל עם קובץ מצורף נשלח אחד-אחד, ולכן השליחה לוקחת כ-{Math.max(1, Math.ceil((count ?? 0) / 100))} דקות.
+        </p>
+      )}
 
       {count === 0 && (
         <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-800">
