@@ -21,7 +21,7 @@ import { contactErrors, firstContactError, EMPTY_CONTACTS, referrerName, type Ai
 import BankAccountFields from '@/components/ui/BankAccountFields'
 import { BANK_REQUIRED_MSG, bankErrors, EMPTY_BANK, type AidBank, type BankField } from '@/lib/aidBank'
 import { bankByCode } from '@/lib/israelBanks'
-import { formatAidDate, type AidYearBlock } from '@/lib/aidYearLimit'
+import { AID_ACTIVE_TITLE, AID_YEAR_TEXT, formatAidDate, type AidYearBlock } from '@/lib/aidYearLimit'
 import { answerErrors, EMPTY_ANSWERS, isWeddingRequest, questionnaireKind, WEDDING_DOC, type AidAnswers, type AnswerField } from '@/lib/aidAnswers'
 
 // טופס בקשת סיוע: שאלת פתיחה (צאצא רשום עובר לכניסה הראשית וחוזר לכאן, אחר ממשיך לטופס), ואז ארבעה שלבים.
@@ -908,13 +908,17 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
       )}
 
       {yearBlock && (
-        <Modal title="לא ניתן להגיש בקשה חדשה" onClose={() => setYearBlock(null)}>
-          <p>
-            כבר הוגשה בקשת סיוע עבור מספר הזהות הזה בתאריך <b>{formatAidDate(yearBlock.last)}</b>
-            {yearBlock.requestNo ? <> (בקשה מס&apos; {yearBlock.requestNo})</> : null}.
-          </p>
-          <p>לפי נהלי מחלקת הסיוע, ניתן להגיש בקשה אחת בשנה בלבד.</p>
-          <p>ניתן יהיה להגיש בקשה חדשה החל מ-<b>{formatAidDate(yearBlock.next)}</b>.</p>
+        // 🔴 21.12.2026 (שלמה): בקשה פעילה ⇒ "כבר קיימת בקשה פעילה"; בקשה שהוכרעה ⇒ "שימו לב, ... בתוך שנה"
+        <Modal title={yearBlock.kind === 'active' ? AID_ACTIVE_TITLE : 'שימו לב'} onClose={() => setYearBlock(null)}>
+          {yearBlock.kind === 'active' ? <>
+            <p>
+              הבקשה שלכם{yearBlock.requestNo ? <> (מס&apos; {yearBlock.requestNo})</> : null}, שהוגשה בתאריך <b>{formatAidDate(yearBlock.last)}</b>, ממתינה לטיפול.
+            </p>
+            <p>אין צורך להגיש בקשה נוספת. נעדכן אתכם במייל כשתתקבל החלטה.</p>
+          </> : <>
+            <p>{AID_YEAR_TEXT}</p>
+            <p>ניתן יהיה להגיש בקשה חדשה החל מ-<b>{formatAidDate(yearBlock.next)}</b>.</p>
+          </>}
           <div className="modal-a">
             <button type="button" className="btn pri lg" onClick={() => setYearBlock(null)}>הבנתי</button>
           </div>

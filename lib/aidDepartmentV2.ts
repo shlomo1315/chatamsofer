@@ -113,7 +113,7 @@ export const ST: Record<DisplayStatus, string> = {
   back: 'חזר מהמנהל', approved: 'מאושר', rejected: 'לא מאושר',
 }
 export const STH: Record<DisplayStatus, string> = {
-  pending: 'בקשות חדשות', deep: 'עוברות בדיקה מעמיקה', inquiry: 'חסר מסמך או פרט', manager: 'נשלח במייל, ממתין',
+  pending: 'בקשות חדשות', deep: 'עוברות בדיקה מעמיקה', inquiry: 'חסר מסמך או פרט', manager: 'נשלח במייל או חזר עם תשובה',
   back: 'יש תשובה, צריך לעדכן', approved: 'החודש', rejected: 'החודש',
 }
 
@@ -353,8 +353,14 @@ export function aidBankLine(raw: unknown): string | null {
 // כשהמבקש משיב — עם תגית מהבהבת "חזר מבירור", כמו בהלוואות.
 export type AidTab = 'general' | DisplayStatus
 export const DEFAULT_AID_TAB: AidTab = 'general'
-export const inAidTab = (r: { status: string; decision_reply?: string | null }, tab: AidTab) =>
-  tab === 'general' ? displayStatus(r) !== 'inquiry' : displayStatus(r) === tab
+// 🔴 21.12.2026 (שלמה): תווית אחת "אצל המנהל" — כוללת גם את מה שחזר מהמנהל (מסומן בתג מהבהב)
+export const AID_TABS: DisplayStatus[] = ST_ORDER.filter(k => k !== 'back')
+export const inAidTab = (r: { status: string; decision_reply?: string | null }, tab: AidTab) => {
+  const st = displayStatus(r)
+  if (tab === 'general') return st !== 'inquiry'
+  if (tab === 'manager') return st === 'manager' || st === 'back'
+  return st === tab
+}
 
 /**
  * הבקשות שחזרו מבירור: בשרשור מול המבקש נשלחה הודעה מאיתנו, וההודעה האחרונה היא של המבקש.

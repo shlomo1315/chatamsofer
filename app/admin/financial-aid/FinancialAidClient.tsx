@@ -6,9 +6,11 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import AidIcon from '@/components/admin/AidIcon'
 import AidThreads from './[id]/AidThreads'
+import AidApproveDialog from './[id]/AidApproveDialog'
+import { useCan } from '@/components/StaffPermissions'
 import DataTable, { type Column } from '@/components/ui/DataTable'
 import {
-  ST, STH, ST_ORDER, DEFAULT_AID_TAB, inAidTab, isInquiryReturned, type AidTab, REASONS, REASON_LABEL, displayStatus, missingDocsOf, pastAidOf,
+  ST, STH, ST_ORDER, AID_TABS, DEFAULT_AID_TAB, inAidTab, isInquiryReturned, parseManagerReply, type AidTab, REASONS, REASON_LABEL, displayStatus, missingDocsOf, pastAidOf,
   asFamily, asIncome, totalIncome, souls, perCapita, ageFrom, fmtMoney, fmtDate, fmtShort, fmtDateTime,
   sourceLabel, isGrandchild, grandchildLabel, findPrevious, prevText, aidPersonName,
   type AidRowForMail, type AidReason, type DisplayStatus,
@@ -55,7 +57,14 @@ const post = async (url: string, body: unknown) => {
   return d
 }
 
-const Pill = ({ st }: { st: DisplayStatus }) => <span className={`pill st-${st}`}>{ST[st]}</span>
+// 🔴 21.12.2026 (שלמה): "חזר מהמנהל" = "אצל המנהל" + תג כתום מהבהב (כמו "חזר מבירור" ביולדות ובהלוואות)
+export const BackFromManagerTag = () => (
+  <span className="animate-returned-pulse inline-flex items-center whitespace-nowrap rounded-full border border-[#FCD34D] bg-[#FEF3C7] px-2 py-px text-[11.5px] font-extrabold text-[#92400E]"
+    title="המנהל השיב — לאשר את הבקשה ולשלוח מייל למגיש">חזר מהמנהל</span>
+)
+const Pill = ({ st }: { st: DisplayStatus }) => st === 'back'
+  ? <span className="inline-flex flex-wrap items-center gap-1.5"><span className="pill st-manager">{ST.manager}</span><BackFromManagerTag /></span>
+  : <span className={`pill st-${st}`}>{ST[st]}</span>
 const PrevTag = ({ text }: { text: string | null }) => text
   ? <span className="prev" title={text}><AidIcon name="hist" size={12} />הגיש בעבר</span>
   : null
@@ -121,7 +130,8 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
       if (digits && String(r.request_no ?? '').includes(digits)) return true
       const idn = String(r.beneficiary?.id_number || r.applicant_id_number || '')
       return !!digits && digits.length >= 4 && idn.includes(digits)
-    })
+    // "חזר מהמנהל" ראשונים — צריך לטפל בהם
+    }).sort((a, b) => Number(displayStatus(b) === 'back') - Number(displayStatus(a) === 'back'))
   }, [requests, fil, reason, src, q, prevOf])
 
   const open = requests.find(r => r.id === cur) ?? null
@@ -259,10 +269,13 @@ export default function FinancialAidClient({ requests }: { requests: AidRow[] })
           aria-pressed={fil === 'general'} onClick={() => setFil('general')}>
           <span className="lbl">כללי</span><span className="v">{requests.length - counts.inquiry}</span><span className="h">כל הבקשות, בלי מה שבבירור</span>
         </button>
-        {ST_ORDER.map(k => (
-          <button key={k} className={`ctr st-${k} ${k === 'back' ? 'hot' : ''}`} style={k === 'back' ? undefined : { background: 'var(--card)' }}
+        {AID_TABS.map(k => (
+          <button key={k} className={`ctr st-${k}`} style={{ background: 'var(--card)', position: 'relative' }}
             aria-pressed={fil === k} onClick={() => setFil(fil === k ? DEFAULT_AID_TAB : k)}>
-            <span className="lbl">{ST[k]}</span><span className="v">{counts[k]}</span><span className="h">{STH[k]}</span>
+            {k === 'manager' && counts.back > 0 && <span style={{ position: 'absolute', top: 10, left: 10 }}
+              className="animate-returned-pulse rounded-full border border-[#FCD34D] bg-[#FEF3C7] px-2 py-px text-[11.5px] font-extrabold text-[#92400E]">
+              {counts.back} חזרו</span>}
+            <span className="lbl">{ST[k]}</span><span className="v">{k === 'manager' ? counts.manager + counts.back : counts[k]}</span><span className="h">{STH[k]}</span>
           </button>
         ))}
       </div>
@@ -486,6 +499,10 @@ export function ManageBar({ r, onDone, onClose, initial = null }: { r: AidRow; o
 
 function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; onClose: () => void; onDone: () => void }) {
   const st = displayStatus(r)
+  // 🔴 21.12.2026 (שלמה): "אישור הבקשה" ישר מהכרטסת, בסטטוס "אצל המנהל" / "חזר מהמנהל"
+  const [approveOpen, setApproveOpen] = useState(false)
+  const canEdit = useCan('financial_aid', 'edit')
+  const mgr = parseManagerReply(r.decision_reply)
   const [notes, setNotes] = useState(r.notes ?? '')
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
@@ -559,10 +576,26 @@ function Card({ r, prev, onClose, onDone }: { r: AidRow; prev: string | null; on
         {r.decision_note ? ` הערה: ${r.decision_note}` : ''}
       </p>
     </div>
+  ) : (st === 'manager' || st === 'back') && canEdit ? (
+    <div className="act">
+      <h4><Pill st={st} /></h4>
+      {st === 'back' && r.decision_reply && <p className="note" style={{ margin: '0 0 8px' }}>המנהל: &quot;{r.decision_reply.slice(0, 140)}&quot;</p>}
+      <button type="button" onClick={() => setApproveOpen(true)}
+        className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#1E6B3A] px-5 text-[14px] font-bold text-white hover:bg-[#185A2B]">
+        ✓ אישור הבקשה{mgr.decision === 'approved' && mgr.amount ? ` · ${aidMoney(mgr.amount, mgr.currency)}` : ''}
+      </button>
+    </div>
   ) : null
 
   return (
     <>
+      {approveOpen && (
+        <AidApproveDialog requestId={r.id} requestNo={r.request_no ?? null} applicantName={aidPersonName(r) || 'ללא שם'}
+          applicantEmail={r.applicant_email || r.beneficiary?.email || null} createdAt={r.created_at}
+          initialAmount={mgr.decision === 'approved' ? mgr.amount : null} initialCurrency={mgr.currency}
+          managerReply={r.decision_reply ?? null}
+          onClose={() => setApproveOpen(false)} onDone={() => { setApproveOpen(false); onDone() }} />
+      )}
       <Modal label="כרטסת בקשה" onClose={onClose} width={820}>
         <div className="card-h">
           <div className="top">
