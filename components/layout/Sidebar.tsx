@@ -46,6 +46,7 @@ const maternityChildren: { href: string; label: string; section: SectionKey }[] 
   { href: '/admin/maternity/cards',     label: 'כרטיסי מזון יולדות', section: 'maternity_cards' },
   { href: '/admin/maternity/gratitude', label: 'מכתבי ברכה',        section: 'maternity' },
   { href: '/admin/maternity/feedback',  label: 'משוב בתי החלמה',    section: 'maternity' },
+  { href: '/admin/maternity/emails',    label: 'מיילים אוטומטיים',  section: 'maternity' },
 ]
 
 const MATERNITY_CHILD_ICONS: Record<string, React.ElementType> = {
@@ -54,6 +55,7 @@ const MATERNITY_CHILD_ICONS: Record<string, React.ElementType> = {
   '/admin/maternity/cards':     UtensilsCrossed,
   '/admin/maternity/gratitude': Gift,
   '/admin/maternity/feedback':  Star,
+  '/admin/maternity/emails':    Mail,
 }
 
 const navBottom: NavItem[] = [

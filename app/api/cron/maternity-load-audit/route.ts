@@ -10,6 +10,7 @@ import { tlushimOf } from '@/lib/maternityLoadGuard'
 import { getAlertSettings } from '@/lib/cardStock'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
+import { loadAuditEmail } from '@/lib/maternityStaticEmails'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -58,8 +59,8 @@ export async function GET(request: NextRequest) {
   if (findings.length) {
     try {
       const { emails } = await getAlertSettings(db)
-      const html = `<div dir="rtl" style="font-family:Heebo,Arial,sans-serif"><h3>⚠️ נמצאו תלושים לא מוכרים בכרטיסי יולדות</h3><ul>${findings.map(f => `<li>${f.name} (נדרים ${f.clientId}): ${f.unknownTlushim.join(', ')}</li>`).join('')}</ul></div>`
-      for (const to of emails) await deliverMail(to, '⚠️ התאמת טעינות יולדות: נמצאה חריגה', html, undefined, mailFor('maternity'))
+      const mail = loadAuditEmail(findings)  // הנוסח ב-lib/maternityStaticEmails
+      for (const to of emails) await deliverMail(to, mail.subject, mail.html, undefined, mailFor('maternity'))
     } catch (e) { console.error('[maternity-load-audit] mail failed:', e) }
   }
   return NextResponse.json({ checked, findingsCount: findings.length, findings })

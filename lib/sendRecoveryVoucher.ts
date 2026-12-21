@@ -3,7 +3,7 @@ import { buildRecoveryVoucherOnly, voucherValidity } from './maternityVoucher'
 import { recoveryDaysOf } from './maternity'
 import { deliverMail } from './sendMail'
 import { mailFor } from './departments'
-import { shell } from './emailTemplates'
+import { recoveryVoucherUpdateEmail } from './maternityStaticEmails'
 
 // שליחה מחדש של שובר ההבראה המעודכן ליולדת — לאחר עדכון ידני של ימי הזכאות.
 // פועל רק אם הלידה מאושרת (active), לידה רגילה (לא שקטה), ויש כתובת מייל.
@@ -43,23 +43,7 @@ export async function sendRecoveryVoucherUpdate(
     recoveryHome: aid.recovery_home, recoveryDays: days, serial: aid.voucher_serial, ...windowFields,
   })
 
-  const body = `
-    <p style="margin:0 0 14px;color:#0f172a;font-size:18px;font-weight:800;">שלום ${motherName},</p>
-    <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">
-      ימי הזכאות שלכם בבית ההחלמה עודכנו. מצורף שובר הבראה <strong>מעודכן</strong>.
-    </p>
-    <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:14px 16px;margin:0 0 16px;">
-      <p style="margin:0;color:#3730a3;font-size:15px;font-weight:700;">ימי זכאות בבית ההחלמה: ${days} ימים</p>
-      ${aid.recovery_home ? `<p style="margin:6px 0 0;color:#4338ca;font-size:13px;">בית החלמה: ${aid.recovery_home}</p>` : ''}
-      ${recoveryUntil ? `<p style="margin:10px 0 0;color:#1e3a8a;font-size:15px;font-weight:900;">📅 יש לנצל את ימי ההבראה עד: <span style="font-size:17px;white-space:nowrap;">${recoveryUntil}</span></p>` : ''}
-    </div>
-    <p style="margin:0;color:#64748b;font-size:13px;">נא להציג את השובר המעודכן בעת ההגעה לבית ההחלמה. לבירורים ניתן לפנות למזכירות היכל החתם סופר.</p>
-  `
-  const html = shell({
-    preheader: `שובר ההבראה עודכן — ${days} ימי זכאות`,
-    accent: '#4f46e5', title: 'שובר הבראה מעודכן', subtitle: 'אגף עזר ליולדות · היכל החתם סופר', body,
-  })
-
-  await deliverMail(ben.email, 'עדכון שובר הבראה ליולדת — היכל החתם סופר', html, attachments, mailFor('maternity'))
+  const mail = recoveryVoucherUpdateEmail({ motherName, days, recoveryHome: aid.recovery_home, recoveryUntil })
+  await deliverMail(ben.email, mail.subject, mail.html, attachments, mailFor('maternity'))
   return { sent: true }
 }

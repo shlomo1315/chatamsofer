@@ -22,7 +22,37 @@ import { mentionsLineageOrder } from './lineageMention'
 const INBOUND_DOMAIN = 'chasamsofer.info'
 
 /** נושא הבסיס. ההודעה הראשונה נשלחת איתו; הבאות עם "Re:" כדי שיישבו יחד. */
-const INQUIRY_SUBJECT = 'הודעה מאגף עזר ליולדות — היכל החתם סופר'
+export const INQUIRY_SUBJECT = 'הודעה מאגף עזר ליולדות — היכל החתם סופר'
+
+/**
+ * גוף ההודעה הראשונה בשרשור הבירור (ההמשך יוצא כטקסט פשוט עם "Re:").
+ * מיוצא גם לדוגמה בלשונית "מיילים אוטומטיים" — זו אותה תבנית שנשלחת.
+ */
+export function inquiryFirstEmailHtml(greet: string, text: string, lineageBlock: string): string {
+  return shell({
+    preheader: 'נדרשת השלמת פרטים בבקשת הלידה',
+    accent: '#ec4899',
+    title: 'בנוגע לבקשת הלידה',
+    subtitle: 'אגף עזר ליולדות · היכל החתם סופר',
+    body: `
+        <p style="margin:0 0 16px;color:#0f172a;font-size:16px;font-weight:700;">${greet}</p>
+        <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">
+          בנוגע לבקשה שהגשתם — להלן ההודעה מהמזכירות:
+        </p>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;">
+          <tr><td style="background:#fdf2f8;border-right:4px solid #ec4899;border-radius:0 12px 12px 0;padding:16px 20px;color:#831843;font-size:15px;line-height:1.8;">
+            ${esc(text).replace(/\n/g, '<br/>')}
+          </td></tr>
+        </table>
+        ${lineageBlock}
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px;">
+          <tr><td style="background:#fef3c7;border-right:4px solid #d97706;border-radius:0 10px 10px 0;padding:12px 16px;color:#78350f;font-size:14px;line-height:1.7;">
+            <strong>חשוב:</strong> להשיב <strong>בתשובה למייל הזה</strong> (כפתור "השב") — ולא כמייל חדש,
+            כדי שהמערכת תזהה את התשובה ותשייך אותה לבקשה שלכם.
+          </td></tr>
+        </table>`,
+  })
+}
 
 /** הטקסט נכנס ל-HTML של המייל — חייב ניטרול. */
 function esc(s: string): string {
@@ -181,29 +211,7 @@ export async function sendMaternityInquiry(
     thread.references = `<maternity-${aidId}@${INBOUND_DOMAIN}>`
     thread.inReplyTo = thread.references
     const greet = greetByStatus(ben?.family_name, ben?.spouse_name || ben?.full_name, ben?.marital_status)
-    html = shell({
-      preheader: 'נדרשת השלמת פרטים בבקשת הלידה',
-      accent: '#ec4899',
-      title: 'בנוגע לבקשת הלידה',
-      subtitle: 'אגף עזר ליולדות · היכל החתם סופר',
-      body: `
-        <p style="margin:0 0 16px;color:#0f172a;font-size:16px;font-weight:700;">${greet}</p>
-        <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">
-          בנוגע לבקשה שהגשתם — להלן ההודעה מהמזכירות:
-        </p>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;">
-          <tr><td style="background:#fdf2f8;border-right:4px solid #ec4899;border-radius:0 12px 12px 0;padding:16px 20px;color:#831843;font-size:15px;line-height:1.8;">
-            ${esc(text).replace(/\n/g, '<br/>')}
-          </td></tr>
-        </table>
-        ${lineageBlock}
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px;">
-          <tr><td style="background:#fef3c7;border-right:4px solid #d97706;border-radius:0 10px 10px 0;padding:12px 16px;color:#78350f;font-size:14px;line-height:1.7;">
-            <strong>חשוב:</strong> להשיב <strong>בתשובה למייל הזה</strong> (כפתור "השב") — ולא כמייל חדש,
-            כדי שהמערכת תזהה את התשובה ותשייך אותה לבקשה שלכם.
-          </td></tr>
-        </table>`,
-    })
+    html = inquiryFirstEmailHtml(greet, text, lineageBlock)
   } else {
     subject = `Re: ${INQUIRY_SUBJECT}`
     const lastWithId = [...prior].reverse().find(m => m.message_id)
