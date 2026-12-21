@@ -25,7 +25,7 @@ export function recoveryDaysOf(aid: { recovery_eligibility_days?: number | null;
 export const CARD_WINDOW_DAYS = 42
 export const RECOVERY_WINDOW_DAYS = 35
 
-type WindowAid = {
+export type WindowAid = {
   birth_date?: string | null
   six_weeks_end?: string | null
   /** דריסה לבית החלמה בלבד. NULL/undefined = נגזר מהכרטיס, כמו קודם. */
