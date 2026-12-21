@@ -5,7 +5,7 @@ import { FIXED_PHRASES } from './fixedPhrases'
 
 const root = __dirname
 const files = [
-  'main/centerLoad.ts', 'main/kvitel.ts', 'main/otp.ts', 'main/maternity.ts', 'main/holidays.ts',
+  'main/centerLoad.ts', 'main/kvitel.ts', 'main/kvitelTexts.ts', 'main/otp.ts', 'main/maternity.ts', 'main/holidays.ts',
   'campaigns/hanukkah.ts', 'dispatcher.ts',
 ]
 const sources = files.map((f) => readFileSync(join(root, f), 'utf8'))

@@ -40,6 +40,7 @@ vi.mock('@/lib/apiAuth', () => ({
 import { dispatch } from '../index'
 import { __resetRateLimits } from '@/lib/rateLimit'
 import { conferenceLine } from './conference'
+import { LINE_VOICE_MESSAGES } from '../kvitel/lineVoice'
 
 const SECRET = 'mm-secret-9'
 const CALLER = '0501234567'
@@ -227,7 +228,7 @@ describe('רישום לכנס שדכנים בטלפון', () => {
   })
 
   it('שיחה מלאה עם הקלטות שהועלו לטכנוליין: כל הודעה מושמעת מהקובץ שם (fileName), בלי קישור חיצוני', async () => {
-    const ids = ['intro', 'enter', 'not_entered', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'tzintuk_confirm', 'tzintuk_declined', 'thanks', 'already', 'fail', 'attend_msg', 'attend_ask', 'attend_yes', 'attend_no', 'closed', 'line_welcome', 'line_menu', 'line_shas_soon']
+    const ids = ['intro', 'enter', 'not_entered', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'tzintuk_confirm', 'tzintuk_declined', 'thanks', 'already', 'fail', 'attend_msg', 'attend_ask', 'attend_yes', 'attend_no', 'closed', ...LINE_VOICE_MESSAGES.map((m) => m.id)]
     store.voices = JSON.stringify(Object.fromEntries(ids.map((id) => [id, `${id}-aaaaaaaaaaaa.wav`])))
     store.tl = JSON.stringify({ ext: '77', uploaded: ids.map((id) => `mm_${id}_aaaaaaaaaaaa`), generated: [] })
     const call = (params: Record<string, string>, over: Record<string, string> = {}) => call0({ enter: '1', ...params }, { PBXextensionId: '77', ...over })

@@ -2,6 +2,7 @@
 // ההגדרה היא JSON יחיד ב-app_settings: { מזהה-הודעה: שם-קובץ }. הקובץ עצמו נשמר ב-documents ומוגש בכתובת ציבורית.
 // קובץ טהור (בלי מסד), משותף לשרת, לשיחה ולממשק.
 import type { TlFile } from '@/lib/telephony/types'
+import { LINE_VOICE_MESSAGES } from '@/lib/telephony/kvitel/lineVoice'
 
 export const VOICES_SETTING_KEY = 'matchmakers_voices'
 export const VOICES_BUCKET = 'documents'
@@ -36,10 +37,8 @@ export const VOICE_MESSAGES = [
   { id: 'kenes_ann', label: 'הודעת הכינוס (נרשם שמתקשר לקו)' },
   // 20.12 בלילה: הרישום נסגר — כל מתקשר שומע את ההודעה ומנותק
   { id: 'closed', label: 'הרישום לכנס נסגר' },
-  // 21.12: המספר עבר לקו היכל החתם סופר (קוויטל 1 · חלוקת הש"ס 2). הפתיחה בקול Herzl
-  { id: 'line_welcome', label: 'קו היכל החתם סופר: פתיחה' },
-  { id: 'line_menu', label: 'קו היכל החתם סופר: קוויטל 1, חלוקת הש"ס 2' },
-  { id: 'line_shas_soon', label: 'קו היכל החתם סופר: חלוקת הש"ס תיפתח בקרוב' },
+  // 21.12: המספר עבר לקו היכל החתם סופר (קוויטל 1 · חלוקת הש"ס 2). ההודעות הקבועות בקול Herzl
+  ...LINE_VOICE_MESSAGES,
 ] as const
 
 export type VoiceId = (typeof VOICE_MESSAGES)[number]['id']
