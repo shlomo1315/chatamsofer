@@ -9,6 +9,11 @@ import { z } from 'zod'
 
 export const WEB_CALL_PREFIX = 'web:'
 
+// 21.12, אחרי הכינוס: הרישום באתר נסגר (כמו הקו בטלפון, #1113). הדף מציג הודעת סגירה והשרת דוחה שליחה.
+// לפתוח שוב = false.
+export const conferenceWeb = { closed: true }
+export const CLOSED_TEXT = 'הרישום לכנס נסגר בהצלחה'
+
 /** האם השורה נרשמה דרך האתר (ולא בטלפון). */
 export const isWebRegistration = (r: { call_id: string | null }) => !!r.call_id?.startsWith(WEB_CALL_PREFIX)
 
