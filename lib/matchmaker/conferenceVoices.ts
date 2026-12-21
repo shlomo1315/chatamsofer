@@ -36,6 +36,10 @@ export const VOICE_MESSAGES = [
   { id: 'kenes_ann', label: 'הודעת הכינוס (נרשם שמתקשר לקו)' },
   // 20.12 בלילה: הרישום נסגר — כל מתקשר שומע את ההודעה ומנותק
   { id: 'closed', label: 'הרישום לכנס נסגר' },
+  // 21.12: המספר עבר לקו היכל החתם סופר (קוויטל 1 · חלוקת הש"ס 2). הפתיחה בקול Herzl
+  { id: 'line_welcome', label: 'קו היכל החתם סופר: פתיחה' },
+  { id: 'line_menu', label: 'קו היכל החתם סופר: קוויטל 1, חלוקת הש"ס 2' },
+  { id: 'line_shas_soon', label: 'קו היכל החתם סופר: חלוקת הש"ס תיפתח בקרוב' },
 ] as const
 
 export type VoiceId = (typeof VOICE_MESSAGES)[number]['id']

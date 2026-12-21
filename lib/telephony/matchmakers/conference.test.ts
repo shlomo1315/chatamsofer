@@ -44,7 +44,7 @@ import { conferenceLine } from './conference'
 const SECRET = 'mm-secret-9'
 const CALLER = '0501234567'
 const call0 = (params: Record<string, string>, over: Record<string, string> = {}) =>
-  dispatch('matchmakers', SECRET, 'menu', { PBXphone: CALLER, PBXcallId: 'c1', ...over, ...params })
+  dispatch('matchmakers', SECRET, 'kenes', { PBXphone: CALLER, PBXcallId: 'c1', ...over, ...params })
 // כל השלבים שאחרי הכניסה: המתקשר כבר הקיש 1 לרישום
 const call = (params: Record<string, string>, over: Record<string, string> = {}) => call0({ enter: '1', ...params }, over)
 const json = (r: { body: unknown }) => JSON.stringify(r.body)
@@ -227,7 +227,7 @@ describe('רישום לכנס שדכנים בטלפון', () => {
   })
 
   it('שיחה מלאה עם הקלטות שהועלו לטכנוליין: כל הודעה מושמעת מהקובץ שם (fileName), בלי קישור חיצוני', async () => {
-    const ids = ['intro', 'enter', 'not_entered', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'tzintuk_confirm', 'tzintuk_declined', 'thanks', 'already', 'fail', 'attend_msg', 'attend_ask', 'attend_yes', 'attend_no', 'closed']
+    const ids = ['intro', 'enter', 'not_entered', 'ask_mobile', 'bad_mobile', 'no_caller', 'give_up', 'ask_name', 'ask_city', 'terms', 'terms_confirm', 'not_approved', 'tzintuk_confirm', 'tzintuk_declined', 'thanks', 'already', 'fail', 'attend_msg', 'attend_ask', 'attend_yes', 'attend_no', 'closed', 'line_welcome', 'line_menu', 'line_shas_soon']
     store.voices = JSON.stringify(Object.fromEntries(ids.map((id) => [id, `${id}-aaaaaaaaaaaa.wav`])))
     store.tl = JSON.stringify({ ext: '77', uploaded: ids.map((id) => `mm_${id}_aaaaaaaaaaaa`), generated: [] })
     const call = (params: Record<string, string>, over: Record<string, string> = {}) => call0({ enter: '1', ...params }, { PBXextensionId: '77', ...over })
@@ -285,7 +285,7 @@ describe('רישום לכנס שדכנים בטלפון', () => {
 
 
   it('סוד שגוי נדחה בלי לגעת במסד, והגבלת קצב חוסמת הצפה', async () => {
-    const bad = await dispatch('matchmakers', 'wrong', 'menu', { PBXphone: CALLER })
+    const bad = await dispatch('matchmakers', 'wrong', 'kenes', { PBXphone: CALLER })
     expect(bad.status).toBe(404)
     let last = ''
     for (let i = 0; i < 202; i++) last = json(await call({}))
