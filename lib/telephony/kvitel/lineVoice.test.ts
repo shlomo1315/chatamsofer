@@ -49,11 +49,11 @@ describe('ההודעות הקבועות של קו היכל החתם סופר ב�
 
   it('לפני שהקובץ הועלה לשלוחה — הטקסט נשאר (voiceFiles)', () => {
     const t = topTurn({}, {}, false)
-    const map = { line_welcome: 'line_welcome-aaaaaaaaaaaa.wav' }
+    const map = { line_welcome_sys: 'line_welcome_sys-aaaaaaaaaaaa.wav' }
     const before = applyLineVoice(t.result!, (id, text) => voiceFiles(map, id, text, { state: { ext: '17791', uploaded: [], generated: [] }, ext: '17791' }))
     expect(texts(before)).toContain(T.welcome)
-    const after = applyLineVoice(t.result!, (id, text) => voiceFiles(map, id, text, { state: { ext: '17791', uploaded: ['mm_line_welcome_aaaaaaaaaaaa'], generated: [] }, ext: '17791' }))
+    const after = applyLineVoice(t.result!, (id, text) => voiceFiles(map, id, text, { state: { ext: '17791', uploaded: ['mm_line_welcome_sys_aaaaaaaaaaaa'], generated: [] }, ext: '17791' }))
     expect(texts(after)).not.toContain(T.welcome)
-    expect(JSON.stringify(after)).toContain('mm_line_welcome_aaaaaaaaaaaa')
+    expect(JSON.stringify(after)).toContain('mm_line_welcome_sys_aaaaaaaaaaaa')
   })
 })
