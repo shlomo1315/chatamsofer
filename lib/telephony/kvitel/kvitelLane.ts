@@ -1,14 +1,18 @@
-// קו הקוויטלאך, מקש 1: שליחת קוויטל. אותה זרימה כמו בשלוחה הישנה (kvitelTurn): שמות שמורים
-// לפי הטלפון — 1 לשליחתם, 2 להקלטה חדשה. ההבדל: ההקלטה מורדת מטכנוליין ונשמרת אצלנו,
-// מתומללת, והשמות מהתמלול נכנסים לבקשה "לבדיקה" במסך הקוויטלאך (בשלוחה הישנה ההקלטה נשארה
-// בטכנוליין ואי אפשר היה לתמלל אותה).
+// קו הקוויטלאך, מקש 1: שליחת קוויטל. שמות שמורים לפי הטלפון — 1 לשליחתם, 2 להקלטה חדשה.
+// ההקלטה מורדת מטכנוליין ונשמרת אצלנו, מתומללת, והשמות מהתמלול נכנסים לבקשה "לבדיקה" במסך הקוויטלאך.
+//
+// 21.12 (שלמה) — שונה מהשלוחה במערכת הראשית (kvitelTurn):
+// • בלי "שלום, כאן קוויטלאך..." — הפתיחה של הקו כבר בירכה.
+// • בלי אישור ההקלטה של טכנוליין (קול אחר): אחרי ההקלטה שלנו "לשליחה 1, להקלטה מחדש 2", עד 3 הקלטות.
+//   כל הקלטה נשמרת מיד (שום דבר לא אובד גם בניתוק); הקלטה מחדש מבטלת את הקודמת.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { normalizePhone, type KvitelLineInput } from '@/lib/kvitel'
+import { formatLine, normalizePhone, type KvitelLineInput } from '@/lib/kvitel'
 import { ingestKvitel } from '@/lib/kvitelIngest'
-import { KV_REC, MAX_SPOKEN } from '@/lib/kvitelPhone'
+import { KV_CONFIRM, KV_REC, MAX_SPOKEN } from '@/lib/kvitelPhone'
 import { transcribeHebrewDetailed } from '@/lib/elevenStt'
-import { kvitelTurn } from '../main/kvitel'
-import type { TelephonySystemId, TlParams, TlResult } from '../types'
+import { KV_TEXTS } from '../main/kvitelTexts'
+import { goodbye, menu, say } from '../modules'
+import type { TelephonySystemId, TlParams, TlResponse, TlResult } from '../types'
 import { downloadKvitelLineFile, storeAudio } from './recordings'
 
 const TRANSCRIBED_FLAG = 'מתמלול ElevenLabs, לבדוק מול ההקלטה'
@@ -78,22 +82,79 @@ export async function processKvitelRecording(db: SupabaseClient, requestId: stri
   if (error) console.error('[tl-kvitel] עדכון הבקשה נכשל:', requestId, error.message)
 }
 
+/** עד כמה הקלטות בשיחה אחת (הראשונה ועוד שתיים מחדש). */
+export const MAX_REC_TAKES = 3
+// 🔴 ה-REQUEST מצטבר לאורך השיחה: לכל הקלטה ולכל אישור שם משתנה משלו, אחרת תשובה ישנה נקראת שוב.
+export const recName = (take: number) => (take === 1 ? KV_REC : `${KV_REC}${take}`)
+export const okName = (take: number) => `kv_ok${take}`
+/** מזהה המקור של ההקלטה בבקשה: השיחה, ובהקלטה מחדש גם מספר ההקלטה (אחרת נחשבת כפולה). */
+export const recRef = (callId: string, take: number) => (take === 1 ? callId : `${callId}#${take}`)
+
+export type LineKvAction =
+  | { kind: 'saved' }
+  | { kind: 'recording'; take: number; path: string; fileId?: string }
+  | { kind: 'redo'; take: number }
+  | null
+
+const recordStep = (take: number): TlResponse => ({
+  type: 'record', name: recName(take), max: 120, min: 2, confirm: 'no', maskLog: true, files: say(KV_TEXTS.record),
+})
+
+/** טהור: צעד במסלול הקוויטל של הקו — מה לומר ומה לעשות. */
+export function lineKvitelTurn(p: TlParams, saved: KvitelLineInput[]): { result: TlResult; action: LineKvAction } {
+  const recOf = (take: number) => String(p[`PATH_${recName(take)}`] ?? p[recName(take)] ?? '').trim()
+  let take = 0
+  for (let i = MAX_REC_TAKES; i >= 1 && !take; i--) if (recOf(i)) take = i
+  if (take) {
+    const ok = String(p[okName(take)] ?? '').trim()
+    if (!ok) {
+      const fileId = String(p[`FILEID_${recName(take)}`] ?? '').trim() || undefined
+      return {
+        result: menu(okName(take), ['1', '2'], say(KV_TEXTS.recConfirm), { times: 2, timeout: 8 }),
+        action: { kind: 'recording', take, path: recOf(take), fileId },
+      }
+    }
+    if (ok === '2' && take < MAX_REC_TAKES) return { result: recordStep(take + 1), action: { kind: 'redo', take } }
+    // 1, בלי הקשה, או 2 אחרי ההקלטה האחרונה — ההקלטה כבר שמורה
+    return { result: goodbye(KV_TEXTS.recDone), action: null }
+  }
+  const confirm = String(p[KV_CONFIRM] ?? '').trim()
+  if (confirm === '1' && saved.length) return { result: goodbye(KV_TEXTS.savedDone), action: { kind: 'saved' } }
+  if (confirm === '2' || !saved.length) return { result: recordStep(1), action: null }
+  return {
+    result: menu(KV_CONFIRM, ['1', '2'], say(KV_TEXTS.prevPlain, ...saved.slice(0, MAX_SPOKEN).map(formatLine), KV_TEXTS.savedMenu)),
+    action: null,
+  }
+}
+
+/** הקלטה שהוחלפה בהקלטה מחדש באותה שיחה — מבוטלת (אחרי שהחדשה נשמרה), כדי שלא תודפס פעמיים. */
+async function cancelRedone(db: SupabaseClient, callId: string, take: number) {
+  const { error } = await db.from('kvitel_requests')
+    .update({ status: 'cancelled', note: 'הוקלט מחדש באותה שיחה — ההקלטה הבאה היא הקובעת' })
+    .eq('channel', 'phone').eq('source_ref', recRef(callId, take)).eq('status', 'review')
+  if (error) console.error('[tl-kvitel] ביטול ההקלטה הקודמת נכשל:', error.message)
+}
+
 /** צעד אחד במסלול הקוויטל. */
 export async function kvitelLaneTurn(db: SupabaseClient, params: TlParams, rawPhone: string, callId: string, system: TelephonySystemId = 'kvitel'): Promise<TlResult> {
   const phone = normalizePhone(rawPhone)
   const saved = await savedNames(db, phone)
-  const turn = kvitelTurn(params, saved)
-  if (turn.action?.kind === 'saved') {
+  const turn = lineKvitelTurn(params, saved)
+  const act = turn.action
+  if (act?.kind === 'saved') {
     const res = await ingestKvitel(db, { channel: 'phone', phone, lines: saved, sourceRef: callId || null, note: 'אושרו בקו הקוויטלאך השמות השמורים' })
     if (!res.ok) console.error('[tl-kvitel] שמירה נכשלה:', res.error)
-  } else if (turn.action?.kind === 'recording') {
-    const fileId = String(params[`FILEID_${KV_REC}`] ?? '').trim() || undefined
-    const requestId = await saveKvitelRecording(db, { callId, phone, fileId, path: turn.action.path })
-    // ⚠️ ברקע: המתקשר שומע "נקלטו" מיד, ולא ממתין להורדה ולתמלול
+  } else if (act?.kind === 'recording') {
+    // נשמרת מיד, עוד לפני שהמתקשר אישר — כך גם ניתוק באמצע לא מאבד את ההקלטה
+    const ref = recRef(callId, act.take)
+    const requestId = await saveKvitelRecording(db, { callId: ref, phone, fileId: act.fileId, path: act.path })
+    // ⚠️ ברקע: המתקשר ממשיך מיד, ולא ממתין להורדה ולתמלול
     if (requestId) {
-      void processKvitelRecording(db, requestId, { callId, fileId, system })
+      void processKvitelRecording(db, requestId, { callId: ref.replace('#', '-'), fileId: act.fileId, system })
         .catch((e) => console.error('[tl-kvitel] עיבוד הקלטה נכשל:', e instanceof Error ? e.message : e))
     }
+    // הקלטה מחדש: הקודמת מתבטלת רק עכשיו, כשהחדשה כבר שמורה (ניתוק לפני ההקלטה החדשה משאיר את הקודמת)
+    if (requestId && act.take > 1) await cancelRedone(db, callId, act.take - 1)
   }
   return turn.result
 }

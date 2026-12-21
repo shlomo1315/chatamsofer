@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission, forbidden, getServiceClient, serverMisconfigured } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
+import { saveNamesOfApprovedPhone } from '@/lib/kvitelSavedNames'
 import { cleanTranscript, withTranscript } from '@/lib/kvitelView'
 import { namesFromTranscript, transcribeRecording } from '@/lib/kvitelTranscribe'
 
@@ -105,6 +106,8 @@ export async function PUT(request: NextRequest) {
     console.error('[kvitel] transcript save failed:', error)
     return NextResponse.json({ error: 'השמירה נכשלה' }, { status: 500 })
   }
+  // 21.12: אישור קוויטל שהוקלט בטלפון שומר את שמותיו לפעם הבאה שהפונה יתקשר
+  if (update.status === 'pending') await saveNamesOfApprovedPhone(db, [id])
   await logActivity(db, {
     userId: staff.userId, action: 'kvitel_transcript', entityType: 'kvitel_request', entityId: id,
     details: { approved: approve, names },
