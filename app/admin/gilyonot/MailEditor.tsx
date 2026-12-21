@@ -81,7 +81,23 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 
 // ─── העורך ───────────────────────────────────────────────────────────────────
 
-export default function MailEditor({ base, issue, saveRef }: { base: string; issue: IssueView; saveRef: MutableRefObject<(() => Promise<void>) | null> }) {
+/**
+ * הגדרות לשימוש מחוץ למסך הגיליונות (ניוזלטר "בסגנון הגיליון").
+ * בלי options העורך מתנהג בדיוק כמו במסך הגיליונות.
+ */
+export interface MailEditorOptions {
+  /** כתובת העלאת תמונות לגוף המייל */
+  uploadUrl?: string
+  /** טעינה אוטומטית של תבנית ברירת המחדל לעורך ריק */
+  autoTemplate?: boolean
+  /** האפשרות "כפתור להורדת הגיליון" (רק לגיליון השבועי) */
+  showDownloadOption?: boolean
+  titleHint?: string
+  subHint?: string
+}
+
+export default function MailEditor({ base, issue, saveRef, options = {} }: { base: string; issue: IssueView; saveRef: MutableRefObject<(() => Promise<void>) | null>; options?: MailEditorOptions }) {
+  const { uploadUrl = '/api/admin/gilyonot/upload', autoTemplate = true, showDownloadOption = true, titleHint = 'ריק = שם הגיליון', subHint = 'ריק = הפרשה' } = options
   const router = useRouter()
   const ed = useRef<HTMLDivElement>(null)
   const range = useRef<Range | null>(null)
@@ -230,7 +246,7 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
   // ── תבניות ──
   // גיליון חדש נפתח עם תבנית "גיליון החתם סופר" טעונה. נדרס רק עורך ריק שלא נגעו בו,
   // והנושא נשאר כמו שהוא (נוצר אוטומטית מהפרשה). השמירה האוטומטית מקבעת את התבנית בגיליון.
-  const autoLoad = useRef(isNewIssue(issue))
+  const autoLoad = useRef(autoTemplate && isNewIssue(issue))
   const introAtOpen = useRef(issue.intro)
   useEffect(() => {
     call('/api/admin/gilyonot/templates').then(d => {
@@ -338,7 +354,7 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
       for (const file of files) {
         const fd = new FormData()
         fd.set('file', file)
-        const d = await call('/api/admin/gilyonot/upload', { method: 'POST', body: fd })
+        const d = await call(uploadUrl, { method: 'POST', body: fd })
         const url = String(d.url)
         setGallery(g => [url, ...g.filter(u => u !== url)])
         insertImage(url)
@@ -668,17 +684,17 @@ export default function MailEditor({ base, issue, saveRef }: { base: string; iss
                   <ColorField label="צבע הכותרת" value={design.headerColor} onChange={v => set('headerColor', v)} />
                   <Field label="שורה קטנה מעל"><input className={input} value={design.kicker} maxLength={80} onChange={e => set('kicker', e.target.value)} /></Field>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="כותרת" hint="ריק = שם הגיליון"><input className={input} value={design.headerTitle} placeholder={issue.title} maxLength={160} onChange={e => set('headerTitle', e.target.value)} /></Field>
-                    <Field label="כותרת משנה" hint="ריק = הפרשה"><input className={input} value={design.headerSub} placeholder={issue.parasha} maxLength={120} onChange={e => set('headerSub', e.target.value)} /></Field>
+                    <Field label="כותרת" hint={titleHint}><input className={input} value={design.headerTitle} placeholder={issue.title} maxLength={160} onChange={e => set('headerTitle', e.target.value)} /></Field>
+                    <Field label="כותרת משנה" hint={subHint}><input className={input} value={design.headerSub} placeholder={issue.parasha} maxLength={120} onChange={e => set('headerSub', e.target.value)} /></Field>
                   </div>
                 </>}
               </>}
               {tab === 'footer' && <>
-                <div>
+                {showDownloadOption && <div>
                   <Toggle label="כפתור להורדת הגיליון (בנוסף לקובץ המצורף)" checked={design.showButton} onChange={v => set('showButton', v)} />
                   <p className="mt-1 text-xs text-slate-500">כל לחיצה נספרת כהורדה וכפתיחה.</p>
-                </div>
-                {design.showButton && (
+                </div>}
+                {showDownloadOption && design.showButton && (
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="טקסט הכפתור"><input className={input} value={design.buttonLabel} maxLength={60} onChange={e => set('buttonLabel', e.target.value)} /></Field>
                     <ColorField label="צבע הכפתור" value={design.buttonColor} onChange={v => set('buttonColor', v)} />

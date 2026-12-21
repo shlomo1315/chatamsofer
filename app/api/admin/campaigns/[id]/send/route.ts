@@ -43,7 +43,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   const hasContent = campaign.content_mode === 'html'
-    ? Boolean(campaign.raw_html?.trim())
+    // בסגנון הגיליון העורך שומר גם גוף ריק ("<p><br></p>"), ולכן בודקים שיש בו טקסט או תמונה
+    ? Boolean(campaign.raw_html?.replace(/<(?!img)[^>]*>|&nbsp;|\s/gi, '').trim())
     : Array.isArray(campaign.content) && campaign.content.length > 0
   if (!hasContent) {
     return NextResponse.json({ error: 'הקמפיין ריק — אין תוכן לשליחה' }, { status: 400 })

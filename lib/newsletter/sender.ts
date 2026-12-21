@@ -9,6 +9,7 @@ import { cleanOutgoingHtml, stripInvisibleChars } from '../emailSanitize'
 import { isBlockedForMail } from '../jewishCalendar'
 import type { SegmentDef as SegmentDefType } from './segments'
 import { attachmentLinks, parseAttachments } from './attachments'
+import { buildGilyonCampaignHtml, gilyonDesignOf } from './gilyonStyle'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // מנוע השליחה.
@@ -195,6 +196,8 @@ async function sendCampaignBatches(
   const dept = mailFor((campaign.from_department as DepartmentKey) ?? 'mailing')
 
   let sent = 0, failed = 0
+  // קמפיין "בסגנון הגיליון": אותו מבנה מייל כמו הגיליון השבועי (lib/newsletter/gilyonStyle.ts)
+  const gDesign = gilyonDesignOf(campaign)
 
   // ── קבצים מצורפים ──
   // ⚠️ Batch API של Resend לא מקבל קבצים, ולכן קמפיין עם קבצים נשלח מייל-מייל
@@ -252,7 +255,14 @@ async function sendCampaignBatches(
       const unsubUrl = unsubscribeUrl(r.email, campaign.id)
       const data = { ...r.merge_data, 'קישור_הסרה': unsubUrl }
 
-      const html = buildCampaignHtml({
+      const html = gDesign ? buildGilyonCampaignHtml({
+        bodyHtml: campaign.raw_html,
+        design: gDesign,
+        preheader: applyMerge(campaign.preheader ?? '', data, false),
+        unsubscribeUrl: unsubUrl,
+        fromEmail: dept.fromEmail,
+        fromName: dept.fromName,
+      }) : buildCampaignHtml({
         preheader: applyMerge(campaign.preheader ?? '', data, true),
         blocks: campaign.content,
         rawHtml: campaign.raw_html ?? undefined,

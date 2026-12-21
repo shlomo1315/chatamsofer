@@ -7,6 +7,7 @@ import { unsubscribeUrl } from '@/lib/unsubscribe'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor, type DepartmentKey } from '@/lib/departments'
 import { attachmentContents, parseAttachments } from '@/lib/newsletter/attachments'
+import { buildGilyonCampaignHtml, gilyonDesignOf } from '@/lib/newsletter/gilyonStyle'
 
 // תצוגה מקדימה עם נתונים אמיתיים + שליחת מייל בדיקה.
 export const dynamic = 'force-dynamic'
@@ -53,7 +54,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const unsubUrl = unsubscribeUrl(sample?.email ?? 'demo@example.com', id)
   const merged = { ...data, 'קישור_הסרה': unsubUrl }
 
-  const html = buildCampaignHtml({
+  const gDesign = gilyonDesignOf(campaign)
+  const gDept = mailFor((campaign.from_department as DepartmentKey) ?? 'mailing')
+  const html = gDesign ? buildGilyonCampaignHtml({
+    bodyHtml: campaign.raw_html,
+    design: gDesign,
+    preheader: applyMerge(campaign.preheader ?? '', merged, false),
+    unsubscribeUrl: unsubUrl,
+    fromEmail: gDept.fromEmail,
+    fromName: gDept.fromName,
+  }) : buildCampaignHtml({
     preheader: applyMerge(campaign.preheader ?? '', merged, true),
     blocks: (campaign.content ?? []) as Block[],
     rawHtml: campaign.raw_html ?? undefined,
@@ -109,7 +119,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const unsubUrl = unsubscribeUrl(to, id)
   const merged = { ...data, 'קישור_הסרה': unsubUrl }
 
-  const html = buildCampaignHtml({
+  const gDesign = gilyonDesignOf(campaign)
+  const gDept = mailFor((campaign.from_department as DepartmentKey) ?? 'mailing')
+  const html = gDesign ? buildGilyonCampaignHtml({
+    bodyHtml: campaign.raw_html,
+    design: gDesign,
+    preheader: applyMerge(campaign.preheader ?? '', merged, false),
+    unsubscribeUrl: unsubUrl,
+    fromEmail: gDept.fromEmail,
+    fromName: gDept.fromName,
+  }) : buildCampaignHtml({
     preheader: applyMerge(campaign.preheader ?? '', merged, true),
     blocks: (campaign.content ?? []) as Block[],
     rawHtml: campaign.raw_html ?? undefined,

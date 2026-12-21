@@ -13,6 +13,12 @@ import type { Block } from '@/lib/newsletter/blocks'
 import { DEPARTMENTS } from '@/lib/departments'
 import { fetchJson } from '@/lib/newsletter/fetchJson'
 import { parseAttachments, type CampaignAttachment } from '@/lib/newsletter/attachments'
+import { gilyonDesignOf } from '@/lib/newsletter/gilyonMarker'
+import MailEditor from '@/app/admin/gilyonot/MailEditor'
+import type { IssueView } from '@/app/admin/gilyonot/GilyonotClient'
+
+/** הכותרת של מייל בסגנון הגיליון כשלא נכתבה כותרת (זהה ל-GILYON_DEFAULT_TITLE בשרת) */
+const GILYON_TITLE = 'היכל החתם סופר'
 
 type PreviewData = {
   html: string; subject: string; sampleEmail: string | null; index: number; total: number
@@ -62,17 +68,29 @@ export default function CampaignWizard({ campaign: initial, embedded }: { campai
     setDirty(true)
   }, [])
 
+  // ── "בסגנון הגיליון": עורך הגיליון שומר בעצמו את הנושא, הגוף והעיצוב ──
+  const gDesign = gilyonDesignOf(c)
+  const isGilyon = !!gDesign
+  const gilyonSaveRef = useRef<(() => Promise<void>) | null>(null)
+
   const save = useCallback(async (silent = false) => {
     setSaving(true)
     try {
+      // שמירה ממתינה של עורך הגיליון — קודם, כדי שהשלב הבא יראה את הגרסה האחרונה
+      if (gilyonSaveRef.current) await gilyonSaveRef.current()
+      // ⚠️ בסגנון הגיליון לא שולחים נושא ותוכן מכאן: הם נשמרים מעורך הגיליון,
+      // והמצב המקומי כאן ישן ביחס אליו. שליחה שלהם הייתה דורסת את העריכה.
+      const contentFields = gilyonDesignOf(c) ? {} : {
+        subject: c.subject, content: c.content, content_mode: c.content_mode, raw_html: c.raw_html,
+      }
       // ניסיון חוזר אחד: תקלה רגעית בדרך לשרת לא מאבדת את השמירה
       const { ok, data: d } = await fetchJson<{ error?: string }>(`/api/admin/campaigns/${c.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: c.name, subject: c.subject, preheader: c.preheader,
+          name: c.name, preheader: c.preheader,
           from_department: c.from_department,
-          content: c.content, content_mode: c.content_mode, raw_html: c.raw_html,
+          ...contentFields,
           segment: c.segment,
         }),
       }, { retries: 1 })
@@ -96,6 +114,38 @@ export default function CampaignWizard({ campaign: initial, embedded }: { campai
   async function next() {
     await save(true)
     setStep(s => Math.min(s + 1, STEPS.length - 1))
+  }
+
+  // מעבר בין העורך הרגיל לעורך בסגנון הגיליון. התוכן לא עובר בין השניים.
+  const [switching, setSwitching] = useState(false)
+  async function switchStyle(toGilyon: boolean) {
+    if (toGilyon === isGilyon) return
+    const hasContent = toGilyon
+      ? (c.content_mode === 'html' ? !!c.raw_html?.trim() : (c.content ?? []).length > 0)
+      : !!c.raw_html?.replace(/<p><br><\/p>/g, '').trim()
+    if (hasContent && !confirm('התוכן שכתבתם בעורך הנוכחי לא יעבור לעורך השני. להמשיך?')) return
+    setSwitching(true)
+    try {
+      if (toGilyon) {
+        const { ok, data: d } = await fetchJson<{ error?: string; content: Block[]; raw_html: string }>(
+          `/api/admin/campaigns/${c.id}/gilyon`,
+          { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })
+        if (!ok) throw new Error(d.error || 'המעבר נכשל')
+        setC(prev => ({ ...prev, content: d.content, content_mode: 'html', raw_html: d.raw_html }))
+      } else {
+        gilyonSaveRef.current = null
+        const empty = { content: [] as Block[], content_mode: 'blocks' as const, raw_html: null }
+        const { ok, data: d } = await fetchJson<{ error?: string }>(`/api/admin/campaigns/${c.id}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(empty),
+        })
+        if (!ok) throw new Error(d.error || 'המעבר נכשל')
+        // הנושא נשמר מעורך הגיליון בשרת — מושכים אותו, כדי שהעורך הרגיל יציג אותו
+        const { data: fresh } = await fetchJson<{ campaign?: Campaign }>(`/api/admin/campaigns/${c.id}`)
+        setC(prev => ({ ...prev, ...empty, subject: fresh.campaign?.subject ?? prev.subject }))
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'שגיאה')
+    } finally { setSwitching(false) }
   }
 
   return (
@@ -141,7 +191,11 @@ export default function CampaignWizard({ campaign: initial, embedded }: { campai
           return (
             <button
               key={s.key}
-              onClick={() => setStep(i)}
+              onClick={async () => {
+                // עריכה ממתינה בעורך הגיליון נשמרת לפני המעבר, כדי שהתצוגה המקדימה תהיה עדכנית
+                if (gilyonSaveRef.current) await gilyonSaveRef.current().catch(() => {})
+                setStep(i)
+              }}
               className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5
                           text-sm font-semibold transition ${
                 active ? 'border-navy-soft bg-sand text-navy-dark'
@@ -165,7 +219,10 @@ export default function CampaignWizard({ campaign: initial, embedded }: { campai
       {/* שלב 2 — תוכן */}
       {step === 1 && (
         <div className="flex flex-col gap-4">
+          <StylePicker isGilyon={isGilyon} busy={switching} onPick={switchStyle} />
+
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            {!isGilyon && <>
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <label className="text-sm font-semibold text-slate-700">
                 שורת נושא <span className="font-normal text-rose-500">*</span>
@@ -184,6 +241,7 @@ export default function CampaignWizard({ campaign: initial, embedded }: { campai
               className="mb-4 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm
                          focus:border-gold focus:outline-none focus:ring-2 focus:ring-line"
             />
+            </>}
 
             <label className="mb-1.5 block text-sm font-semibold text-slate-700">
               טקסט מקדים <span className="font-normal text-slate-400">(מוצג לצד הנושא בתיבת הדואר)</span>
@@ -212,13 +270,35 @@ export default function CampaignWizard({ campaign: initial, embedded }: { campai
           <AttachmentsCard campaignId={c.id} initial={c.attachments}
                            onChange={a => setC(prev => ({ ...prev, attachments: a }))} />
 
-          <BlockEditor
+          {!isGilyon && <BlockEditor
             blocks={c.content ?? []}
             onChange={b => patch('content', b)}
             mode={c.content_mode}
             onModeChange={m => patch('content_mode', m)}
             rawHtml={c.raw_html ?? ''}
             onRawHtmlChange={h => patch('raw_html', h)}
+          />}
+        </div>
+      )}
+
+      {/* עורך הגיליון — נשאר טעון גם בשלבים האחרים (מוסתר), כדי שהעריכה לא תאבד במעבר בין שלבים */}
+      {isGilyon && (
+        <div className={step === 1 ? 'mt-4 rounded-2xl border border-slate-200 bg-white' : 'hidden'}>
+          <MailEditor
+            key={c.id}
+            base={`/api/admin/campaigns/${c.id}/gilyon`}
+            issue={{
+              id: c.id, title: GILYON_TITLE, parasha: '', subject: c.subject,
+              intro: null, body_html: c.raw_html, design: gDesign,
+            } as unknown as IssueView}
+            saveRef={gilyonSaveRef}
+            options={{
+              uploadUrl: '/api/admin/newsletter/upload',
+              autoTemplate: false,
+              showDownloadOption: false,
+              titleHint: `ריק = "${GILYON_TITLE}"`,
+              subHint: 'ריק = בלי כותרת משנה',
+            }}
           />
         </div>
       )}
@@ -254,6 +334,35 @@ export default function CampaignWizard({ campaign: initial, embedded }: { campai
             הבא
           </button>
         )}
+      </div>
+    </div>
+  )
+}
+
+// ── בחירת העורך: בסגנון הגיליון או העורך הרגיל ──
+function StylePicker({ isGilyon, busy, onPick }: { isGilyon: boolean; busy: boolean; onPick: (gilyon: boolean) => void }) {
+  const opts = [
+    { gilyon: true, title: 'עיצוב כמו בגיליון', text: 'אותו עורך ואותו מראה של הגיליון השבועי: כותרת עם לוגו, כפתורים, תמונות ותצוגה חיה' },
+    { gilyon: false, title: 'העורך הרגיל', text: 'בלוקים של הניוזלטר, עם משתני מיזוג אישיים' },
+  ]
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="mb-3 flex items-center gap-2">
+        <h3 className="text-sm font-semibold text-slate-700">איך לעצב את המייל?</h3>
+        {busy && <Loader2 size={14} className="animate-spin text-slate-400" />}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {opts.map(o => {
+          const active = o.gilyon === isGilyon
+          return (
+            <button key={o.title} type="button" disabled={busy} onClick={() => onPick(o.gilyon)}
+              className={`rounded-xl border p-3 text-right transition disabled:opacity-60 ${
+                active ? 'border-navy-soft bg-sand ring-1 ring-line' : 'border-slate-200 hover:bg-slate-50'}`}>
+              <div className="text-sm font-bold text-slate-800">{o.title}</div>
+              <div className="mt-0.5 text-xs text-slate-500">{o.text}</div>
+            </button>
+          )
+        })}
       </div>
     </div>
   )
