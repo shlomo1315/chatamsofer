@@ -5,6 +5,7 @@ import { KVITEL_STATUSES, type KvitelStatus } from '@/lib/kvitel'
 import { loadKvitelRequests, parseKvitelFilters } from '@/lib/kvitelQuery'
 import { encodeKvitelPayload } from '@/lib/kvitelPayload'
 import { updateKvitelRequests } from '@/lib/kvitelStatusUpdate'
+import { saveNamesOfApprovedPhone } from '@/lib/kvitelSavedNames'
 
 // עדכון סטטוס לבקשה אחת או לכמה יחד (app/admin/kvitel).
 // PATCH { ids: uuid[], status } — "נשלח לציון" (done) רושם מתי ומי; חזרה ממנו מנקה.
@@ -48,6 +49,8 @@ export async function PATCH(request: NextRequest) {
   // ⚠️ בקבוצות: .in() עם מאות מזהים החזיר 414 מהשער (lib/kvitelStatusUpdate)
   const res = await updateKvitelRequests(db, ids, { status, done_at: done ? new Date().toISOString() : null, done_by: done ? staff.userId : null })
   const updated = res.ids.length
+  // 21.12: אישור קוויטל שהוקלט בטלפון שומר את שמותיו לפעם הבאה שהפונה יתקשר
+  if (status === 'pending' && updated) await saveNamesOfApprovedPhone(db, res.ids)
   if (updated) {
     await logActivity(db, {
       userId: staff.userId, action: 'kvitel_status', entityType: 'kvitel_request',

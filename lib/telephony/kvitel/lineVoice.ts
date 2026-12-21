@@ -17,10 +17,10 @@ export const LINE_VOICE_MESSAGES = [
   L('line_menu', T.topMenu),
   L('line_shas_soon', T.shasSoon),
   // קוויטל
-  L('line_kv_greet', KV_TEXTS.greet),
-  L('line_kv_prev', KV_TEXTS.prev),
+  L('line_kv_prev_plain', KV_TEXTS.prevPlain),
   L('line_kv_saved_menu', KV_TEXTS.savedMenu),
   L('line_kv_record', KV_TEXTS.record),
+  L('line_kv_rec_confirm', KV_TEXTS.recConfirm),
   L('line_kv_rec_done', KV_TEXTS.recDone),
   L('line_kv_sent', KV_TEXTS.savedDone),
   // חלוקת הש"ס: זיהוי ורישום
