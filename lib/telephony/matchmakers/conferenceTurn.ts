@@ -8,7 +8,7 @@
 import { hangup } from '../modules'
 import { voiceFiles, type TlVoiceState, type VoiceId, type VoiceMap } from '@/lib/matchmaker/conferenceVoices'
 import type { TlFile, TlParams, TlResponse, TlResult } from '../types'
-import { LINE_VOICE } from '../kvitel/texts'
+import { LINE_VOICE_MESSAGES, speakable, type LineVoiceId } from '../kvitel/lineVoice'
 
 export const INTRO = 'שלום וברכה, הינכם מועברים לרישום.'
 export const ENTER = 'לכניסה לרישום הקישו 1.'
@@ -45,7 +45,7 @@ export const VOICE_TEXTS: Record<VoiceId, string> = {
   ask_name: ASK_NAME, ask_city: ASK_CITY, terms: TERMS_DEFAULT, terms_confirm: TERMS_CONFIRM,
   not_approved: NOT_APPROVED, tzintuk_confirm: TZINTUK_CONFIRM, tzintuk_declined: TZINTUK_DECLINED, thanks: THANKS, already: ALREADY, fail: FAIL,
   attend_msg: ATTEND_MSG, attend_ask: ATTEND_ASK, attend_yes: ATTEND_YES, attend_no: ATTEND_NO, kenes_ann: KENES_ANN, closed: CLOSED,
-  ...LINE_VOICE,
+  ...(Object.fromEntries(LINE_VOICE_MESSAGES.map((m) => [m.id, speakable(m.text)])) as Record<LineVoiceId, string>),
 }
 
 /** ההקלטות של השיחה: המפה השמורה, ומה כבר הועלה לשלוחה שממנה פונים (ext = PBXextensionId). */

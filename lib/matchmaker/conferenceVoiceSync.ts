@@ -12,6 +12,7 @@ import { generateSpeech } from '@/lib/elevenTts'
 import { resolveVoiceId } from '@/lib/telephony/voiceFiles'
 import { uploadRecording } from '@/lib/telephony/tree'
 import { VOICE_TEXTS } from '@/lib/telephony/matchmakers/conferenceTurn'
+import { LINE_VOICE_IDS } from '@/lib/telephony/kvitel/lineVoice'
 import {
   TL_SETTING_KEY, VOICES_BUCKET, VOICES_DIR, VOICES_SETTING_KEY, VOICE_MESSAGES,
   parseTlState, parseVoiceMap, pendingUploads, tlNameOf, type TlVoiceState, type VoiceId, type VoiceMap,
@@ -28,10 +29,9 @@ const NO_GENERATE = new Set<VoiceId>(['terms', 'attend_msg', 'attend_ask', 'kene
 /** קול ElevenLabs Herzl Ben (ספריית הקולות, עברית מקצועי) — שנבחר להודעת אישור ההשתתפות. */
 export const HERZL_VOICE_ID = '6Ijsl5024dyMrE00loVE'
 /** הודעות שנוצרות בקול אחר מהקול המשובט, כדי שיישמעו כהמשך של אותה הודעה. */
-const VOICE_OVERRIDE: Partial<Record<VoiceId, string>> = {
-  attend_yes: HERZL_VOICE_ID, attend_no: HERZL_VOICE_ID, closed: HERZL_VOICE_ID,
-  line_welcome: HERZL_VOICE_ID, line_menu: HERZL_VOICE_ID, line_shas_soon: HERZL_VOICE_ID,
-}
+// 21.12: כל ההודעות של קו היכל החתם סופר (line_*) בקול Herzl
+const VOICE_OVERRIDE: Partial<Record<VoiceId, string>> = { attend_yes: HERZL_VOICE_ID, attend_no: HERZL_VOICE_ID, closed: HERZL_VOICE_ID }
+const voiceFor = (id: VoiceId, fallback: string) => VOICE_OVERRIDE[id] ?? (LINE_VOICE_IDS.has(id) ? HERZL_VOICE_ID : fallback)
 
 export type ConferenceVoiceSync = {
   ok: boolean
@@ -68,7 +68,7 @@ async function generateMissing(db: Db, state: TlVoiceState): Promise<{ created: 
   if (!voiceId) return { created: 0, error: 'לא נמצא ב-ElevenLabs קול בשם my voice' }
   let created = 0
   for (const id of ids) {
-    const gen = await generateSpeech(VOICE_TEXTS[id], { voiceId: VOICE_OVERRIDE[id] ?? voiceId, outputFormat: 'pcm_8000' })
+    const gen = await generateSpeech(VOICE_TEXTS[id], { voiceId: voiceFor(id, voiceId), outputFormat: 'pcm_8000' })
     if (!gen.ok || !gen.audio) return { created, error: gen.error ?? 'היצירה ב-ElevenLabs נכשלה' }
     const buf = new Uint8Array(gen.audio)
     const check = checkWav(buf)

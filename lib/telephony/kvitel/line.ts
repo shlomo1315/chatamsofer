@@ -19,8 +19,8 @@ import { logShasEvent } from '@/lib/shas/events'
 import { hangup, say } from '../modules'
 import type { TelephonySystemId, TlFile, TlHandler, TlParams, TlResponse, TlResult } from '../types'
 import { loadVoices } from '../matchmakers/conference'
-import { msg, type Voices } from '../matchmakers/conferenceTurn'
-import { pendingUploads } from '@/lib/matchmaker/conferenceVoices'
+import { pendingUploads, voiceFiles } from '@/lib/matchmaker/conferenceVoices'
+import { LINE_TEXT_TO_ID, type LineVoiceId } from './lineVoice'
 import { kickConferenceVoiceSync, toGenerate } from '@/lib/matchmaker/conferenceVoiceSync'
 import { kvitelLaneTurn } from './kvitelLane'
 import { hearInCall, matchCityName } from './recordings'
@@ -63,20 +63,33 @@ const menuTop = (files: TlFile[]): TlResponse => ({
 /** המערכת שעל מספר הכינוס — רק בה יש קבצים בקול Herzl. */
 const VOICED: TelephonySystemId = 'matchmakers'
 
-/** הקבצים לתפריט, והפעלת יצירה/העלאה ברקע כשחסר משהו (כמו בקו הכינוס). תקלה = טקסט. */
-async function topPrompts(db: SupabaseClient, system: TelephonySystemId, params: TlParams): Promise<TopPrompts> {
-  if (system !== VOICED) return TEXT_PROMPTS
+/** טהור: כל פריט טקסט שזהה להודעה קבועה (lineVoice) מוחלף במה ש-files מחזיר; השאר נשאר. */
+export function applyLineVoice(result: TlResult, files: (id: LineVoiceId, text: string) => TlFile[]): TlResult {
+  const one = (r: TlResponse): TlResponse => {
+    if (!('files' in r) || !Array.isArray(r.files)) return r
+    return {
+      ...r,
+      files: r.files.flatMap((f) => {
+        const id = 'text' in f ? LINE_TEXT_TO_ID.get(f.text) : undefined
+        return id ? files(id, (f as { text: string }).text) : [f]
+      }),
+    } as TlResponse
+  }
+  return Array.isArray(result) ? result.map(one) : one(result)
+}
+
+/**
+ * 21.12: במספר הכינוס כל הודעה קבועה מושמעת מקובץ בקול Herzl, כשכבר נוצר והועלה לשלוחה הזו;
+ * עד אז (ובכל תקלה) הטקסט נשאר. חסר משהו → יצירה והעלאה ברקע, כמו בקו הכינוס.
+ */
+async function voiced(db: SupabaseClient, system: TelephonySystemId, params: TlParams, result: TlResult): Promise<TlResult> {
+  if (system !== VOICED) return result
   try {
-    const voices: Voices = await loadVoices(db, params)
-    const { map, tl } = voices
+    const { map, tl } = await loadVoices(db, params)
     if (tl) kickConferenceVoiceSync(tl.ext, pendingUploads(map, tl.state, tl.ext).length > 0 || toGenerate(map, tl.state).length > 0)
-    const pick = (id: 'line_welcome' | 'line_menu' | 'line_shas_soon', text: string) => {
-      const f = msg(voices, id)
-      return f.length && 'fileName' in f[0] ? f : say(text)
-    }
-    return { welcome: pick('line_welcome', T.welcome), menu: pick('line_menu', T.topMenu), soon: pick('line_shas_soon', T.shasSoon) }
+    return applyLineVoice(result, (id, text) => voiceFiles(map, id, text, tl))
   } catch {
-    return TEXT_PROMPTS
+    return result
   }
 }
 
@@ -129,17 +142,15 @@ export const kvitelLine: TlHandler = async ({ system, phone: rawPhone, params, c
     const settings = await getShasSettings(db)
     shasOpen = isAllowed(settings, { phone: caller })
   }
-  // הקבצים נטענים רק כשעוד בתפריט הפתיחה (לא בכל צעד של קוויטל או ש"ס)
-  const prompts = state.lane ? TEXT_PROMPTS : await topPrompts(db, system, params)
-  const top = topTurn(state, params, shasOpen, prompts)
-  if (top.result) { await saveState(db, callId, top.state); return top.result }
+  const top = topTurn(state, params, shasOpen)
+  if (top.result) { await saveState(db, callId, top.state); return voiced(db, system, params, top.result) }
 
   if (top.lane === 'kv') {
     if (!state.lane) await saveState(db, callId, top.state)
-    return kvitelLaneTurn(db, params, rawPhone, callId, system)
+    return voiced(db, system, params, await kvitelLaneTurn(db, params, rawPhone, callId, system))
   }
 
   const out = await shasTurn(top.state.shas ?? { seq: 0, tries: 0 }, params, { callerPhone: caller, callId }, shasDeps(db, callId, caller, system))
   await saveState(db, callId, { ...top.state, shas: out.state })
-  return out.result
+  return voiced(db, system, params, out.result)
 }

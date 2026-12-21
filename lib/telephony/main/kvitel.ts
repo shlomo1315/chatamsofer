@@ -5,12 +5,13 @@ import { normalizePhone, formatLine, type KvitelLineInput } from '@/lib/kvitel'
 import { ingestKvitel } from '@/lib/kvitelIngest'
 import { KV_CONFIRM, KV_REC, MAX_SPOKEN } from '@/lib/kvitelPhone'
 import { goodbye, menu, say } from '../modules'
+import { KV_TEXTS } from './kvitelTexts'
 import type { TlHandler, TlParams, TlResult } from '../types'
 
 export type KvitelTurn = { result: TlResult; action: { kind: 'saved' } | { kind: 'recording'; path: string } | null }
 const done = (result: TlResult, action: KvitelTurn['action'] = null): KvitelTurn => ({ result, action })
 
-const recordPrompt = 'נא אמרו אחרי הצליל את השמות. לכל שם: השם, בן או בת, שם האם, והבקשה. בסיום הקישו סולמית'
+const recordPrompt = KV_TEXTS.record
 const record = (lead: string[]): TlResult => ({
   type: 'record', name: KV_REC, max: 120, min: 2, confirm: 'confirmOnly', maskLog: true, files: say(...lead, recordPrompt),
 })
@@ -18,18 +19,18 @@ const record = (lead: string[]): TlResult => ({
 /** לוגיקה טהורה: מה לומר ומה לשמור, לפי הפרמטרים והשמות השמורים. */
 export function kvitelTurn(p: TlParams, saved: KvitelLineInput[]): KvitelTurn {
   const rec = (p[`PATH_${KV_REC}`] ?? p[KV_REC] ?? '').trim()
-  if (rec) return done(goodbye('השמות נקלטו ויוזכרו בתפילה על הציון הקדוש. תודה ושלום'), { kind: 'recording', path: rec })
+  if (rec) return done(goodbye(KV_TEXTS.recDone), { kind: 'recording', path: rec })
 
   const confirm = p[KV_CONFIRM] ?? ''
   if (confirm === '1' && saved.length) {
-    return done(goodbye('השמות נשלחו ויוזכרו בתפילה על הציון הקדוש. תודה ושלום'), { kind: 'saved' })
+    return done(goodbye(KV_TEXTS.savedDone), { kind: 'saved' })
   }
-  if (confirm === '2' || !saved.length) return done(record(confirm === '2' ? [] : ['שלום, כאן קוויטלאך היכל החתם סופר']))
+  if (confirm === '2' || !saved.length) return done(record(confirm === '2' ? [] : [KV_TEXTS.greet]))
 
   return done(menu(KV_CONFIRM, ['1', '2'], say(
-    'שלום, כאן קוויטלאך היכל החתם סופר. השמות ששלחתם בפעם הקודמת',
+    KV_TEXTS.prev,
     ...saved.slice(0, MAX_SPOKEN).map(formatLine),
-    'לשליחת השמות האלה הקישו 1. להקלטת שמות חדשים הקישו 2',
+    KV_TEXTS.savedMenu,
   )))
 }
 
