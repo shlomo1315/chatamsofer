@@ -24,7 +24,7 @@ export const AID_SOURCES: AidSource[] = ['financial_aid_requests', 'widow_reques
 export const isAidSource = (v: string): v is AidSource => (AID_SOURCES as string[]).includes(v)
 
 const INBOUND_DOMAIN = 'chasamsofer.info'
-const INQUIRY_SUBJECT = 'בנוגע לבקשתך - מחלקת סיוע, היכל החתם סופר'
+const INQUIRY_SUBJECT = 'בנוגע לבקשתכם - מחלקת סיוע, היכל החתם סופר'
 const REPLY_LOCAL = (AID_DEPT_EMAIL.split('@')[0] || 'help').replace(/\+.*$/, '')
 
 /** קובץ שמור (בהודעה נכנסת או יוצאת), כפי שנשמר ב-aid_messages.attachments */
