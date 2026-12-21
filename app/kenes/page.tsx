@@ -3,6 +3,10 @@
 // 14.12: הכינוס של "הגפן" (לא של בית החתם סופר), להורים בתקופת השידוכים ולא לשדכנים, והנאומים באידיש.
 import type { Metadata } from 'next'
 import ConferenceForm from './ConferenceForm'
+import { GEFEN_LOGO_SRC, GEFEN_LOGO_W, GEFEN_LOGO_H } from './gefenLogo'
+import { CLOSED_TEXT, conferenceWeb } from '@/lib/matchmaker/conferenceWeb'
+import '../matchmakers/portal.css'
+import './kenes.css'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,5 +25,16 @@ export const metadata: Metadata = {
 }
 
 export default function Page() {
-  return <ConferenceForm />
+  if (!conferenceWeb.closed) return <ConferenceForm />
+  return (
+    <main className="mm kenes">
+      {/* eslint-disable-next-line @next/next/no-img-element -- מוטמע בדף בכוונה, ראו gefenLogo.ts */}
+      <img className="kenes-logo" src={GEFEN_LOGO_SRC} width={GEFEN_LOGO_W} height={GEFEN_LOGO_H}
+        alt="הגפן, הקמת בתים בישראל: המרכז לענייני שידוכים" />
+      <section className="mm-card mm-done" role="status">
+        <p className="kenes-bsd-in">בס״ד</p>
+        <h1>{CLOSED_TEXT}</h1>
+      </section>
+    </main>
+  )
 }

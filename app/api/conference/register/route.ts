@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/apiAuth'
 import { rateLimit, clientIp } from '@/lib/rateLimit'
 import { JSON_HEADERS } from '@/lib/matchmaker/session'
-import { webRegistrationRow, webRegistrationSchema } from '@/lib/matchmaker/conferenceWeb'
+import { CLOSED_TEXT, conferenceWeb, webRegistrationRow, webRegistrationSchema } from '@/lib/matchmaker/conferenceWeb'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,6 +26,8 @@ export async function POST(request: NextRequest) {
 }
 
 async function register(request: NextRequest) {
+  // שליחה מדף שנפתח לפני הסגירה: לא נשמרת
+  if (conferenceWeb.closed) return json({ error: CLOSED_TEXT, closed: true }, 410)
   let body: Record<string, unknown>
   try { body = await request.json() } catch { return json({ error: 'בקשה לא תקינה' }, 400) }
   if (!body || typeof body !== 'object') return json({ error: 'בקשה לא תקינה' }, 400)

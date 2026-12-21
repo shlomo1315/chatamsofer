@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { isWebRegistration, normalizeMobile, webRegistrationRow, webRegistrationSchema } from './conferenceWeb'
+import { conferenceWeb, isWebRegistration, normalizeMobile, webRegistrationRow, webRegistrationSchema } from './conferenceWeb'
 
 // מסד דמה בזיכרון: רק נתוני בדיקה, בלי מסד חי
 let rows: Record<string, unknown>[] = []
@@ -26,7 +26,7 @@ import { POST } from '@/app/api/conference/register/route'
 const req = (body: unknown) => ({ json: async () => body, headers: new Headers() }) as never
 const OK = { phone: '050-123 4567', name: '  כהן   משה ', city: 'בני ברק', website: '', consent: true }
 
-beforeEach(() => { rows = []; insertError = null })
+beforeEach(() => { rows = []; insertError = null; conferenceWeb.closed = false })
 
 describe('רישום לכנס מהאתר: אימות', () => {
   it('מנרמל נייד בכל כתיב נפוץ', () => {
@@ -59,6 +59,13 @@ describe('רישום לכנס מהאתר: אימות', () => {
 })
 
 describe('רישום לכנס מהאתר: API', () => {
+  it('21.12: הרישום נסגר — שליחה נדחית בהודעת סגירה ולא נשמרת', async () => {
+    conferenceWeb.closed = true
+    const res = await POST(req(OK))
+    expect(res.status).toBe(410)
+    expect((await res.json()).error).toContain('הרישום לכנס נסגר')
+    expect(rows).toHaveLength(0)
+  })
   it('רישום תקין נשמר לטבלת הנרשמים', async () => {
     const res = await POST(req(OK))
     expect(res.status).toBe(200)
