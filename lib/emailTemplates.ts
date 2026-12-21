@@ -995,13 +995,13 @@ export function financialAidReceivedEmail(name: string): BuiltEmail {
     <p style="margin:0 0 8px;color:#64748b;font-size:13px;font-weight:600;letter-spacing:0.5px;">אישור קבלה</p>
     <h2 style="margin:0 0 16px;color:#0f172a;font-size:22px;font-weight:900;">${greetHe(name)}</h2>
     <p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.8;">
-      בקשתך ל<strong>סיוע רפואי</strong> התקבלה במערכת היכל החתם סופר והועברה לטיפול המזכירות.
+      בקשתכם ל<strong>סיוע רפואי</strong> התקבלה במערכת היכל החתם סופר והועברה לטיפול המזכירות.
     </p>
-    <p style="margin:0;color:#334155;font-size:15px;line-height:1.8;">בסיום הטיפול תישלח אליך הודעה.</p>
+    <p style="margin:0;color:#334155;font-size:15px;line-height:1.8;">בסיום הטיפול תישלח אליכם הודעה.</p>
   `
   return {
-    subject: 'בקשתך לסיוע רפואי התקבלה — היכל החתם סופר',
-    html: shell({ preheader: 'בקשתך לסיוע רפואי התקבלה והועברה לטיפול המזכירות.', accent: '#10b981', title: 'הבקשה התקבלה', subtitle: 'סיוע רפואי', body }),
+    subject: 'בקשתכם לסיוע רפואי התקבלה — היכל החתם סופר',
+    html: shell({ preheader: 'בקשתכם לסיוע רפואי התקבלה והועברה לטיפול המזכירות.', accent: '#10b981', title: 'הבקשה התקבלה', subtitle: 'סיוע רפואי', body }),
   }
 }
 
@@ -1033,7 +1033,7 @@ export function financialAidDecisionEmail(name: string, approved: boolean, amoun
   `
   return {
     subject: approved ? t('subject_approved') : t('subject_rejected'),
-    html: shell({ preheader: approved ? `בקשתך אושרה על סך ₪${Number(amount ?? 0).toLocaleString('he-IL')}` : t('preheader_rejected'), accent: approved ? '#10b981' : '#64748b', title: approved ? t('title_approved') : t('title_rejected'), subtitle: t('subtitle'), body }),
+    html: shell({ preheader: approved ? `בקשתכם אושרה על סך ₪${Number(amount ?? 0).toLocaleString('he-IL')}` : t('preheader_rejected'), accent: approved ? '#10b981' : '#64748b', title: approved ? t('title_approved') : t('title_rejected'), subtitle: t('subtitle'), body }),
   }
 }
 
@@ -2937,9 +2937,9 @@ export function aidApplicantMessageEmail(o: { greeting: string; text: string }):
   const p = (t: string) => `<p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.8;">${t}</p>`
   const paras = escapeHtml(o.text.trim()).replace(/\r/g, '').split(/\n{2,}/).map(t => p(t.replace(/\n/g, '<br>'))).join('')
   return shell({
-    preheader: 'הודעה ממחלקת סיוע בנוגע לבקשתך',
+    preheader: 'הודעה ממחלקת סיוע בנוגע לבקשתכם',
     accent: '#1B3256',
-    title: 'בנוגע לבקשתך',
+    title: 'בנוגע לבקשתכם',
     subtitle: AID_FROM,
     body: `
       <p style="margin:0 0 16px;color:#0f172a;font-size:16px;font-weight:700;">${o.greeting}</p>
@@ -2960,7 +2960,7 @@ export function financialAidApplicantEmail(o: { name: string; female?: boolean; 
   const sign = `<p style="margin:22px 0 0;padding-top:14px;border-top:1px solid #e5e7eb;color:#64748b;font-size:13px;">${AID_FROM}</p>`
   const body = o.approved ? `
     ${p(to)}
-    <p style="margin:0 0 14px;color:#047857;font-size:22px;font-weight:900;">בקשתך אושרה.</p>
+    <p style="margin:0 0 14px;color:#047857;font-size:22px;font-weight:900;">בקשתכם אושרה.</p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;"><tr><td style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:14px;padding:16px 22px;text-align:center;">
       <p style="margin:0;color:#065f46;font-size:13px;">סכום הסיוע</p>
       <p style="margin:6px 0 0;color:#047857;font-size:30px;font-weight:900;" dir="ltr">${aidMoney(o.amount, o.currency)}</p>
@@ -2974,6 +2974,6 @@ export function financialAidApplicantEmail(o: { name: string; female?: boolean; 
       : p('לצערנו, בשלב זה לא נוכל להיענות לבקשה. אם יחול שינוי במצב, אפשר להגיש בקשה חדשה בכל עת.')}
     ${noteHtml}
     ${wish}${sign}`
-  const subject = o.approved ? `בקשת הסיוע שלך אושרה${no}` : `תשובה לבקשת הסיוע שלך${no}`
-  return { subject, html: shell({ preheader: subject, accent: o.approved ? '#10b981' : '#1e2a4a', title: o.approved ? 'בקשתך אושרה' : 'תשובה לבקשתך', subtitle: AID_FROM, body }) }
+  const subject = o.approved ? `בקשת הסיוע שלכם אושרה${no}` : `תשובה לבקשת הסיוע שלכם${no}`
+  return { subject, html: shell({ preheader: subject, accent: o.approved ? '#10b981' : '#1e2a4a', title: o.approved ? 'בקשתכם אושרה' : 'תשובה לבקשתכם', subtitle: AID_FROM, body }) }
 }

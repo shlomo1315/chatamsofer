@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
       const mail = buildMail()
       // 🔴 13.12.2026: יוצא מ-help@ בשרשור "מגיש הבקשה" ונרשם בו (lib/aidInquiry)
       const summary = status === 'approved'
-        ? `בקשתך אושרה בסך ${aidMoney(amount, currency)}.${note ? `\n${note}` : ''}`
+        ? `בקשתכם אושרה בסך ${aidMoney(amount, currency)}.${note ? `\n${note}` : ''}`
         : (customText || 'לצערנו, בשלב זה לא נוכל להיענות לבקשה.') + (note ? `\n${note}` : '')
       try {
         if (await sendAidApplicantFinal(admin, id, to, mail, summary, staff.userId)) {

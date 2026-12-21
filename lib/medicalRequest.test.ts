@@ -42,7 +42,7 @@ describe('fileSignatureMatches', () => {
 describe('finalMessageDraft', () => {
   it('מכין נוסח אישור עם הסכום ונוסח דחייה', () => {
     expect(finalMessageDraft('דוד', true, 1500).body).toContain('1,500')
-    expect(finalMessageDraft('', false, null).subject).toMatch(/בקשתך/)
+    expect(finalMessageDraft('', false, null).subject).toMatch(/בקשתכם/)
   })
 })
 
