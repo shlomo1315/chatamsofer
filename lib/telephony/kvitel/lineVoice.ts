@@ -12,8 +12,8 @@ import { T } from './texts'
 const L = (id: string, text: string) => ({ id, label: `קו היכל החתם סופר: ${text}`, text })
 
 export const LINE_VOICE_MESSAGES = [
-  // הפתיחה (נוצרו 21.12 בבוקר, לפני שאר ההודעות)
-  L('line_welcome', T.welcome),
+  // הפתיחה. 21.12 צהריים: נוסח חדש של שלמה ("הגעתם למערכת הטלפונית...") — מזהה חדש, כדי שתיווצר הקלטה חדשה
+  L('line_welcome_sys', T.welcome),
   L('line_menu', T.topMenu),
   L('line_shas_soon', T.shasSoon),
   // קוויטל

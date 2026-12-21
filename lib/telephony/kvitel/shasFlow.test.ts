@@ -183,7 +183,7 @@ describe('חלוקת הש"ס בטלפון', () => {
 describe('תפריט הפתיחה של הקו', () => {
   it('21.12: כולם שומעים את הפתיחה של שלמה עם 1 ו-2', () => {
     const t = topTurn({}, {}, false)
-    expect(text(t.result!)).toContain('שלום, הגעתם להיכל החתם סופר')
+    expect(text(t.result!)).toContain('שלום, הגעתם למערכת הטלפונית של היכל החתם סופר, בה תוכלו לשלוח קוויטל לציון הקדוש ולהצטרף לחלוקת הש"ס')
     expect(text(t.result!)).toContain('לשליחת קוויטל לציון הקדוש הקישו 1')
     expect(text(t.result!)).toContain('לחלוקת הש"ס הקישו 2')
     expect(topTurn(t.state, { top: '1' }, false)).toMatchObject({ lane: 'kv' })
