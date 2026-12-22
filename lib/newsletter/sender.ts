@@ -42,9 +42,48 @@ const isRateLimit = (e: unknown) => {
   const x = e as { name?: string; statusCode?: number } | null
   return x?.name === 'rate_limit_exceeded' || x?.statusCode === 429
 }
-/** קמפיין עם קבצים נשלח מייל-מייל: כמה מיילים בטיק (~50 שניות בקצב של 2 לשנייה) */
-const SINGLE_PER_TICK = 100
-const PAUSE_CHECK_EVERY = 20
+// ── קמפיין עם קבצים (מייל-מייל) ──
+// 🔴 (22.12) 100 מיילים בטיק, כל אחד ממתין לקודם = כ-4 שעות ל-11,340 נמענים.
+// עכשיו השליחות במקביל, הסבב נמשך ברצף עד 10 דקות, והקצב נלמד מ-Resend עצמו.
+const TICK_BUDGET_MS = 10 * 60_000
+const PAUSE_CHECK_MS = 3000
+const RATE_LIMIT_RETRIES = 5
+/** כמה כשלים ברצף עוצרים את הסבב (Resend לא זמין). כתובת בעייתית בודדת לא עוצרת. */
+const MAX_FAILURES_IN_ROW = 5
+const MAX_RATE_PER_SEC = 10
+
+/** קצב השליחה בסבב. מתחילים ב-2 לשנייה ועולים למגבלה ש-Resend מדווח בכותרת, פחות אחד לשאר מיילי המערכת. */
+export interface Pace { perSec: number; learned: boolean }
+export const newPace = (): Pace => ({ perSec: REQUESTS_PER_SEC, learned: false })
+export function learnPace(pace: Pace, headers: Record<string, string> | null | undefined) {
+  if (pace.learned) return
+  const limit = Number(headers?.['ratelimit-limit'])
+  if (!Number.isFinite(limit) || limit <= 0) return
+  pace.learned = true
+  pace.perSec = Math.min(MAX_RATE_PER_SEC, Math.max(REQUESTS_PER_SEC, Math.floor(limit) - 1))
+}
+
+// ── נעילה וכיבוי מסודר, כמו בגיליונות ──
+// הנעילה קצרה ומתחדשת, כדי שפריסה באמצע שליחה לא תעצור את הקמפיין ל-15 דקות.
+const LOCK_TTL_MS = 2 * 60_000
+const LOCK_RENEW_MS = 30_000
+async function renewLock(db: SupabaseClient) {
+  const { error } = await db.from('worker_locks')
+    .update({ expires_at: new Date(Date.now() + LOCK_TTL_MS).toISOString() }).eq('key', LOCK_KEY)
+  if (error) console.error('[newsletter] חידוש הנעילה נכשל:', error.message)
+}
+
+// על globalThis: ה-worker וכפתור השליחה עלולים לטעון עותקים נפרדים של המודול
+type Runtime = { stopping: boolean; running: Promise<unknown> | null }
+const g = globalThis as typeof globalThis & { __newsletterSender?: Runtime }
+const runtime: Runtime = (g.__newsletterSender ??= { stopping: false, running: null })
+/** SIGTERM בפריסה: לא לוקחים נמענים חדשים, מסיימים ומסמנים את מה שבדרך ומשחררים את הנעילה. */
+export async function stopCampaignSender(): Promise<void> {
+  runtime.stopping = true
+  if (runtime.running) await runtime.running.catch(() => {})
+}
+/** לבדיקות בלבד */
+export function resetCampaignSenderForTest() { runtime.stopping = false; runtime.running = null }
 
 /**
  * כתובת ש-Resend יקבל: ASCII בלבד; חלק מקומי בלי נקודה בהתחלה, בסוף או כפולה;
@@ -81,6 +120,14 @@ interface RecipientRow {
  * שולח את הקמפיינים שבסטטוס 'sending'.
  */
 export async function runCampaignSender(): Promise<{ sent: number; failed: number }> {
+  // סבב קודם עדיין שולח: לא מתחילים סבב נוסף באותו תהליך
+  if (runtime.stopping || runtime.running) return { sent: 0, failed: 0 }
+  const p = runSender()
+  runtime.running = p
+  try { return await p } finally { if (runtime.running === p) runtime.running = null }
+}
+
+async function runSender(): Promise<{ sent: number; failed: number }> {
   const empty = { sent: 0, failed: 0 }
   const db = adminClient()
   if (!db) return empty
@@ -90,7 +137,9 @@ export async function runCampaignSender(): Promise<{ sent: number; failed: numbe
 
   // מנעול — אם השרת מריץ שתי מכונות, רק אחת שולחת
   const { data: gotLock } = await db.rpc('try_worker_lock', { p_key: LOCK_KEY })
-  if (gotLock === false) return empty
+  // גם שגיאה (null) היא "אין נעילה": אחרת שני שרתים שולחים יחד
+  if (gotLock !== true) return empty
+  await renewLock(db)
 
   let sent = 0, failed = 0
 
@@ -215,18 +264,26 @@ async function sendCampaignBatches(
     }
   }
 
-  for (let batchNum = 0; batchNum < MAX_BATCHES_PER_TICK; batchNum++) {
+  const pace = newPace()
+  const deadline = Date.now() + TICK_BUDGET_MS
+  for (let batchNum = 0; !runtime.stopping && (links ? Date.now() < deadline : batchNum < MAX_BATCHES_PER_TICK); batchNum++) {
+    await renewLock(db)
     // עצירה ידנית באמצע — מכבדים מיד
     const { data: fresh } = await db
       .from('campaigns').select('status').eq('id', campaign.id).maybeSingle()
     if (fresh?.status !== 'sending') break
 
-    const { data: batch } = await db
+    const { data: batch, error: batchErr } = await db
       .from('campaign_recipients')
       .select('id, email, merge_data, attempts')
       .eq('campaign_id', campaign.id)
       .eq('status', 'pending')
-      .limit(links ? SINGLE_PER_TICK : BATCH_SIZE)
+      .limit(BATCH_SIZE)
+    // 🔴 שגיאת מסד (502) אינה "אין עוד נמענים": לא סוגרים את הקמפיין, מנסים שוב בטיק הבא
+    if (batchErr) {
+      console.error(`[newsletter] שליפת הנמענים נכשלה (${campaign.id}):`, batchErr.message)
+      break
+    }
 
     const fetched = (batch ?? []) as RecipientRow[]
 
@@ -297,11 +354,11 @@ async function sendCampaignBatches(
     })
 
     if (links) {
-      const res = await sendOneByOne(db, resend, campaign.id, recipients, payload, links)
+      const res = await sendOneByOne(db, resend, campaign.id, recipients, payload, links, pace)
       sent += res.sent
       failed += res.failed
-      // מנה אחת בטיק: הטיק הבא ימשיך מהשורות שנשארו pending
-      break
+      if (res.stopped) break
+      continue
     }
 
     try {
@@ -360,9 +417,10 @@ async function sendCampaignBatches(
 type MailPayload = Parameters<Resend['emails']['send']>[0]
 
 /**
- * שליחה מייל-מייל עם קבצים מצורפים, בקצב של Resend (2 לשנייה).
- * חסימת קצב (429) לא נספרת כניסיון: הנמען נשאר pending וממשיכים בטיק הבא.
- * כל מייל מסומן במסד מיד אחרי שנשלח, כך שנפילה באמצע לא שולחת פעמיים.
+ * שליחה מייל-מייל עם קבצים מצורפים, במקביל ובקצב ש-Resend מרשה.
+ * חסימת קצב (429) לא נספרת כניסיון: ממתינים ומנסים שוב, ואם היא נמשכת הנמען נשאר pending.
+ * לכל מייל מפתח idempotency קבוע: אם הסימון במסד נכשל אחרי השליחה, Resend לא שולח שוב.
+ * stopped=true: לא להמשיך למנה הבאה בסבב הזה.
  */
 export async function sendOneByOne(
   db: SupabaseClient,
@@ -371,51 +429,100 @@ export async function sendOneByOne(
   recipients: RecipientRow[],
   payload: MailPayload[],
   links: { filename: string; path: string }[],
-  throttleMs = THROTTLE_MS,
-): Promise<{ sent: number; failed: number }> {
-  let sent = 0, failed = 0
-  for (let i = 0; i < recipients.length; i++) {
-    // עצירה ידנית באמצע — בודקים כל כמה מיילים
-    if (i > 0 && i % PAUSE_CHECK_EVERY === 0) {
-      const { data: fresh } = await db.from('campaigns').select('status').eq('id', campaignId).maybeSingle()
-      if (fresh?.status !== 'sending') break
+  pace: Pace = newPace(),
+  retryMs = 1000,
+): Promise<{ sent: number; failed: number; stopped: boolean }> {
+  let failed = 0, failuresInRow = 0, stopped = false
+  let holdUntil = 0 // חסימת קצב עוצרת גם התחלות חדשות, לא רק את המייל שנחסם
+  const sentIds: string[] = []
+
+  // הסימון במסד: נפילה רגעית של שער המסד (502) מקבלת ניסיון חוזר
+  const mark = async (id: string, patch: Record<string, unknown>) => {
+    for (let i = 0; i < 3; i++) {
+      const { error } = await db.from('campaign_recipients').update(patch).eq('id', id)
+      if (!error) return
+      if (i === 2) console.error(`[newsletter] סימון נמען ${id} נכשל:`, error.message)
+      else await sleep(retryMs)
     }
-    const r = recipients[i]
-    let error: { message?: string; name?: string; statusCode?: number } | null = null
+  }
+
+  const sendOne = async (r: RecipientRow, mail: MailPayload) => {
+    let error: { message?: string; name?: string; statusCode?: number | null } | null = null
     let resendId: string | null = null
-    try {
-      const res = await resend.emails.send({ ...payload[i], attachments: links } as MailPayload)
-      error = res.error as typeof error
-      resendId = (res.data as { id?: string } | null)?.id ?? null
-    } catch (e) {
-      error = { message: e instanceof Error ? e.message : String(e) }
+    for (let retry = 0; ; retry++) {
+      try {
+        const res = await resend.emails.send({ ...mail, attachments: links } as MailPayload,
+          { idempotencyKey: `nl-${r.id}-${r.attempts}` })
+        error = res.error
+        resendId = res.data?.id ?? null
+        learnPace(pace, res.headers)
+      } catch (e) {
+        error = { message: e instanceof Error ? e.message : String(e) }
+      }
+      if (!error || !isRateLimit(error)) break
+      if (retry >= RATE_LIMIT_RETRIES || runtime.stopping) { stopped = true; return }
+      const wait = retryMs * (retry + 1)
+      holdUntil = Math.max(holdUntil, Date.now() + wait)
+      await sleep(wait)
     }
 
-    if (error && isRateLimit(error)) break
+    // אותו מפתח נשלח כרגע בבקשה אחרת: משאירים pending
+    if (error?.name === 'concurrent_idempotent_requests') return
+    // המפתח כבר שימש לשליחה (עם קישור חתום קודם לקובץ): המייל יצא, רק הסימון חסר
+    if (error?.name === 'invalid_idempotent_request') error = null
 
     if (error) {
       const attempts = r.attempts + 1
-      await db.from('campaign_recipients').update({
+      failed++
+      if (++failuresInRow >= MAX_FAILURES_IN_ROW) stopped = true
+      console.error(`[newsletter] שליחה נכשלה (${campaignId}):`, error.message)
+      await mark(r.id, {
         attempts,
         status: attempts >= MAX_ATTEMPTS ? 'failed' : 'pending',
         error: String(error.message ?? 'שליחה נכשלה').slice(0, 300),
-      }).eq('id', r.id)
-      failed++
-    } else {
-      await db.from('campaign_recipients').update({
-        status: 'sent', resend_id: resendId, sent_at: new Date().toISOString(), attempts: r.attempts + 1,
-      }).eq('id', r.id)
-      await db.from('campaign_recipients').update({ own_tracking: true }).eq('id', r.id).then(() => {}, () => {})
-      await db.rpc('bump_campaign_sent', { p_campaign: campaignId, p_delta: 1 }).then(() => {}, () => {})
-      sent++
+      })
+      return
     }
-    if (throttleMs) await sleep(throttleMs)
+    failuresInRow = 0
+    sentIds.push(r.id)
+    await mark(r.id, {
+      status: 'sent', resend_id: resendId, sent_at: new Date().toISOString(), attempts: r.attempts + 1, error: null,
+    })
   }
-  return { sent, failed }
+
+  const inFlight = new Set<Promise<void>>()
+  let checkedAt = Date.now(), renewedAt = Date.now(), nextAt = 0
+  for (let i = 0; i < recipients.length; i++) {
+    while (inFlight.size >= pace.perSec * 4) await Promise.race(inFlight)
+    for (let wait = Math.max(nextAt, holdUntil) - Date.now(); wait > 0; wait = Math.max(nextAt, holdUntil) - Date.now()) await sleep(wait)
+    if (Date.now() - checkedAt >= PAUSE_CHECK_MS) {
+      checkedAt = Date.now()
+      const { data } = await db.from('campaigns').select('status').eq('id', campaignId).maybeSingle()
+      if (data && data.status !== 'sending') stopped = true
+    }
+    if (Date.now() - renewedAt >= LOCK_RENEW_MS) { renewedAt = Date.now(); await renewLock(db) }
+    if (stopped || runtime.stopping) break
+    nextAt = Date.now() + 1000 / pace.perSec
+    const p: Promise<void> = sendOne(recipients[i], payload[i]).finally(() => { inFlight.delete(p) })
+    inFlight.add(p)
+  }
+  // מסיימים את מה שבדרך לפני שמושכים נמענים חדשים, כדי שאף אחד לא יישלף פעמיים
+  await Promise.all(inFlight)
+
+  if (sentIds.length) {
+    await db.from('campaign_recipients').update({ own_tracking: true }).in('id', sentIds).then(() => {}, () => {})
+    await db.rpc('bump_campaign_sent', { p_campaign: campaignId, p_delta: sentIds.length }).then(() => {}, () => {})
+  }
+  return { sent: sentIds.length, failed, stopped: stopped || runtime.stopping }
 }
 
 // סימון הקמפיין כהושלם + עדכון המונים מהמצב האמיתי ב-DB
 async function finalizeCampaign(db: SupabaseClient, campaignId: string): Promise<void> {
+  // בדיקה כפולה לפני סגירה: רק אם המסד ענה, ואין אף ממתין
+  const { count: pending, error: pendingErr } = await db.from('campaign_recipients')
+    .select('id', { count: 'exact', head: true }).eq('campaign_id', campaignId).eq('status', 'pending')
+  if (pendingErr || pending === null || pending > 0) return
+
   const [{ count: sentCount }, { count: failedCount }] = await Promise.all([
     db.from('campaign_recipients').select('id', { count: 'exact', head: true })
       .eq('campaign_id', campaignId).eq('status', 'sent'),

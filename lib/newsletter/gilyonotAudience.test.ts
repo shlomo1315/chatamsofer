@@ -13,7 +13,7 @@ vi.mock('../gilyonotLists', () => lists)
 vi.mock('../unsubscribe', () => ({ suppressionSet: async () => new Set(['gone@x.com']), unsubscribeUrl: () => 'u' }))
 
 import { resolveSegment } from './segments'
-import { sendOneByOne } from './sender'
+import { sendOneByOne, newPace, learnPace, stopCampaignSender, resetCampaignSenderForTest } from './sender'
 import { parseAttachments, safeFileName, fitsInMail } from './attachments'
 
 /** db מינימלי: מתעד עדכונים ל-campaign_recipients ומחזיר סטטוס קמפיין */
@@ -25,6 +25,7 @@ function fakeDb(status = 'sending') {
       const q = {
         select: () => q,
         update: (p: Record<string, unknown>) => { patch = p; return q },
+        in: () => q,
         eq: (col: string, val: string) => {
           if (table === 'campaign_recipients' && col === 'id') updates.push({ id: val, patch })
           return q
@@ -78,47 +79,79 @@ describe('מקור "מקבלי הגיליון השבועי"', () => {
 })
 
 describe('שליחה מייל-מייל עם קבצים מצורפים', () => {
-  it('כל מייל יוצא עם הקבצים ומסומן נשלח', async () => {
+  const fast = () => ({ perSec: 1000, learned: true })
+  const ok = { data: { id: 'ok' }, error: null, headers: null }
+  const run = (db: unknown, send: unknown, n: number, pace = fast()) => sendOneByOne(db as never, { emails: { send } } as never, 'c1',
+    Array.from({ length: n }, (_, i) => rec(i + 1)), Array.from({ length: n }, (_, i) => ({ to: `a${i + 1}@x.com` })) as never, links, pace, 1)
+  beforeEach(() => resetCampaignSenderForTest())
+
+  it('כל מייל יוצא עם הקבצים, עם מפתח קבוע, ומסומן נשלח', async () => {
     const { db, updates } = fakeDb()
-    const send = vi.fn().mockResolvedValue({ data: { id: 'rs1' }, error: null })
-    const res = await sendOneByOne(db as never, { emails: { send } } as never, 'c1',
-      [rec(1), rec(2)], [{ to: 'a1@x.com' }, { to: 'a2@x.com' }] as never, links, 0)
-    expect(res).toEqual({ sent: 2, failed: 0 })
-    expect(send).toHaveBeenCalledTimes(2)
+    const send = vi.fn().mockResolvedValue(ok)
+    expect(await run(db, send, 2)).toEqual({ sent: 2, failed: 0, stopped: false })
     expect(send.mock.calls[0][0].attachments).toEqual(links)
-    expect(updates.filter(u => u.patch.status === 'sent').map(u => u.id)).toEqual(['r1', 'r2'])
+    expect(send.mock.calls.map(c => c[1].idempotencyKey)).toEqual(['nl-r1-0', 'nl-r2-0'])
+    expect(updates.filter(u => u.patch.status === 'sent').map(u => u.id).sort()).toEqual(['r1', 'r2'])
   })
 
-  it('חסימת קצב עוצרת בלי לספור ניסיון — הנמען נשאר pending לטיק הבא', async () => {
-    const { db, updates } = fakeDb()
-    const send = vi.fn()
-      .mockResolvedValueOnce({ data: { id: 'ok' }, error: null })
-      .mockResolvedValueOnce({ data: null, error: { name: 'rate_limit_exceeded', message: 'slow down' } })
-    const res = await sendOneByOne(db as never, { emails: { send } } as never, 'c1',
-      [rec(1), rec(2), rec(3)], [{}, {}, {}] as never, links, 0)
-    expect(res).toEqual({ sent: 1, failed: 0 })
-    expect(send).toHaveBeenCalledTimes(2)
-    expect(updates.some(u => u.id === 'r2')).toBe(false)
+  it('🔴 מייל איטי לא מעכב את הבאים אחריו', async () => {
+    const { db } = fakeDb()
+    let now = 0, peak = 0
+    const send = vi.fn(async () => { peak = Math.max(peak, ++now); await new Promise(r => setTimeout(r, 60)); now--; return ok })
+    expect((await run(db, send, 10)).sent).toBe(10)
+    expect(peak).toBeGreaterThan(2)
   })
 
-  it('שגיאה אחרת נספרת כניסיון וממשיכים לנמען הבא', async () => {
+  it('חסימת קצב: מנסים שוב באותו מפתח, בלי לספור ניסיון', async () => {
     const { db, updates } = fakeDb()
-    const send = vi.fn()
-      .mockResolvedValueOnce({ data: null, error: { name: 'validation_error', message: 'bad' } })
-      .mockResolvedValueOnce({ data: { id: 'ok' }, error: null })
-    const res = await sendOneByOne(db as never, { emails: { send } } as never, 'c1',
-      [rec(1), rec(2)], [{}, {}] as never, links, 0)
-    expect(res).toEqual({ sent: 1, failed: 1 })
+    const send = vi.fn().mockResolvedValueOnce({ data: null, error: { name: 'rate_limit_exceeded', message: 'slow' } }).mockResolvedValue(ok)
+    expect(await run(db, send, 1)).toEqual({ sent: 1, failed: 0, stopped: false })
+    expect(send.mock.calls[0][1]).toEqual(send.mock.calls[1][1])
+    expect(updates).toHaveLength(1)
+  })
+
+  it('חסימת קצב שנמשכת עוצרת את הסבב, והנמען נשאר pending', async () => {
+    const { db, updates } = fakeDb()
+    const send = vi.fn().mockResolvedValue({ data: null, error: { name: 'rate_limit_exceeded', message: 'slow' } })
+    expect(await run(db, send, 1)).toEqual({ sent: 0, failed: 0, stopped: true })
+    expect(updates).toEqual([])
+  })
+
+  it('כתובת בעייתית אחת נספרת כניסיון ולא עוצרת את השאר', async () => {
+    const { db, updates } = fakeDb()
+    const send = vi.fn().mockResolvedValueOnce({ data: null, error: { name: 'validation_error', message: 'bad' } }).mockResolvedValue(ok)
+    expect(await run(db, send, 3)).toEqual({ sent: 2, failed: 1, stopped: false })
     expect(updates.find(u => u.id === 'r1')?.patch).toMatchObject({ attempts: 1, status: 'pending' })
   })
 
-  it('עצירה ידנית באמצע נעצרת בבדיקה הבאה', async () => {
-    const { db } = fakeDb('paused')
-    const send = vi.fn().mockResolvedValue({ data: { id: 'ok' }, error: null })
-    const many = Array.from({ length: 30 }, (_, i) => rec(i))
-    const res = await sendOneByOne(db as never, { emails: { send } } as never, 'c1',
-      many, many.map(() => ({})) as never, links, 0)
-    expect(res.sent).toBe(20)
+  it('Resend לא זמין: עוצרים אחרי כמה כשלים ברצף ולא שורפים את כל הרשימה', async () => {
+    const { db } = fakeDb()
+    const send = vi.fn().mockResolvedValue({ data: null, error: { name: 'application_error', message: 'down' } })
+    const res = await run(db, send, 50, { perSec: 200, learned: true })
+    expect(res.stopped).toBe(true)
+    expect(res.failed).toBeLessThan(20)
+  })
+
+  it('מפתח שכבר שימש = המייל כבר יצא: מסומן נשלח ולא נשלח שוב', async () => {
+    const { db, updates } = fakeDb()
+    const send = vi.fn().mockResolvedValue({ data: null, error: { name: 'invalid_idempotent_request', message: 'used' } })
+    expect((await run(db, send, 1)).sent).toBe(1)
+    expect(updates[0].patch.status).toBe('sent')
+  })
+
+  it('כיבוי השרת בפריסה: לא לוקחים נמענים חדשים', async () => {
+    const { db } = fakeDb()
+    const send = vi.fn(async () => { void stopCampaignSender(); return ok })
+    const res = await run(db, send, 10)
+    expect(res.stopped).toBe(true)
+    expect(res.sent).toBe(send.mock.calls.length)
+    expect(res.sent).toBeLessThan(10)
+  })
+
+  it('הקצב נלמד מ-Resend, פחות אחד לשאר המערכת, ולא יורד מ-2', () => {
+    const p = newPace(); learnPace(p, { 'ratelimit-limit': '5' }); expect(p.perSec).toBe(4)
+    const q = newPace(); learnPace(q, { 'ratelimit-limit': '2' }); expect(q.perSec).toBe(2)
+    const z = newPace(); learnPace(z, null); expect(z).toEqual({ perSec: 2, learned: false })
   })
 })
 
