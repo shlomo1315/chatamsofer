@@ -15,7 +15,9 @@ import { schemaFor } from '@/lib/assistant/schema'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
 
-const MODEL = 'claude-sonnet-5'
+// Opus 5.5: החשיבה תמיד פועלת; effort=low מספיק לניתוח קצר ושומר על מגבלת 30 השניות
+const MODEL = 'claude-opus-5-5'
+const FALLBACK_MODEL = 'claude-opus-5'
 
 export async function POST(request: NextRequest) {
   const staff = await requireStaff(['admin'])
@@ -79,9 +81,13 @@ ${existing || '(עדיין כלום)'}
 
   try {
     const client = new Anthropic({ apiKey: key })
-    const res = await client.messages.create({
+    const res = await client.beta.messages.create({
       model: MODEL,
-      max_tokens: 500,
+      // ⚠️ החשיבה נספרת בתוך max_tokens — 500 היו חותכים את ה-JSON באמצע
+      max_tokens: 4000,
+      output_config: { effort: 'low' },
+      betas: ['server-side-fallback-2026-06-01'],
+      fallbacks: [{ model: FALLBACK_MODEL }],
       system,
       messages: [{
         role: 'user',
@@ -89,8 +95,12 @@ ${existing || '(עדיין כלום)'}
       }],
     })
 
+    if (res.stop_reason === 'refusal') {
+      return NextResponse.json({ canHelp: false, reason: 'המודל סירב לנתח את השאלה הזו' })
+    }
+
     const text = res.content
-      .filter((c): c is Anthropic.TextBlock => c.type === 'text')
+      .filter((c): c is Anthropic.Beta.BetaTextBlock => c.type === 'text')
       .map(c => c.text).join('').trim()
 
     // המודל אמור להחזיר JSON נקי, אבל לפעמים עוטף אותו
