@@ -41,9 +41,10 @@ export async function register() {
   // כאן: ה-sender מסיים את הזוג שבשליחה ומשחרר את הנעילה, ורק אז יציאה.
   // תקרה של 20 שניות, מתחת ל-30 השניות ש-ECS נותן לפני SIGKILL.
   const shutdown = async (signal: string) => {
-    console.log(`[shutdown] ${signal} · מסיים את שליחת הגיליונות`)
+    console.log(`[shutdown] ${signal} · מסיים את שליחת הגיליונות והניוזלטר`)
     const { stopGilyonotSender } = await import('@/lib/gilyonotSender')
-    await Promise.race([stopGilyonotSender(), new Promise(r => setTimeout(r, 20_000))])
+    const { stopCampaignSender } = await import('@/lib/newsletter/sender')
+    await Promise.race([Promise.all([stopGilyonotSender(), stopCampaignSender()]), new Promise(r => setTimeout(r, 20_000))])
     console.log('[shutdown] יציאה')
     process.exit(0)
   }
