@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, getServiceClient, forbidden } from '@/lib/apiAuth'
 import { resolveSegment, type SegmentDef } from '@/lib/newsletter/segments'
 import { fetchAllRows } from '@/lib/fetchAllRows'
+import { loadLists } from '@/lib/gilyonotLists'
 
 // מונה קהל חי — כמה נמענים יוצאים מהמסננים שנבחרו.
 // מוצג במסך בונה הקהל ומתעדכן בכל שינוי.
@@ -102,7 +103,12 @@ export async function GET() {
   const { rows: centers } = await fetchAllRows<{ id: string; city: string | null; name: string | null }>(
     (from, to) => db.from('holiday_centers').select('id, city, name').range(from, to))
 
+  // ── רשימות התפוצה של הגיליון — למקור "מקבלי הגיליון השבועי" ──
+  const gilyonotLists = await loadLists(db).catch(() => [])
+
   return NextResponse.json({
+    gilyonotLists: gilyonotLists.filter(l => l.active)
+      .map(l => ({ id: l.id, name: l.name, preselected: l.preselected })),
     distributions: (dists ?? []).map(d => ({
       id: d.id, name: d.name, date: d.distribution_date,
     })),

@@ -34,6 +34,7 @@ interface FilterOptions {
   eligibilityStatuses: string[]
   distributions: { id: string; name: string; date: string | null }[]
   centers: { id: string; label: string }[]
+  gilyonotLists: { id: string; name: string; preselected: boolean }[]
 }
 
 // שלושת המקורות הקבועים. קבוצות שמורות מתווספות אליהם דינמית כקוביות.
@@ -44,6 +45,7 @@ const SOURCES: { value: FixedSource; label: string; description: string }[] = [
   { value: 'staff', label: 'צוות', description: 'אנשי הצוות של הארגון' },
   { value: 'recovery_homes', label: 'בתי החלמה', description: 'כתובות הדיווח של בתי ההחלמה' },
   { value: 'distribution', label: 'חלוקת חגים', description: 'הנרשמים לחלוקה — לפי מוקד, אישור וטעינה' },
+  { value: 'gilyonot', label: 'מקבלי הגיליון השבועי', description: 'רשימות התפוצה של הגיליון — הודעה מיוחדת, בלי לגעת במספור הגיליונות' },
 ]
 
 interface ContactList {
@@ -94,7 +96,7 @@ export default function SegmentBuilder({
 
   const [options, setOptions] = useState<FilterOptions>({
     cities: [], communities: [], maritalStatuses: [], eligibilityStatuses: [],
-    distributions: [], centers: [],
+    distributions: [], centers: [], gilyonotLists: [],
   })
   const [result, setResult] = useState<PreviewResult | null>(null)
   const [loading, setLoading] = useState(false)
@@ -145,6 +147,7 @@ export default function SegmentBuilder({
         eligibilityStatuses: d.eligibilityStatuses ?? [],
         distributions: d.distributions ?? [],
         centers: d.centers ?? [],
+        gilyonotLists: d.gilyonotLists ?? [],
       }))
       .catch(() => { /* ignore */ })
   }, [])
@@ -359,6 +362,45 @@ export default function SegmentBuilder({
         />
       )}
       </>)}
+
+      {/* ── 2ג. מקבלי הגיליון — אילו רשימות ──
+          ⚠️ בלי סימון = הרשימות שמסומנות כברירת מחדל במסך הגיליונות,
+          כלומר אותו קהל שמקבל את הגיליון השבועי. */}
+      {def.source === 'gilyonot' && (() => {
+        const all = options.gilyonotLists
+        const chosen = new Set(def.gilyonotListIds?.length
+          ? def.gilyonotListIds
+          : all.filter(l => l.preselected).map(l => l.id))
+        return (
+          <div className={`${CARD} p-5`}>
+            <div className="mb-1 flex items-center gap-1.5">
+              <Filter size={15} className="text-slate-400" />
+              <h3 className="text-sm font-semibold text-slate-700">אילו רשימות של הגיליון</h3>
+            </div>
+            <p className="mb-4 text-[11.5px] text-slate-500">
+              מי שמופיע בכמה רשימות יקבל מייל אחד. מי שביטל הרשמה לא יקבל.
+              השליחה מכאן לא משנה את מספר הגיליון ולא מצרפת את קובץ ההיכלות.
+            </p>
+            {all.length === 0 ? (
+              <p className="text-xs text-slate-400">טוען את הרשימות…</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {all.map(l => (
+                  <Pill key={l.id} label={l.name}
+                    active={chosen.has(l.id)}
+                    onClick={() => {
+                      const next = new Set(chosen)
+                      if (next.has(l.id)) next.delete(l.id)
+                      else next.add(l.id)
+                      // לא שומרים רשימה ריקה: ריק פירושו "ברירת המחדל", וזה היה מפתיע
+                      if (next.size) patch({ gilyonotListIds: [...next] })
+                    }} />
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })()}
 
       {/* ── 2א. מסנני חלוקת חגים ──
           ⚠️ אותו דפוס Pill כמו בצאצאים, וגם אותה סמנטיקה: ריבוי ערכים
@@ -1003,7 +1045,7 @@ function NewGroupModal({ onClose, onCreated }: {
               {/* ⚠️ חלוקת חגים אינה כאן: היא מחייבת בחירת חלוקה, והמודל
                   הזה שולח מקור בלבד — כלומר קבוצה ריקה. היא נבחרת
                   בבונה הקהל עצמו, שם יש בורר החלוקה והמסננים. */}
-              {SOURCES.filter(s => s.value !== 'distribution').map(s => (
+              {SOURCES.filter(s => s.value !== 'distribution' && s.value !== 'gilyonot').map(s => (
                 <label
                   key={s.value}
                   className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 transition ${

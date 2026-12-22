@@ -8,6 +8,8 @@ import { addTracking } from './tracking'
 import { cleanOutgoingHtml, stripInvisibleChars } from '../emailSanitize'
 import { isBlockedForMail } from '../jewishCalendar'
 import type { SegmentDef as SegmentDefType } from './segments'
+import { attachmentLinks, parseAttachments } from './attachments'
+import { buildGilyonCampaignHtml, gilyonDesignOf } from './gilyonStyle'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // מנוע השליחה.
@@ -36,6 +38,14 @@ function adminClient(): SupabaseClient | null {
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
+const isRateLimit = (e: unknown) => {
+  const x = e as { name?: string; statusCode?: number } | null
+  return x?.name === 'rate_limit_exceeded' || x?.statusCode === 429
+}
+/** קמפיין עם קבצים נשלח מייל-מייל: כמה מיילים בטיק (~50 שניות בקצב של 2 לשנייה) */
+const SINGLE_PER_TICK = 100
+const PAUSE_CHECK_EVERY = 20
+
 /**
  * כתובת ש-Resend יקבל: ASCII בלבד; חלק מקומי בלי נקודה בהתחלה, בסוף או כפולה;
  * דומיין מתוויות של אותיות, ספרות ומקף (לא בקצוות), עם סיומת של 2 אותיות לפחות.
@@ -56,6 +66,7 @@ interface CampaignRow {
   content_mode: 'blocks' | 'html'
   raw_html: string | null
   status: string
+  attachments?: unknown
 }
 
 interface RecipientRow {
@@ -185,6 +196,24 @@ async function sendCampaignBatches(
   const dept = mailFor((campaign.from_department as DepartmentKey) ?? 'mailing')
 
   let sent = 0, failed = 0
+  // קמפיין "בסגנון הגיליון": אותו מבנה מייל כמו הגיליון השבועי (lib/newsletter/gilyonStyle.ts)
+  const gDesign = gilyonDesignOf(campaign)
+
+  // ── קבצים מצורפים ──
+  // ⚠️ Batch API של Resend לא מקבל קבצים, ולכן קמפיין עם קבצים נשלח מייל-מייל
+  // (100 בטיק). הקבצים עוברים כקישור חתום ש-Resend מושך, כמו בגיליונות.
+  const atts = parseAttachments(campaign.attachments)
+  let links: { filename: string; path: string }[] | null = null
+  if (atts.length) {
+    links = await attachmentLinks(db, atts)
+    if (!links) {
+      // קובץ שנעלם מהאחסון: לא שולחים בלעדיו. עוצרים, כדי שאפשר יהיה לתקן ולהמשיך.
+      console.error(`[newsletter] קמפיין ${campaign.id}: קובץ מצורף לא נמצא באחסון — השליחה נעצרה`)
+      await db.from('campaigns').update({ status: 'paused', updated_at: new Date().toISOString() })
+        .eq('id', campaign.id).eq('status', 'sending')
+      return { sent, failed }
+    }
+  }
 
   for (let batchNum = 0; batchNum < MAX_BATCHES_PER_TICK; batchNum++) {
     // עצירה ידנית באמצע — מכבדים מיד
@@ -197,7 +226,7 @@ async function sendCampaignBatches(
       .select('id, email, merge_data, attempts')
       .eq('campaign_id', campaign.id)
       .eq('status', 'pending')
-      .limit(BATCH_SIZE)
+      .limit(links ? SINGLE_PER_TICK : BATCH_SIZE)
 
     const fetched = (batch ?? []) as RecipientRow[]
 
@@ -226,7 +255,14 @@ async function sendCampaignBatches(
       const unsubUrl = unsubscribeUrl(r.email, campaign.id)
       const data = { ...r.merge_data, 'קישור_הסרה': unsubUrl }
 
-      const html = buildCampaignHtml({
+      const html = gDesign ? buildGilyonCampaignHtml({
+        bodyHtml: campaign.raw_html,
+        design: gDesign,
+        preheader: applyMerge(campaign.preheader ?? '', data, false),
+        unsubscribeUrl: unsubUrl,
+        fromEmail: dept.fromEmail,
+        fromName: dept.fromName,
+      }) : buildCampaignHtml({
         preheader: applyMerge(campaign.preheader ?? '', data, true),
         blocks: campaign.content,
         rawHtml: campaign.raw_html ?? undefined,
@@ -259,6 +295,14 @@ async function sendCampaignBatches(
         },
       }
     })
+
+    if (links) {
+      const res = await sendOneByOne(db, resend, campaign.id, recipients, payload, links)
+      sent += res.sent
+      failed += res.failed
+      // מנה אחת בטיק: הטיק הבא ימשיך מהשורות שנשארו pending
+      break
+    }
 
     try {
       // Batch API — עד 100 מיילים בבקשה אחת
@@ -310,6 +354,63 @@ async function sendCampaignBatches(
     await sleep(THROTTLE_MS)
   }
 
+  return { sent, failed }
+}
+
+type MailPayload = Parameters<Resend['emails']['send']>[0]
+
+/**
+ * שליחה מייל-מייל עם קבצים מצורפים, בקצב של Resend (2 לשנייה).
+ * חסימת קצב (429) לא נספרת כניסיון: הנמען נשאר pending וממשיכים בטיק הבא.
+ * כל מייל מסומן במסד מיד אחרי שנשלח, כך שנפילה באמצע לא שולחת פעמיים.
+ */
+export async function sendOneByOne(
+  db: SupabaseClient,
+  resend: Pick<Resend, 'emails'>,
+  campaignId: string,
+  recipients: RecipientRow[],
+  payload: MailPayload[],
+  links: { filename: string; path: string }[],
+  throttleMs = THROTTLE_MS,
+): Promise<{ sent: number; failed: number }> {
+  let sent = 0, failed = 0
+  for (let i = 0; i < recipients.length; i++) {
+    // עצירה ידנית באמצע — בודקים כל כמה מיילים
+    if (i > 0 && i % PAUSE_CHECK_EVERY === 0) {
+      const { data: fresh } = await db.from('campaigns').select('status').eq('id', campaignId).maybeSingle()
+      if (fresh?.status !== 'sending') break
+    }
+    const r = recipients[i]
+    let error: { message?: string; name?: string; statusCode?: number } | null = null
+    let resendId: string | null = null
+    try {
+      const res = await resend.emails.send({ ...payload[i], attachments: links } as MailPayload)
+      error = res.error as typeof error
+      resendId = (res.data as { id?: string } | null)?.id ?? null
+    } catch (e) {
+      error = { message: e instanceof Error ? e.message : String(e) }
+    }
+
+    if (error && isRateLimit(error)) break
+
+    if (error) {
+      const attempts = r.attempts + 1
+      await db.from('campaign_recipients').update({
+        attempts,
+        status: attempts >= MAX_ATTEMPTS ? 'failed' : 'pending',
+        error: String(error.message ?? 'שליחה נכשלה').slice(0, 300),
+      }).eq('id', r.id)
+      failed++
+    } else {
+      await db.from('campaign_recipients').update({
+        status: 'sent', resend_id: resendId, sent_at: new Date().toISOString(), attempts: r.attempts + 1,
+      }).eq('id', r.id)
+      await db.from('campaign_recipients').update({ own_tracking: true }).eq('id', r.id).then(() => {}, () => {})
+      await db.rpc('bump_campaign_sent', { p_campaign: campaignId, p_delta: 1 }).then(() => {}, () => {})
+      sent++
+    }
+    if (throttleMs) await sleep(throttleMs)
+  }
   return { sent, failed }
 }
 

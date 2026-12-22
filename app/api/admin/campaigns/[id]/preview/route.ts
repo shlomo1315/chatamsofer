@@ -6,9 +6,12 @@ import { buildCampaignHtml, type Block } from '@/lib/newsletter/blocks'
 import { unsubscribeUrl } from '@/lib/unsubscribe'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor, type DepartmentKey } from '@/lib/departments'
+import { attachmentContents, parseAttachments } from '@/lib/newsletter/attachments'
+import { buildGilyonCampaignHtml, gilyonDesignOf } from '@/lib/newsletter/gilyonStyle'
 
 // תצוגה מקדימה עם נתונים אמיתיים + שליחת מייל בדיקה.
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 // GET — תצוגה מקדימה: המייל כפי שייראה אצל נמען אמיתי
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -51,7 +54,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const unsubUrl = unsubscribeUrl(sample?.email ?? 'demo@example.com', id)
   const merged = { ...data, 'קישור_הסרה': unsubUrl }
 
-  const html = buildCampaignHtml({
+  const gDesign = gilyonDesignOf(campaign)
+  const gDept = mailFor((campaign.from_department as DepartmentKey) ?? 'mailing')
+  const html = gDesign ? buildGilyonCampaignHtml({
+    bodyHtml: campaign.raw_html,
+    design: gDesign,
+    preheader: applyMerge(campaign.preheader ?? '', merged, false),
+    unsubscribeUrl: unsubUrl,
+    fromEmail: gDept.fromEmail,
+    fromName: gDept.fromName,
+  }) : buildCampaignHtml({
     preheader: applyMerge(campaign.preheader ?? '', merged, true),
     blocks: (campaign.content ?? []) as Block[],
     rawHtml: campaign.raw_html ?? undefined,
@@ -66,6 +78,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     index,
     total: recipients.length,
     stats,
+    attachments: parseAttachments(campaign.attachments).map(a => ({ name: a.name, size: a.size })),
   })
 }
 
@@ -106,7 +119,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const unsubUrl = unsubscribeUrl(to, id)
   const merged = { ...data, 'קישור_הסרה': unsubUrl }
 
-  const html = buildCampaignHtml({
+  const gDesign = gilyonDesignOf(campaign)
+  const gDept = mailFor((campaign.from_department as DepartmentKey) ?? 'mailing')
+  const html = gDesign ? buildGilyonCampaignHtml({
+    bodyHtml: campaign.raw_html,
+    design: gDesign,
+    preheader: applyMerge(campaign.preheader ?? '', merged, false),
+    unsubscribeUrl: unsubUrl,
+    fromEmail: gDept.fromEmail,
+    fromName: gDept.fromName,
+  }) : buildCampaignHtml({
     preheader: applyMerge(campaign.preheader ?? '', merged, true),
     blocks: (campaign.content ?? []) as Block[],
     rawHtml: campaign.raw_html ?? undefined,
@@ -114,12 +136,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     unsubscribeUrl: unsubUrl,
   })
 
+  // הקבצים המצורפים — גם במייל הבדיקה, כדי לראות בדיוק מה הנמענים יקבלו
+  const atts = parseAttachments(campaign.attachments)
+  const files = atts.length ? await attachmentContents(db, atts) : undefined
+  if (files === null) return NextResponse.json({ error: 'קובץ מצורף לא נמצא באחסון. הסירו אותו והעלו מחדש.' }, { status: 400 })
+
   const dept = mailFor((campaign.from_department as DepartmentKey) ?? 'mailing')
   const res = await deliverMail(
     to,
     `[בדיקה] ${applyMerge(campaign.subject, merged, false)}`,
     applyMerge(html, merged, true),
-    undefined,
+    files,
     { ...dept, skipLog: true },
   )
 
