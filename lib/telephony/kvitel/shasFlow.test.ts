@@ -10,7 +10,7 @@ const CYCLE: ShasCycle = { id: 'c1', hebrew_year: 5788, label: 'תשפ״ח', yah
 const ID = '000000018' // ת"ז תקינה (ספרת ביקורת)
 const CALLER = '0501234567'
 
-function fakeDeps(o: { open?: boolean; testers?: string[]; learner?: Partial<ShasLearner> | null; taken?: Record<string, DafRange[]>; heard?: string } = {}) {
+function fakeDeps(o: { open?: boolean; testers?: string[]; learner?: Partial<ShasLearner> | null; taken?: Record<string, DafRange[]>; heard?: string | ((kind: string, take: number) => string); descendant?: { who: string; name: string } } = {}) {
   const commitments: ShasCommitment[] = []
   const taken: Record<string, DafRange[]> = { ...(o.taken ?? {}) }
   let learner: ShasLearner | null = o.learner === undefined || o.learner === null ? null : {
@@ -41,7 +41,12 @@ function fakeDeps(o: { open?: boolean; testers?: string[]; learner?: Partial<Sha
       return { ok: true, commitment: c, existing: false }
     },
     cancel: async (id) => { const c = commitments.find((x) => x.id === id); if (c) c.cancelled_at = 'now'; return !!c },
-    hear: async (_r, kind) => ({ text: o.heard ?? (kind === 'name' ? 'משה כהן' : 'בני ברג'), audio: `shas/calls/x/${kind}-1.mp3` }),
+    hear: async (_r, kind, take) => ({
+      text: typeof o.heard === 'function' ? o.heard(kind, take) : o.heard ?? (kind === 'first' ? 'משה' : kind === 'last' ? 'כהן' : 'בני ברג'),
+      audio: `shas/calls/x/${kind}-${take}.mp3`,
+    }),
+    joinAudio: async (paths) => paths.join('+'),
+    findDescendant: async () => o.descendant ?? null,
     matchCity: async (t) => (t.startsWith('בני') ? 'בני ברק' : ''),
   }
   return { d, commitments, registered }
@@ -76,17 +81,25 @@ describe('חלוקת הש"ס בטלפון', () => {
   it('נרשם חדש: ת"ז → שם → טלפון המתקשר → עיר → רישום → ברכות כולה', async () => {
     const { d, commitments, registered } = fakeDeps({ learner: null })
     const { out, heard } = await call(d, [
-      ID, { record: 'f1' }, '1', '1', { record: 'f2' }, '1', // ת"ז, שם, אישור, הטלפון שלי, עיר, אישור
+      ID, { record: 'f1' }, '1', { record: 'f1b' }, '1', // ת"ז, שם פרטי, אישור, שם משפחה, אישור
+      '1', { record: 'f2' }, '1', // הטלפון שלי, עיר, אישור
       '1', '1', '1', // הוספה, זרעים (ברכות — מסכת יחידה), כל המסכת
     ])
-    expect(heard[1]).toContain('אמרו אחרי הצליל את שמכם')
-    expect(heard[2]).toContain('שמעתי: משה כהן')
-    expect(heard[3]).toContain('מספר הטלפון שלכם הוא')
-    expect(heard[6]).toContain('הרישום נקלט בהצלחה')
-    expect(heard[6]).toContain('עדיין לא בחרתם')
-    expect(heard[8]).toContain('לקבלת המסכת כולה הקישו 1')
-    expect(heard[9]).toContain('מסכת ברכות כולה')
-    expect(registered[0]).toMatchObject({ idNumber: ID, fullName: 'משה כהן', phone: CALLER, city: 'בני ברק', isTest: false })
+    expect(heard[1]).toContain('את השם הפרטי בלבד')
+    expect(heard[2]).toContain('שמעתי: משה')
+    expect(heard[3]).toContain('את שם המשפחה בלבד')
+    expect(heard[4]).toContain('שמעתי: כהן')
+    expect(heard[5]).toContain('מספר הטלפון שלכם הוא')
+    expect(heard[7]).toContain('עיר המגורים: בני ברק')
+    expect(heard[8]).toContain('הרישום נקלט בהצלחה')
+    expect(heard[8]).toContain('עדיין לא בחרתם')
+    expect(heard[10]).toContain('בסדר זרעים יש מסכת אחת, מסכת ברכות')
+    expect(heard[10]).toContain('לקבלת המסכת כולה הקישו 1')
+    expect(heard[11]).toContain('מסכת ברכות כולה')
+    expect(registered[0]).toMatchObject({
+      idNumber: ID, fullName: 'משה כהן', nameTranscript: 'משה כהן', phone: CALLER, city: 'בני ברק', isTest: false,
+      nameAudio: 'shas/calls/x/first-1.mp3+shas/calls/x/last-1.mp3', notes: null,
+    })
     expect(last(out.result)?.name).toBeTruthy()
     const done = await call(d, [ID, '1', '1', '1', '1'])
     expect(done.all).toContain('נרשם בהצלחה')
@@ -168,15 +181,63 @@ describe('חלוקת הש"ס בטלפון', () => {
 
   it('סגור לציבור: בודק (לפי ת"ז) נכנס, והרישום מסומן כניסיון', async () => {
     const { d, registered } = fakeDeps({ open: false, testers: [ID], learner: null })
-    await call(d, [ID, { record: 'f1' }, '1', '1', { record: 'f2' }, '1'], '0529999999')
+    await call(d, [ID, { record: 'f1' }, '1', { record: 'f1b' }, '1', '1', { record: 'f2' }, '1'], '0529999999')
     expect(registered[0]).toMatchObject({ isTest: true })
   })
 
-  it('שם שלא זוהה — אפשר להמשיך בכל זאת, וההקלטה נשמרת', async () => {
-    const { d, registered } = fakeDeps({ learner: null, heard: '' })
-    const r = await call(d, [ID, { record: 'f1' }, '1', '1', { record: 'f2' }, '1'])
-    expect(r.heard[2]).toContain('לא הצלחנו לזהות את השם')
-    expect(registered[0]).toMatchObject({ fullName: null, nameAudio: 'shas/calls/x/name-1.mp3' })
+  it('22.12: ת"ז במאגר הצאצאים — "האם לרשום את הרב...", 1 = בלי הקלטת שם', async () => {
+    const { d, registered } = fakeDeps({ learner: null, descendant: { who: 'הרב דוד יונה נויהויז', name: 'דוד יונה נויהויז' } })
+    const r = await call(d, [ID, '1', '1', { record: 'f2' }, '1'])
+    expect(r.heard[1]).toContain('האם ברצונכם לרשום את הרב דוד יונה נויהויז?')
+    expect(r.heard[1]).toContain('לרישום שם אחר הקישו 2')
+    expect(r.heard[2]).toContain('מספר הטלפון שלכם הוא')
+    expect(registered[0]).toMatchObject({ fullName: 'דוד יונה נויהויז', nameTranscript: null, nameAudio: null })
+  })
+
+  it('22.12: ת"ז במאגר הצאצאים — 2 = רישום שם אחר בהקלטה', async () => {
+    const { d, registered } = fakeDeps({ learner: null, descendant: { who: 'הרב דוד כהן', name: 'דוד כהן' } })
+    const r = await call(d, [ID, '2', { record: 'f1' }, '1', { record: 'f1b' }, '1', '1', { record: 'f2' }, '1'])
+    expect(r.heard[2]).toContain('את השם הפרטי בלבד')
+    expect(registered[0]).toMatchObject({ fullName: 'משה כהן' })
+  })
+
+  it('22.12: 2 = הקלטה מחדש עד 5 פעמים, ורק אחרי החמישית ממשיכים — ואומרים שהמזכירות תשלים', async () => {
+    const { d, registered } = fakeDeps({ learner: null, heard: (k, t) => (k === 'first' ? `ניסיון ${t}` : k === 'last' ? 'כהן' : 'בני ברג') })
+    const takes = [1, 2, 3, 4].flatMap(() => [{ record: 'f' }, '2'])
+    const r = await call(d, [ID, ...takes, { record: 'f' }])
+    expect(r.heard.at(-1)).toContain('שמעתי: ניסיון 5')
+    const more = await call(d, [ID, ...takes, { record: 'f' }, '2', { record: 'l' }, '1', '1', { record: 'c' }, '1'])
+    expect(more.heard[11]).toContain('ההקלטה נשמרה, והמזכירות תשלים את השם')
+    expect(more.heard[11]).toContain('את שם המשפחה בלבד')
+    expect(registered.at(-1)).toMatchObject({ fullName: 'ניסיון 5 כהן' })
+    expect((registered.at(-1) as { notes: string }).notes).toContain('להשלמה: השם')
+  })
+
+  it('22.12: שם שלא זוהה בכלל — מקליטים שוב מיד, בלי "להמשך בכל זאת"', async () => {
+    const { d } = fakeDeps({ learner: null, heard: (k, t) => (k === 'first' && t === 1 ? '' : k === 'first' ? 'משה' : 'כהן') })
+    const r = await call(d, [ID, { record: 'f1' }, { record: 'f1' }])
+    expect(r.heard[2]).toContain('לא הצלחנו לזהות את השם הפרטי')
+    expect(r.heard[2]).toContain('את השם הפרטי בלבד')
+    expect(r.heard[2]).not.toContain('להמשך בכל זאת')
+    expect(r.heard[3]).toContain('שמעתי: משה')
+  })
+
+  it('22.12: עיר שאינה ברשימת היישובים — לא ממשיכים, מבקשים שוב', async () => {
+    const { d, registered } = fakeDeps({ learner: null, heard: (k, t) => (k === 'first' ? 'משה' : k === 'last' ? 'כהן' : t < 3 ? 'קרית משהו' : 'בני ברג') })
+    const r = await call(d, [ID, { record: 'f' }, '1', { record: 'l' }, '1', '1', { record: 'c' }, { record: 'c' }, { record: 'c' }, '1'])
+    expect(r.heard[7]).toContain('לא מצאנו את העיר ברשימת היישובים')
+    expect(r.heard[7]).not.toContain('עיר המגורים:')
+    expect(r.heard[9]).toContain('עיר המגורים: בני ברק')
+    expect(registered[0]).toMatchObject({ city: 'בני ברק' })
+  })
+
+  it('22.12: עיר שלא נמצאה 5 פעמים — נרשם בלי עיר, התמלול נשמר, והמזכירות משלימה', async () => {
+    const { d, registered } = fakeDeps({ learner: null, heard: (k) => (k === 'first' ? 'משה' : k === 'last' ? 'כהן' : 'קרית משהו') })
+    const r = await call(d, [ID, { record: 'f' }, '1', { record: 'l' }, '1', '1', ...[1, 2, 3, 4, 5].map(() => ({ record: 'c' }))])
+    expect(r.heard.at(-1)).toContain('המזכירות תשלים את שם העיר')
+    expect(r.heard.at(-1)).toContain('הרישום נקלט בהצלחה')
+    expect(registered[0]).toMatchObject({ city: null, cityTranscript: 'קרית משהו' })
+    expect((registered[0] as { notes: string }).notes).toContain('העיר')
   })
 })
 

@@ -23,7 +23,8 @@ import { pendingUploads, voiceFiles } from '@/lib/matchmaker/conferenceVoices'
 import { LINE_TEXT_TO_ID, type LineVoiceId } from './lineVoice'
 import { kickConferenceVoiceSync, toGenerate } from '@/lib/matchmaker/conferenceVoiceSync'
 import { kvitelLaneTurn } from './kvitelLane'
-import { hearInCall, matchCityName } from './recordings'
+import { hearInCall, joinCallAudio, matchCityName } from './recordings'
+import { findDescendantById } from '@/lib/shas/descendant'
 import { shasTurn, type ShasDeps, type ShasState } from './shasFlow'
 import { T } from './texts'
 
@@ -124,6 +125,8 @@ function shasDeps(db: SupabaseClient, callId: string, caller: string, system: Te
     cancel: (id, learnerId) => cancelCommitment(db, { id, by: 'טלפון', source: 'phone', learnerId }),
     hear: (rec, kind, take) => hearInCall(db, callId, rec, kind, take, system),
     matchCity: (text) => matchCityName(db, text),
+    findDescendant: (id) => findDescendantById(db, id),
+    joinAudio: (paths) => joinCallAudio(db, callId, paths),
     logCall: (learnerId, info) => logShasEvent(db, { learnerId, kind: 'call', source: 'phone', details: { callId, phone: caller || null, isNew: info.isNew } }),
     noteConflict: (learnerId, tractate, from, to) => logShasEvent(db, { learnerId, kind: 'taken_conflict', source: 'phone', details: { tractate, from, to } }),
   }

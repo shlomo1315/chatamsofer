@@ -42,7 +42,7 @@ const safe = (v: string) => v.replace(/[^\w-]/g, '').slice(0, 80) || 'call'
  * מחזיר את התמלול (ElevenLabs, ואם אין — התמלול של טכנוליין) ואת נתיב העותק.
  */
 export async function hearInCall(db: SupabaseClient, callId: string, rec: { fileId?: string; tlText?: string },
-  kind: 'name' | 'city', take: number, system: TelephonySystemId = 'kvitel'): Promise<{ text: string; audio: string | null }> {
+  kind: 'first' | 'last' | 'city', take: number, system: TelephonySystemId = 'kvitel'): Promise<{ text: string; audio: string | null }> {
   const t0 = Date.now()
   const audio = await downloadKvitelLineFile(rec.fileId, 5000, system)
   if (!audio) return { text: cleanTranscript(rec.tlText), audio: null }
@@ -61,4 +61,27 @@ export async function matchCityName(db: SupabaseClient, text: string): Promise<s
   if (!t) return ''
   const cities = await getCities(db).catch(() => [] as string[])
   return matchStreet(t, cities)?.street ?? ''
+}
+
+/**
+ * 22.12: השם הפרטי ושם המשפחה מוקלטים בנפרד — לכרטיס הלומד נשמר קובץ אחד (MP3 נשמע ברצף כשמחברים
+ * את הבתים, וכל ההקלטות מאותו מקור). כשל = null, והכרטיס יקבל את ההקלטה הראשונה.
+ */
+export async function joinCallAudio(db: SupabaseClient, callId: string, paths: string[]): Promise<string | null> {
+  // רק עותקים שלנו בדלי (לא מזהה קובץ של טכנוליין)
+  if (paths.length < 2 || paths.some((p) => !p.startsWith('shas/'))) return null
+  try {
+    const parts = await Promise.all(paths.map(async (p) => {
+      const { data } = await db.storage.from('documents').download(p)
+      return data ? new Uint8Array(await data.arrayBuffer()) : null
+    }))
+    if (parts.some((p) => !p)) return null
+    const all = new Uint8Array(parts.reduce((n, p) => n + p!.byteLength, 0))
+    let at = 0
+    for (const p of parts) { all.set(p!, at); at += p!.byteLength }
+    return await storeAudio(db, `shas/calls/${safe(callId)}/name.mp3`, all.buffer)
+  } catch (e) {
+    console.warn('[tl-kvitel] חיבור הקלטות השם נכשל:', e instanceof Error ? e.message : e)
+    return null
+  }
 }
