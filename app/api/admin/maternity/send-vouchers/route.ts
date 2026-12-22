@@ -5,8 +5,8 @@ import { buildCardVoucherOnly, buildRecoveryVoucherOnly, voucherValidity } from 
 import { recoveryDaysOf } from '@/lib/maternity'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
-import { shell } from '@/lib/emailTemplates'
-import { voucherLabel, type VoucherKind } from '@/lib/maternityVoucherPrompt'
+import { updatedVouchersEmail } from '@/lib/maternityStaticEmails'
+import type { VoucherKind } from '@/lib/maternityVoucherPrompt'
 
 export const dynamic = 'force-dynamic'
 
@@ -87,38 +87,12 @@ export async function POST(request: NextRequest) {
     ...(kinds.includes('recovery') ? await buildRecoveryVoucherOnly(input) : []),
   ]
 
-  // תאריכי התוקף — מודגשים גם במייל (כרטיס 6 שבועות · בית החלמה 5 שבועות).
-  const validity = voucherValidity(input)
-  const untilP = (label: string, until: string | null) => until
-    ? `<p style="margin:0 0 10px;color:#1e3a8a;font-size:15px;font-weight:900;">📅 ${label} <span style="font-size:17px;white-space:nowrap;">${until}</span></p>`
-    : ''
-  const untilHtml = [
-    kinds.includes('card') ? untilP('כרטיס המזון בתוקף עד:', validity.card) : '',
-    kinds.includes('recovery') ? untilP('יש לנצל את ימי ההבראה עד:', validity.recovery) : '',
-  ].join('')
-
-  const names = kinds.map(voucherLabel)
-  const listHtml = names.map(n => `<li style="margin:4px 0;">${n}</li>`).join('')
-  const body_ = `
-    <p style="margin:0 0 14px;color:#0f172a;font-size:18px;font-weight:800;">שלום ${motherName},</p>
-    <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">
-      פרטי הזכאות שלכם עודכנו. מצורפים השוברים המעודכנים:
-    </p>
-    <ul style="margin:0 0 16px;padding-inline-start:20px;color:#334155;font-size:15px;">${listHtml}</ul>
-    ${untilHtml ? `<div style="background:#fef3c7;border:2px solid #f59e0b;border-radius:10px;padding:12px 16px 2px;margin:0 0 16px;">${untilHtml}</div>` : ''}
-    ${kinds.includes('recovery') ? `
-    <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:14px 16px;margin:0 0 16px;">
-      <p style="margin:0;color:#3730a3;font-size:15px;font-weight:700;">ימי זכאות בבית ההחלמה: ${days} ימים</p>
-      ${aid.recovery_home ? `<p style="margin:6px 0 0;color:#4338ca;font-size:13px;">בית החלמה: ${aid.recovery_home}</p>` : ''}
-    </div>` : ''}
-    <p style="margin:0;color:#64748b;font-size:13px;">נא להציג את השוברים המעודכנים בעת ההגעה. לבירורים ניתן לפנות למזכירות היכל החתם סופר.</p>
-  `
-  const html = shell({
-    preheader: `שוברים מעודכנים — ${names.join(' · ')}`,
-    accent: '#4f46e5', title: 'שוברים מעודכנים', subtitle: 'אגף עזר ליולדות · היכל החתם סופר', body: body_,
+  // הנוסח ב-lib/maternityStaticEmails (כולל תאריכי התוקף המודגשים).
+  const mail = updatedVouchersEmail({
+    motherName, kinds, validity: voucherValidity(input), days, recoveryHome: aid.recovery_home,
   })
 
-  const res = await deliverMail(ben.email, 'שוברים מעודכנים ליולדת — היכל החתם סופר', html, attachments, mailFor('maternity'))
+  const res = await deliverMail(ben.email, mail.subject, mail.html, attachments, mailFor('maternity'))
   if (!res.ok) {
     return NextResponse.json({ error: res.error || 'השליחה נכשלה' }, { status: 502 })
   }

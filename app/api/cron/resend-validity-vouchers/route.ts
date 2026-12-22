@@ -20,7 +20,7 @@ import { buildInstructionsSheet } from '@/lib/instructionsSheet'
 import { recoveryDaysOf } from '@/lib/maternity'
 import { deliverMail, type MailAttachment } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
-import { shell, greetMrs } from '@/lib/emailTemplates'
+import { validityVouchersEmail } from '@/lib/maternityStaticEmails'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -43,8 +43,6 @@ interface AidRow {
   baby_name: string | null; baby_gender: string | null
   beneficiary: Ben | Ben[] | null
 }
-
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 
 export async function GET(request: NextRequest) { return run(request) }
 export async function POST(request: NextRequest) { return run(request) }
@@ -125,27 +123,13 @@ async function run(request: NextRequest) {
         }))
       }
 
-      const line = (label: string, until: string | null) => until
-        ? `<p style="margin:0 0 10px;color:#1e3a8a;font-size:15px;font-weight:900;">📅 ${label} <span style="font-size:17px;white-space:nowrap;">${esc(until)}</span></p>`
-        : ''
-      const untilHtml = (card ? line('כרטיס המזון בתוקף עד:', validity.card) : '') + (recovery ? line('יש לנצל את ימי ההבראה עד:', validity.recovery) : '')
       const one = attachments.filter(a => a.filename !== 'דף-הנחיות.pdf').length === 1
-      const body = `
-        <p style="margin:0 0 14px;color:#0f172a;font-size:18px;font-weight:800;">${greetMrs(ben.family_name, ben.spouse_name || ben.full_name)}</p>
-        <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">
-          לנוחותכם, ${one ? 'מצורף שוב השובר שלכם' : 'מצורפים שוב השוברים שלכם'} — וכעת מופיע ${one ? 'בו' : 'בהם'} במפורש התאריך שעד אליו יש לנצל את ההטבה:
-        </p>
-        ${untilHtml ? `<div style="background:#fef3c7;border:2px solid #f59e0b;border-radius:10px;padding:12px 16px 2px;margin:0 0 16px;">${untilHtml}</div>` : ''}
-        <p style="margin:0 0 8px;color:#334155;font-size:14px;line-height:1.8;">
-          אין שינוי בזכאות שלכם — ${one ? 'זהו אותו שובר' : 'אלו אותם שוברים'}, בתוספת תאריך התוקף. ניתן להציג את ${one ? 'השובר המצורף או את השובר הקודם' : 'השוברים המצורפים או את הקודמים'}.
-        </p>
-        <p style="margin:0;color:#64748b;font-size:13px;">לבירורים ניתן לפנות למזכירות היכל החתם סופר.</p>
-      `
-      const html = shell({
-        preheader: 'תאריך התוקף של ההטבה מופיע כעת בשובר',
-        accent: '#db2777', title: 'תאריך התוקף של השוברים', subtitle: 'אגף עזר ליולדות · היכל החתם סופר', body,
+      // הנוסח ב-lib/maternityStaticEmails.
+      const mail = validityVouchersEmail({
+        familyName: ben.family_name, motherName: ben.spouse_name || ben.full_name,
+        card, recovery, validity, one,
       })
-      const res = await deliverMail(ben.email, 'תאריך התוקף של השוברים שלכם — היכל החתם סופר', html, attachments, mailFor('maternity'))
+      const res = await deliverMail(ben.email, mail.subject, mail.html, attachments, mailFor('maternity'))
       if (!res.ok) { report.failed.push({ id: aid.id, error: res.error || 'send failed' }); continue }
       await logActivity(admin, { action: ACTION, entityType: 'maternity_aid', entityId: aid.id, details: { kinds, email: ben.email, card_until: validity.card, recovery_until: validity.recovery } })
       report.sent++

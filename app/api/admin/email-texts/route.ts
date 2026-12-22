@@ -17,7 +17,8 @@ function sanitize(input: unknown): EmailTexts {
 
   for (const [emailId, fields] of Object.entries(input as Record<string, unknown>)) {
     const spec = EMAIL_CATALOG.find(e => e.id === emailId)
-    if (!spec || !fields || typeof fields !== 'object') continue
+    // ⚠️ מייל לתצוגה בלבד: הנוסח קבוע בקוד, ועריכה שמורה לא הייתה משפיעה.
+    if (!spec || spec.displayOnly || !fields || typeof fields !== 'object') continue
 
     const clean: Record<string, string> = {}
     for (const [key, val] of Object.entries(fields as Record<string, unknown>)) {

@@ -326,12 +326,9 @@ export async function checkUnloadFreshness(): Promise<void> {
 
   const { deliverMail } = await import('@/lib/sendMail')
   const REPORT_TO = 'office@chasamsofer.info'
-  await deliverMail(REPORT_TO, '🔴 פריקת כרטיסי יולדות לא רצה',
-    `<div dir="rtl" style="font-family:'Heebo',Arial,sans-serif">
-      <p>הפריקה האוטומטית של כרטיסי יולדות (בתום 6 שבועות) לא רצה בהצלחה מאז <b>${last ?? '(אין רישום)'}</b>.</p>
-      <p>${dueCount ?? 0} תיקים ממתינים כרגע לפריקה.</p>
-      <p>יש לבדוק את המשתנה <code>UNLOAD_EXPIRED_DISABLED</code> בהגדרות הפריסה, ואת מסך המלאי → פריקות.</p>
-    </div>`,
+  const { unloadFailedEmail } = await import('@/lib/maternityStaticEmails')
+  const mail = unloadFailedEmail(last, dueCount)
+  await deliverMail(REPORT_TO, mail.subject, mail.html,
     undefined, { fromEmail: REPORT_TO, replyTo: REPORT_TO, skipLog: true },
   ).catch(() => {})
 }
