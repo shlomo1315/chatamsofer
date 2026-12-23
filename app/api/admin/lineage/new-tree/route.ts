@@ -19,6 +19,7 @@ import { removeRefKeys, bumpApprovedTreeCache } from '@/lib/lineageApprovedRefIn
 import { afterLineageChange, afterLineageChangeInBackground } from '@/lib/lineageAfterChange'
 import { sendLineageRejectedNoticesInBackground } from '@/lib/lineageRejectNotice'
 import { runUnifiedApproval } from '@/lib/lineageApproveUnified'
+import { OUT_OF_REF_NODE_REASON } from '@/lib/outOfRefReason'
 
 /** אחרי כל שינוי בקובץ המאושר: שלושת המטמונים (כרטסות, עץ, מסך המאושרים). */
 function refChanged() { invalidateApprovedRef(); invalidateLineageCache(); bumpApprovedTreeCache() }
@@ -408,8 +409,10 @@ export async function POST(req: NextRequest) {
       changed += data?.length ?? 0
     }
 
+    // ⚠️ (23.12) דחייה אוטומטית (מחוץ לקובץ): המשפחות משתחררות ב-afterLineageChange,
+    // בכל עומק מתחת לדור ולפי אותו כלל (lib/autoRejectRelease). כאן רק דחייה ידנית.
     let registrants = 0
-    if (wasRejected) {
+    if (wasRejected && reason !== OUT_OF_REF_NODE_REASON) {
       for (let i = 0; i < todo.length; i += CHUNK) {
         let q = admin.from('beneficiaries').update({ eligibility_status: 'pending', rejection_reason: null, rejected_at: null, rejected_by: null })
           .in('lineage_node_id', todo.slice(i, i + CHUNK)).eq('eligibility_status', 'rejected')
@@ -424,8 +427,8 @@ export async function POST(req: NextRequest) {
       userId: staff.userId, action: ACTION_PENDING, entityType: 'lineage_node', entityId: nodeId,
       details: { selfId: nodeId, selfName: self.name, ids: todo, count: changed, wasRejected, registrants, keptProtected: [...skip] },
     })
-    await afterLineageChange(admin, { userId: staff.userId, source: 'new_tree_pending' })
-    return NextResponse.json({ ok: true, changed, ids: todo, registrants, keptProtected: skip.size })
+    const after = await afterLineageChange(admin, { userId: staff.userId, source: 'new_tree_pending' })
+    return NextResponse.json({ ok: true, changed, ids: todo, registrants: registrants + (after?.unrejected ?? 0), keptProtected: skip.size })
   }
 
   if (body.action === 'undo') {

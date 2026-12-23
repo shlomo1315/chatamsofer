@@ -80,6 +80,8 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
   // 🖱️ 17.12 — קליק ימני על דור: אשר / דחה / החזר לממתין (כמו בעץ הדורות החדש).
   const [menu, setMenu] = useState<{ i: number | null; gen: number | null; x: number; y: number } | null>(null)
   const [rej, setRej] = useState<{ i: number; reason: string } | null>(null)
+  // ✏️ 23.12 — קליק ימני → עריכת השם של אותו דור.
+  const [ren, setRen] = useState<{ i: number; name: string } | null>(null)
   const canEdit = useCan('lineage', 'edit')
   const [saving, setSaving] = useState(false)
 
@@ -152,7 +154,7 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
     const r = await fetch('/api/admin/lineage/new-tree', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     })
-    const j = await r.json().catch(() => null) as { error?: string; ids?: string[]; keptProtected?: number } | null
+    const j = await r.json().catch(() => null) as { error?: string; ids?: string[]; keptProtected?: number; registrants?: number } | null
     return { ok: r.ok, status: r.status, j }
   }
 
@@ -220,13 +222,42 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
       if (!id) return
       const r = await postTree({ action: 'pending', nodeId: id })
       if (!r.ok) { toast.error(r.j?.error ?? 'הפעולה נכשלה'); return }
-      toast.success(r.j?.keptProtected ? `${name} חזר לממתין. ${r.j.keptProtected} דורות מהקובץ המאושר נשארו מאושרים` : `${name} חזר לממתין`)
+      const fams = r.j?.registrants ?? 0
+      toast.success([`${name} חזר לממתין`,
+        fams === 1 ? 'משפחה אחת יצאה מ"נדחה"' : fams ? `${fmt(fams)} משפחות יצאו מ"נדחה"` : '',
+        r.j?.keptProtected ? `${r.j.keptProtected} דורות מהקובץ המאושר נשארו מאושרים` : ''].filter(Boolean).join('. '))
       reload()
     } catch { toast.error('שגיאת רשת') } finally { setSaving(false) }
   }
 
+  // עריכת השם בצומת עצמו: השרשרת מתעדכנת אצל כל מי שתחתיו, והקובץ המאושר עוקב.
+  const saveName = async () => {
+    if (!tree || !ren || saving) return
+    const name = ren.name.trim().replace(/\s+/g, ' ')
+    if (name.length < 2 || name === tree.NM[ren.i]) return
+    setSaving(true)
+    try {
+      const id = await resolveId(ren.i)
+      if (!id) return
+      const r = await fetch('/api/admin/lineage', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, name }),
+      })
+      const j = await r.json().catch(() => null) as { error?: string } | null
+      if (!r.ok) { toast.error(j?.error ?? 'שמירת השם נכשלה'); return }
+      toast.success(`השם עודכן: ${fullName(name)}`)
+      setRen(null); reload()
+    } catch { toast.error('שגיאת רשת') } finally { setSaving(false) }
+  }
+
   // ── סרגל + רשימה: התצוגה האחת של סדר הדורות (LineageChainView), כמו בכל המערכת ──
-  const chainGens = sorted.map(g => ({ ...g, color: g.color ?? genColor(g.generation, asGenStatus(g.status)) }))
+  // 🔴 23.12 — דור שממתין בעץ מוצג "ממתין" גם כשאינו בקובץ המאושר, עם תגית שאומרת
+  // זאת. קודם הוא נשאר אדום, ו"החזר לממתין" נראה כאילו לא עשה כלום.
+  const chainGens = sorted.map(g => {
+    const color = g.color ?? genColor(g.generation, asGenStatus(g.status))
+    return color === 'red' && g.status === 'pending'
+      ? { ...g, color: 'orange' as const, badge: 'לא בקובץ המאושר' }
+      : { ...g, color }
+  })
 
   // ── העץ בדור הנבחר ──
   let treeBody: ReactNode
@@ -399,7 +430,7 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
   return (
     <>
       <LineageChainView className={s.lc} gens={chainGens} onPick={pickGen} onContext={ctxGen} selectedGen={selectedGen}
-        hint="לחיצה על דור פותחת את העץ באותו דור · קליק ימני: אשר / דחה"
+        hint="לחיצה על דור פותחת את העץ באותו דור · קליק ימני: אשר / דחה / ערוך שם"
         aside={<section className={cx(s.card, s.tree)} id="lc-tree">{treeBody}</section>}
         after={map} />
       {/* ⚠️ מחוץ לתצוגה: היא container (container-type), ואלמנט fixed בתוכה ממוקם ביחס אליה ולא למסך */}
@@ -436,6 +467,8 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
                   onClick={() => { setMenu(null); setRej({ i, reason: '' }) }}><i>✕</i>דחה, וכל מי שתחתיו נפסל</button>
                 <button type="button" role="menuitem" disabled={saving || !canEdit || st === 0} title={why}
                   onClick={() => { setMenu(null); void returnPending(i) }}><i>↺</i>החזר לממתין</button>
+                <button type="button" role="menuitem" disabled={saving || !canEdit || root} title={why}
+                  onClick={() => { setMenu(null); setRen({ i, name: tree.NM[i] }) }}><i>✎</i>ערוך שם</button>
                 <hr />
                 <button type="button" role="menuitem" onClick={() => { setMenu(null); goScroll(i) }}><i>←</i>פתח בעץ</button>
               </>
@@ -443,6 +476,24 @@ export default function LineageCardView({ beneficiaryId, nodeId, gens, selfIsNod
           </div>
         )
       })()}
+      {ren && tree && (
+        <div className={s.dlgBg} onClick={() => { if (!saving) setRen(null) }}>
+          <div className={s.dlg} role="dialog" aria-modal="true" aria-labelledby="lc-ren-t" dir="rtl" onClick={e => e.stopPropagation()}>
+            <h2 id="lc-ren-t">עריכת שם · דור {tree.G[ren.i]}</h2>
+            <p>{tree.DESC[ren.i] ? `השם יתעדכן בסדר הדורות של כל מי שמתחתיו (${fmt(tree.DESC[ren.i])}), ולא רק בכרטסת הזאת.` : 'השם יתעדכן בעץ הדורות ובכרטסת.'}</p>
+            <label htmlFor="lc-rn">השם המלא</label>
+            <input id="lc-rn" autoFocus maxLength={150} value={ren.name} disabled={saving}
+              onChange={e => setRen({ ...ren, name: e.target.value })}
+              onKeyDown={e => { if (e.key === 'Enter') void saveName(); else if (e.key === 'Escape' && !saving) setRen(null) }} />
+            <div className={s.dlgFoot}>
+              <button type="button" className={s.okBtn} disabled={saving || ren.name.trim().length < 2 || ren.name.trim() === tree.NM[ren.i]} onClick={() => void saveName()}>
+                {saving ? 'שומר…' : 'שמור שם'}
+              </button>
+              <button type="button" className={s.ghost} disabled={saving} onClick={() => setRen(null)}>ביטול</button>
+            </div>
+          </div>
+        </div>
+      )}
       {rej && tree && (
         <div className={s.dlgBg} onClick={() => { if (!saving) setRej(null) }}>
           <div className={s.dlg} role="dialog" aria-modal="true" aria-labelledby="lc-rej-t" dir="rtl" onClick={e => e.stopPropagation()}>

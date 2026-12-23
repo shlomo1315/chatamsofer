@@ -35,6 +35,7 @@ type St = 'ok' | 'wait' | 'no'
 type Dlg =
   | { kind: 'merge'; ids: string[]; keepId: string; name: string }
   | { kind: 'reject'; id: string; reason: string }
+  | { kind: 'rename'; id: string; name: string }
   | { kind: 'add'; id: string; name: string; relation: 'בן' | 'חתן'; similar?: string; existing?: { id: string; name: string } }
 interface Toast { msg: string; err?: boolean; undo?: () => Promise<boolean> }
 
@@ -397,6 +398,22 @@ export default function NewTreePage() {
     await load()
     const d = Math.max((j.ids?.length ?? 1) - 1, 0)
     toast(`נדחה ${short(n.name)}${d ? ` ו-${fmt(d)} צאצאים` : ''}`)
+  }
+  async function saveName() {
+    if (!dlg || dlg.kind !== 'rename' || busy) return
+    const { id } = dlg
+    const name = dlg.name.trim().replace(/\s+/g, ' ')
+    if (name.length < 2 || name === byId.get(id)?.name) return
+    setBusy(true)
+    const r = await fetch('/api/admin/lineage', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, name }),
+    }).catch(() => null)
+    const j = await r?.json().catch(() => null)
+    setBusy(false)
+    if (!r || !r.ok) { toast(j?.error ?? 'שמירת השם נכשלה', { err: true }); return }
+    setDlg(null)
+    await load(); flashIds([id])
+    toast(`השם עודכן: ${short(name)}`)
   }
   async function pending(id: string) {
     const n = byId.get(id)
@@ -1090,6 +1107,7 @@ export default function NewTreePage() {
           onClick={() => { setMenu(null); setDlg({ kind: 'add', id: n.id, name: '', relation: 'בן' }) }}><i>+</i>הוסף דור מתחתיו</button>
         <button role="menuitem" disabled={busy || !n.parent_id} onClick={() => { pick(n.id); void loadCands(n.id) }}><i>?</i>מי כתב את השם הזה?</button>
         <button role="menuitem" disabled={busy || !canPending} onClick={() => { setMenu(null); void pending(n.id) }}><i>↺</i>החזר לממתין</button>
+        <button role="menuitem" disabled={busy || !n.parent_id} onClick={() => { setMenu(null); setDlg({ kind: 'rename', id: n.id, name: n.name }) }}><i>✎</i>ערוך שם</button>
       </div>
     )
   })()
@@ -1149,6 +1167,25 @@ export default function NewTreePage() {
     }
     const n = byId.get(dlg.id)
     if (!n) return null
+    if (dlg.kind === 'rename') {
+      const d = idx.desc.get(n.id) ?? 0
+      return (
+        <>
+          <h2 id="dlg-t">עריכת שם · דור {n.generation}</h2>
+          <p className="sub">{d ? `השם יתעדכן בסדר הדורות של כל מי שמתחתיו (${fmt(d)}).` : 'השם יתעדכן בעץ ובכרטסת של המשפחה.'}</p>
+          <div className="field">
+            <label htmlFor="rn">השם המלא</label>
+            <input id="rn" autoFocus maxLength={150} value={dlg.name} disabled={busy}
+              onChange={e => setDlg({ ...dlg, name: e.target.value })}
+              onKeyDown={e => { if (e.key === 'Enter') void saveName() }} />
+          </div>
+          <div className="foot">
+            <button className="btn pri" disabled={busy || dlg.name.trim().length < 2 || dlg.name.trim() === n.name} onClick={() => void saveName()}>{busy ? 'שומר…' : 'שמור שם'}</button>
+            <button className="btn" disabled={busy} onClick={() => setDlg(null)}>ביטול</button>
+          </div>
+        </>
+      )
+    }
     if (dlg.kind === 'reject') {
       const d = idx.desc.get(n.id) ?? 0
       const f = idx.famT.get(n.id) ?? 0

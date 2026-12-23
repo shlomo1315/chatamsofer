@@ -207,7 +207,8 @@ export async function PATCH(request: NextRequest) {
   const updates: Record<string, unknown> = {}
   if (name !== undefined) {
     if (!name.trim()) return NextResponse.json({ error: 'שם חובה' }, { status: 400 })
-    updates.name = name.trim()
+    if (name.trim().length > 150) return NextResponse.json({ error: 'השם ארוך מדי (עד 150 תווים)' }, { status: 400 })
+    updates.name = name.trim().replace(/\s+/g, ' ')
   }
   if (relation !== undefined) {
     if (relation != null && !['son', 'son_in_law'].includes(relation)) {
@@ -280,11 +281,22 @@ export async function PATCH(request: NextRequest) {
     }
   }
 
+  // השם הקודם נשמר ביומן: שינוי שם של דור משותף משנה את השרשרת של כל מי שתחתיו.
+  const prevName = updates.name !== undefined
+    ? ((await admin.from('lineage_nodes').select('name').eq('id', id).maybeSingle()).data as { name?: string } | null)?.name ?? null
+    : null
+
   const { data, error } = Object.keys(updates).length
     ? await admin.from('lineage_nodes').update(updates).eq('id', id).select().single()
     : await admin.from('lineage_nodes').select().eq('id', id).single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (updates.name !== undefined && prevName !== updates.name) {
+    await logActivity(admin, {
+      userId: staff.userId, action: 'lineage_node_renamed', entityType: 'lineage_node', entityId: id,
+      details: { from: prevName, to: updates.name },
+    }).catch(() => {})
+  }
 
   // ── דחיית מפל בעץ בלבד ──
   // צומת שנדחה מפיל אוטומטית את כל צאצאיו לדחייה — לא ייתכן שדור נדחה ודור אחריו
@@ -341,7 +353,7 @@ export async function PATCH(request: NextRequest) {
 
   // עריכת צומת (שם, הורה, סטטוס): הקובץ עוקב, מטמונים, שחרור וסיבות.
   const after = await afterLineageChange(admin, { userId: staff.userId, source: 'lineage_node_edit', snapshot, resyncIds: [id] })
-  return NextResponse.json({ node: data, approvedBeneficiaries: 0, rejectedBeneficiaries: 0, released: after.released })
+  return NextResponse.json({ node: data, approvedBeneficiaries: 0, rejectedBeneficiaries: 0, released: after.released, unrejected: after.unrejected })
 }
 
 export async function DELETE(request: NextRequest) {
