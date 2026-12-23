@@ -35,7 +35,7 @@ export const bodyFileUrl = (id: string, filename: string) => `${SITE}/api/gilyon
 /** האלמנט שנכנס לעורך. */
 export function bodyFileHtml(id: string, name: string): string {
   const label = bodyFileName(name, id).replace(/\.[^.]+$/, '')
-  return `<p style="text-align:center"><a href="${escAttr(bodyFileUrl(id, bodyFileName(name, id)))}" data-file="${id}" style="display:inline-block;background-color:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:12px 24px;border-radius:10px;font-weight:bold;text-decoration:none;">${escAttr(label)}</a></p><p><br></p>`
+  return `<p style="text-align:center"><a href="${escAttr(bodyFileUrl(id, bodyFileName(name, id)))}" data-file="${id}" style="display:block;margin:8px 0 14px;text-align:center;background-color:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:12px 24px;border-radius:10px;font-weight:bold;text-decoration:none;">${escAttr(label)}</a></p><p><br></p>`
 }
 
 const FILE_LINK_RE = /<a\b[^>]*\bdata-file="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi
