@@ -17,6 +17,7 @@ vi.mock('@/lib/apiAuth', () => ({
 }))
 
 import { GET } from '@/app/api/gilyonot/d/[token]/route'
+import { testDownloadUrl } from '@/lib/gilyonotTracking'
 import { issueEmail } from '@/lib/gilyonotSender'
 
 const ctx = (token: string) => ({ params: Promise.resolve({ token }) })
@@ -33,6 +34,15 @@ describe('קישור הורדה', () => {
     expect(cd).not.toMatch(/filename="[^"]*%/)
     expect(await res.text()).toBe('%PDF-1.4')
     expect(tracked).toEqual([{ token: TOKEN, kind: 'download' }])
+  })
+
+  it('מייל ניסיון: הקישור החתום מוריד בלי להירשם, וחתימה של גיליון אחר נדחית', async () => {
+    process.env.OTP_NONCE_SECRET = 'k'
+    const url = testDownloadUrl(TOKEN)
+    expect((await GET(new Request(url), ctx('test'))).status).toBe(200)
+    expect((await GET(new Request(url.replace(TOKEN, TOKEN.replace('3c', '4c'))), ctx('test'))).status).toBe(404)
+    expect((await GET(new Request('http://x'), ctx('test'))).status).toBe(404)
+    expect(tracked).toHaveLength(0)
   })
 
   it('טוקן לא תקין או לא מוכר: 404 ובלי הפניה', async () => {

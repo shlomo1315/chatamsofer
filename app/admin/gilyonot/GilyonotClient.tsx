@@ -1,6 +1,6 @@
 'use client'
 
-import { gilyonFileName } from '@/lib/gilyonotFileName'
+import { gilyonFileName, parashaLabel } from '@/lib/gilyonotFileName'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -561,7 +561,7 @@ function Issues({ rows, lists, activeCount, defaultParasha, canAdd, canEdit, can
                   return (
                     <tr key={r.id} onClick={() => setOpenId(r.id)} className={`cursor-pointer transition-colors ${r.id === openId ? 'bg-[#2563eb]/[0.03]' : 'hover:bg-slate-50/60'}`}>
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900">פרשת {r.parasha}</p>
+                        <p className="font-semibold text-slate-900">{parashaLabel(r.parasha)}</p>
                         <p className="text-xs text-slate-500">{r.title}</p>
                       </td>
                       <td className="px-4 py-3">
@@ -781,7 +781,7 @@ function IssueDetail({ issue, lists, canEdit, canDelete, onClose }: { issue: Iss
       <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-900">פרשת {issue.parasha}</h2>
+            <h2 className="text-lg font-bold text-slate-900">{parashaLabel(issue.parasha)}</h2>
             <Badge tone={STATUS[issue.status].tone} dot>{STATUS[issue.status].label}</Badge>
           </div>
           <p className="mt-1 text-sm text-slate-600"><span className="text-slate-500">נושא:</span> {issue.subject}</p>

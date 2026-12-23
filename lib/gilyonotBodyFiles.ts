@@ -1,7 +1,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // קבצים (PDF או Word) שנוספו כאלמנט בגוף מייל הגיליון.
 //
-// האלמנט הוא קישור עם data-file="<uuid>.<סיומת>", והטקסט שלו הוא שם הקובץ.
+// האלמנט הוא קישור עם data-file="<uuid>.<סיומת>". data-name הוא שם הקובץ, והטקסט הוא מה שכתוב על הכפתור.
+// בלי data-name השם נגזר מהטקסט, בלי "לחצו כאן כדי להוריד את".
 // גוף המייל הוא מקור האמת היחיד: כל קובץ שמופיע בו גם מצורף למייל בשם שנכתב,
 // ומחיקת האלמנט מהעורך מסירה את הצרופה. לכן אין צורך בעמודה נוספת במסד.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -32,20 +33,30 @@ export function bodyFileName(name: string, id: string): string {
 /** קישור הורדה ציבורי: הנמען פותח אותו מהמייל בלי התחברות. */
 export const bodyFileUrl = (id: string, filename: string) => `${SITE}/api/gilyonot/f/${id}?n=${encodeURIComponent(filename)}`
 
-/** האלמנט שנכנס לעורך. */
-export function bodyFileHtml(id: string, name: string): string {
-  const label = bodyFileName(name, id).replace(/\.[^.]+$/, '')
-  return `<p style="text-align:center"><a href="${escAttr(bodyFileUrl(id, bodyFileName(name, id)))}" data-file="${id}" style="display:block;margin:8px 0 14px;text-align:center;background-color:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:12px 24px;border-radius:10px;font-weight:bold;text-decoration:none;">${escAttr(label)}</a></p><p><br></p>`
+/** שם קובץ מתוך טקסט הכפתור: "לחצו כאן כדי להוריד את הכתבה" ⇒ "הכתבה". */
+export function nameFromLabel(label: string): string {
+  const text = label.replace(/\s+/g, ' ').trim()
+  return text.replace(/^(נא )?(לחצו|לחץ|ללחוץ) (כאן|פה)[\s,:-]*/, '').replace(/^(כדי )?(להוריד( את)?|להורדת|להורדה)(?=\s|$)[\s:-]*/, '').trim() || text
+}
+
+/** האלמנט שנכנס לעורך. label = מה שכתוב על הכפתור; בלעדיו כתוב עליו שם הקובץ. */
+export function bodyFileHtml(id: string, name: string, label = ''): string {
+  const fileName = bodyFileName(name, id).replace(/\.[^.]+$/, '')
+  return `<p style="text-align:center"><a href="${escAttr(bodyFileUrl(id, bodyFileName(name, id)))}" data-file="${id}" data-name="${escAttr(fileName)}" style="display:block;margin:8px 0 14px;text-align:center;background-color:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:12px 24px;border-radius:10px;font-weight:bold;text-decoration:none;">${escAttr(label.trim() || fileName)}</a></p><p><br></p>`
 }
 
 const FILE_LINK_RE = /<a\b[^>]*\bdata-file="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi
 
+/** שם הקובץ של אלמנט: מה שנכתב בשדה השם, ובלעדיו לפי הטקסט. */
+const elementFileName = (tag: string, inner: string, id: string) =>
+  bodyFileName(toText(/^<a\b[^>]*\sdata-name="([^"]*)"/i.exec(tag)?.[1] ?? '').trim() || nameFromLabel(toText(inner)), id)
+
 /** הקבצים שבגוף המייל, לפי הסדר. קובץ שמופיע פעמיים מצורף פעם אחת. */
 export function bodyFiles(html: string | null | undefined): BodyFile[] {
   const out: BodyFile[] = []
-  for (const [, id, inner] of (html ?? '').matchAll(FILE_LINK_RE)) {
+  for (const [tag, id, inner] of (html ?? '').matchAll(FILE_LINK_RE)) {
     if (!BODY_FILE_ID_RE.test(id) || out.some(f => f.id === id)) continue
-    out.push({ id, path: `${BODY_FILES_DIR}${id}`, filename: bodyFileName(toText(inner), id) })
+    out.push({ id, path: `${BODY_FILES_DIR}${id}`, filename: elementFileName(tag, inner, id) })
   }
   return out
 }
@@ -55,7 +66,7 @@ export function syncBodyFileLinks(html: string): string {
   return html.replace(FILE_LINK_RE, (m, id: string, inner: string) => {
     if (!BODY_FILE_ID_RE.test(id)) return m
     const text = toText(inner).trim()
-    const href = escAttr(bodyFileUrl(id, bodyFileName(text, id)))
+    const href = escAttr(bodyFileUrl(id, elementFileName(m, inner, id)))
     const open = m.slice(0, m.indexOf('>') + 1).replace(/\shref="[^"]*"/i, '').replace(/^<a\b/i, () => `<a href="${href}"`)
     return `${open}${text ? inner : DEFAULT_NAME}</a>`
   })

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { attachmentDisposition, gilyonFileName } from '@/lib/gilyonotFileName'
 import { getServiceClient } from '@/lib/apiAuth'
+import { verifyGilyonClick } from '@/lib/gilyonotTracking'
 import { recordGilyonEvent } from '@/lib/gilyonotTrackEvent'
 
 // קישור ההורדה שבמייל. רושם הורדה לנמען (וגם פתיחה, אם הפיקסל נחסם),
@@ -19,12 +20,15 @@ function notFound() {
 
 export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
-  if (!UUID_RE.test(token)) return notFound()
+  // מייל ניסיון (testDownloadUrl): הגיליון לפי מזהה חתום, בלי רישום הורדה
+  const q = new URL(request.url).searchParams
+  const testId = token === 'test' && UUID_RE.test(q.get('i') ?? '') && verifyGilyonClick('test', q.get('i')!, q.get('s') ?? '') ? q.get('i') : null
+  if (!testId && !UUID_RE.test(token)) return notFound()
   const db = getServiceClient()
   if (!db) return notFound()
 
   // סורק אבטחה שמוריד את הקובץ מקבל אותו, אבל לא נספר כהורדה ולא כפתיחה: lib/gilyonotTrackEvent.ts
-  const issueId = await recordGilyonEvent(db, { token, kind: 'download', ua: request.headers.get('user-agent'), method: request.method }).catch(() => null)
+  const issueId = testId ?? await recordGilyonEvent(db, { token, kind: 'download', ua: request.headers.get('user-agent'), method: request.method }).catch(() => null)
   if (!issueId) return notFound()
 
   const { data: issue } = await db.from('gilyonot_issues').select('file_path, file_name, title, parasha').eq('id', issueId).maybeSingle()

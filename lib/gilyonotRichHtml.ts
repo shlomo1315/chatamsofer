@@ -69,12 +69,12 @@ const transformTags: Record<string, string | sanitizeHtml.Transformer> = Object.
   Object.keys(DEFAULT_STYLE).filter(t => t !== 'a').map(t => [t, withDefault(t)]),
 )
 transformTags.a = (tagName, attribs) => {
-  const { 'data-file': file, ...rest } = attribs
+  const { 'data-file': file, 'data-name': name, ...rest } = attribs
   return {
     tagName,
     attribs: {
       ...rest, style: mergeStyle(DEFAULT_STYLE.a, attribs.style), target: '_blank', rel: 'noopener',
-      ...(file && BODY_FILE_ID_RE.test(file) ? { 'data-file': file } : {}),
+      ...(file && BODY_FILE_ID_RE.test(file) ? { 'data-file': file, ...(name?.trim() ? { 'data-name': name.trim().slice(0, 100) } : {}) } : {}),
     },
   }
 }
@@ -88,7 +88,7 @@ export function sanitizeMailHtml(html: unknown): string {
       'ul', 'ol', 'li', 'a', 'img', 'hr', 'blockquote', 'table', 'tbody', 'tr', 'td'],
     allowedAttributes: {
       '*': ['style', 'dir', 'align'],
-      a: ['href', 'target', 'rel', 'data-btn', 'data-file'],
+      a: ['href', 'target', 'rel', 'data-btn', 'data-file', 'data-name'],
       img: ['src', 'alt', 'width', 'height'],
       td: ['colspan', 'width'],
       table: ['width', 'cellpadding', 'cellspacing', 'role'],
