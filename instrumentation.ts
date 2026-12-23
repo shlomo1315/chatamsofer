@@ -68,6 +68,10 @@ export async function register() {
         // 🔴 (03.12) סדר דורות קצר מ-7 שיושב ב"ממתין" → בדיקה מעמיקה. ראו lib/shortChainToDeepReview.
         const { runShortChainToDeepReview } = await import('@/lib/shortChainToDeepReview')
         await runShortChainToDeepReview(db, { source: 'hourly' })
+        // 🔴 (23.12) נדחתה אוטומטית ואין יותר דור נדחה מעליה → יוצאת מ"נדחה". ראו lib/autoRejectRelease.
+        const { releaseAutoRejected } = await import('@/lib/autoRejectRelease')
+        const un = await releaseAutoRejected(db, { source: 'hourly' })
+        if (un.nodes || un.families) console.log(`[auto-reject-release] ${un.nodes} דורות, ${un.families} משפחות`)
       } catch (err) { console.error('[ref-heal] tick failed', err) }
     }
     setTimeout(() => { void tickRefHeal(); setInterval(() => { void tickRefHeal() }, HOURLY_MS) }, INITIAL_DELAY_MS)

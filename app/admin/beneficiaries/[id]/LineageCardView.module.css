@@ -147,8 +147,11 @@
 .dlg p{margin:0;font-size:13.5px;color:#5E5848}
 .dlg label{font-size:13px;font-weight:700}
 .dlg textarea{min-height:84px;border:1px solid #DCD3C1;border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;resize:vertical}
-.dlg textarea:focus{outline:2px solid #14213D;outline-offset:1px}
+.dlg input{border:1px solid #DCD3C1;border-radius:10px;padding:9px 10px;font:inherit;font-size:15px}
+.dlg input:focus,.dlg textarea:focus{outline:2px solid #14213D;outline-offset:1px}
 .dlgFoot{display:flex;gap:8px;justify-content:flex-start}
+.dlg .okBtn{--ok:#2E7048}
+.dlg .okBtn:disabled{opacity:.5;cursor:default}
 .dlg .ghost{--line2:#DCD3C1;--navy:#14213D}
 .dng{background:#B0352B;border:1px solid #B0352B;color:#fff;border-radius:999px;padding:6px 16px;font-size:13px;font-weight:800}
 .dng:disabled{opacity:.5;cursor:default}

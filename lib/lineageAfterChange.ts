@@ -10,7 +10,8 @@
 //      הקובץ שלו עוברת לשם של הצומת שנשאר. (ההתאמה לקובץ היא לפי שם+דור+אב.)
 //   2. שרשראות הדורות השמורות בכרטסות שמתחת לצמתים שהשתנו מתרעננות.
 //   3. כל המטמונים מתנקים (העץ, הקובץ, מסך "המאושרים בעץ").
-//   4. שחרור מבדיקה מעמיקה + חישוב הסיבות מחדש, והתשובה מחכה לזה.
+//   4. (23.12) משפחה שנדחתה אוטומטית ואין יותר דור נדחה מעליה יוצאת מ"נדחה".
+//   5. שחרור מבדיקה מעמיקה + חישוב הסיבות מחדש, והתשובה מחכה לזה.
 //
 // ⚠️ best-effort: כשל כאן נרשם ללוג ואינו מפיל את הפעולה שכבר בוצעה.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -24,6 +25,7 @@ import {
 import { buildApprovedRefTree, invalidateApprovedRef } from './lineageApprovedRef'
 import { invalidateLineageCache, NODE_SELECT, resyncSubtree, type TreeNodeRow } from './lineageSync'
 import { autoReleaseDeepReview } from './deepReviewAutoRelease'
+import { releaseAutoRejected } from './autoRejectRelease'
 import { logActivity } from './activityLog'
 
 /** צומת → מפתח שורת הקובץ שהוא תופס, לכל צומת בדורות 2–5 שבקובץ. */
@@ -120,7 +122,7 @@ export function invalidateAllLineageCaches(): void {
   bumpApprovedTreeCache()
 }
 
-export interface AfterChangeResult { refFollowed: number; chainsResynced: number; released: number; reasonsUpdated: number }
+export interface AfterChangeResult { refFollowed: number; chainsResynced: number; released: number; reasonsUpdated: number; unrejected: number }
 
 /**
  * לקרוא בסוף *כל* פעולה שמשנה את העץ: אישור, החזרה לממתין, דחייה, עריכת שם,
@@ -141,7 +143,7 @@ export async function afterLineageChange(
     resyncIds?: string[]
   },
 ): Promise<AfterChangeResult> {
-  const res: AfterChangeResult = { refFollowed: 0, chainsResynced: 0, released: 0, reasonsUpdated: 0 }
+  const res: AfterChangeResult = { refFollowed: 0, chainsResynced: 0, released: 0, reasonsUpdated: 0, unrejected: 0 }
   invalidateAllLineageCaches()
 
   let mergedInto = opts.mergedInto ?? {}
@@ -183,7 +185,8 @@ export async function afterLineageChange(
     } catch (e) { console.error('[lineageAfterChange] resync:', e) }
   }
 
-  // ── 3+4) מטמונים, שחרור וסיבות ──
+  // ── 3–5) מטמונים, יציאה מדחייה אוטומטית, שחרור וסיבות ──
+  res.unrejected = (await releaseAutoRejected(db, { userId: opts.userId ?? null, source: opts.source })).families
   invalidateAllLineageCaches()
   const rel = await autoReleaseDeepReview(db, { userId: opts.userId ?? null, source: opts.source, refreshReasons: true })
   res.released = rel.released
