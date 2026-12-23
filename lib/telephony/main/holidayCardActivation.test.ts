@@ -162,3 +162,29 @@ describe('הפעלת כרטיס בקו החגים', () => {
     expect(data.loadCard).toHaveBeenCalled()
   })
 })
+
+describe('🔴 סולמית שנשארה מההקשה הקודמת (SKIP) אינה ניסיון', () => {
+  const base = { menu_pick: '1', act_id: ID }
+  it('ת"ז ואחריה סולמית: שאלת הכרטיס חוזרת, בלי "מספר כרטיס שגוי"', async () => {
+    const r = await call({ ...base, crd_num: 'SKIP' })
+    expect(r.body).toMatchObject({ name: 'crd_num2' })
+    expect(text(r)).not.toContain('מספר כרטיס שגוי')
+  })
+  it('אחרי הסולמית הכרטיס משויך כרגיל', async () => {
+    cards.linkHolidayCard.mockResolvedValue({ ok: true, linked: true })
+    data.loadCard.mockResolvedValue({ outcomes: [{ ok: true }] })
+    expect((await call({ ...base, crd_num: 'SKIP', crd_num2: CARD })).body).toMatchObject({ name: 'crd_ok2' })
+    expect(text(await call({ ...base, crd_num: 'SKIP', crd_num2: CARD, crd_ok2: '1' }))).toContain('הכרטיס חובר ונטען')
+  })
+  it('נשארים 3 ניסיונות אמיתיים לכרטיס', async () => {
+    const two = { ...base, crd_num: 'SKIP', crd_num2: '1', crd_num3: '2' }
+    expect((await call(two)).body).toMatchObject({ name: 'crd_num4' })
+    expect(text(await call({ ...two, crd_num4: '3' }))).not.toContain('crd_num5')
+  })
+  it('ת"ז שגויה ואחריה סולמית: ההודעה נשמעת שוב והניסיון לא נשרף', async () => {
+    const r = await call({ menu_pick: '1', act_id: '999999998', act_id2: 'SKIP' })
+    expect(r.body).toMatchObject({ name: 'act_id3' })
+    expect(text(r)).toContain('הזהות אינה על המספר')
+    expect((await call({ menu_pick: '1', act_id: '999999998', act_id2: 'SKIP', act_id3: ID })).body).toMatchObject({ name: 'crd_num' })
+  })
+})
