@@ -1,3 +1,4 @@
+import { processState } from './processState'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from './fetchAllRows'
 
@@ -46,9 +47,19 @@ export const NODE_SELECT = 'id, name, parent_id, generation, status, relation, i
 // ייבוא) חייב לפסול אותו מיד: בלי זה, אישור יחוס בכרטסת צאצא לא היה מופיע
 // בכרטסת הלידה עד שהמטמון פג — הצ'יפים היו נשארים כתום למרות שהעץ כבר כחול.
 // ─────────────────────────────────────────────────────────────────────────────
-let _lineageCacheVersion = 0
-export function invalidateLineageCache(): void { _lineageCacheVersion++; _treeCache = null }
-export function lineageCacheVersion(): number { return _lineageCacheVersion }
+// 🔴 (23.12) המצב משותף לכל התהליך ולא למודול: ראו lib/processState.
+const cache = processState('lineageTree', () => ({
+  version: 0,
+  /** עולה רק בפסילה מלאה: טעינה שהתחילה לפניה לא נשמרת ולא מוגשת. */
+  epoch: 0,
+  tree: null as { at: number; version: number; rows: TreeNodeRow[] } | null,
+  // שליפה שכבר רצה — כדי ששתי בקשות במקביל לא יסרקו את העץ פעמיים (single-flight).
+  inflight: null as { epoch: number; promise: Promise<TreeNodeRow[]> } | null,
+}))
+export function invalidateLineageCache(): void { cache.version++; cache.epoch++; cache.tree = null }
+/** פסילה רכה (רישום ציבורי): העותק הקיים מוגש מיד ומתרענן ברקע, כדי שגל רישום לא יאט את הניהול. */
+export function touchLineageCache(): void { cache.version++ }
+export function lineageCacheVersion(): number { return cache.version }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // מטמון משותף של *כל* עץ הדורות בזיכרון השרת.
@@ -62,12 +73,9 @@ export function lineageCacheVersion(): number { return _lineageCacheVersion }
 // שים לב: המטמון משותף בין בקשות באותו תהליך; ריבוי מכונות/עובדים → כל אחד
 // מטמון משלו, וזה תקין — TTL קצר וה-version מגבילים את חלון אי-העקביות.
 // ─────────────────────────────────────────────────────────────────────────────
-let _treeCache: { at: number; version: number; rows: TreeNodeRow[] } | null = null
 const TREE_CACHE_TTL_MS = 60_000
 // גיל מרבי להגשת עותק *מיושן* בזמן רענון ברקע. מעבר לו ממתינים לשליפה אמיתית.
 const TREE_STALE_MAX_MS = 10 * 60_000
-// שליפה שכבר רצה — כדי ששתי בקשות במקביל לא יסרקו את העץ פעמיים (single-flight).
-let _treeInflight: Promise<TreeNodeRow[]> | null = null
 
 /**
  * טוען את כל צמתי העץ, עם מטמון. `loader` מבצע את השליפה בפועל (fetchAllRows).
@@ -84,22 +92,24 @@ export async function getCachedLineageTree(
   loader: () => Promise<TreeNodeRow[]>,
 ): Promise<TreeNodeRow[]> {
   const now = Date.now()
-  const fresh = _treeCache && _treeCache.version === _lineageCacheVersion && now - _treeCache.at < TREE_CACHE_TTL_MS
-  if (fresh) return _treeCache!.rows.slice()
+  const hit = cache.tree
+  if (hit && hit.version === cache.version && now - hit.at < TREE_CACHE_TTL_MS) return hit.rows.slice()
 
   const refresh = (): Promise<TreeNodeRow[]> => {
-    if (_treeInflight) return _treeInflight
-    const version = _lineageCacheVersion
-    _treeInflight = loader()
-      .then(rows => { _treeCache = { at: Date.now(), version, rows }; return rows })
-      .finally(() => { _treeInflight = null })
-    return _treeInflight
+    const { version, epoch } = cache
+    // ⚠️ לא מצטרפים לשליפה שהתחילה לפני שינוי בעץ: היא קראה את המצב הישן.
+    if (cache.inflight?.epoch === epoch) return cache.inflight.promise
+    const promise = loader()
+      .then(rows => { if (cache.epoch === epoch) cache.tree = { at: Date.now(), version, rows }; return rows })
+      .finally(() => { if (cache.inflight?.promise === promise) cache.inflight = null })
+    cache.inflight = { epoch, promise }
+    return promise
   }
 
   // עותק מיושן אך שמיש — מגישים אותו מיד ומרעננים ברקע.
-  if (_treeCache && now - _treeCache.at < TREE_STALE_MAX_MS) {
+  if (hit && now - hit.at < TREE_STALE_MAX_MS) {
     void refresh().catch(e => console.error('[lineage] רענון מטמון ברקע נכשל:', e))
-    return _treeCache.rows.slice()
+    return hit.rows.slice()
   }
 
   return (await refresh()).slice()

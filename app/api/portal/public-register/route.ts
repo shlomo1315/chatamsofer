@@ -13,7 +13,7 @@ import { getRegistrationCallText } from '@/lib/registrationCallMessage'
 import { verifyVerifyToken } from '@/lib/verifyToken'
 import { buildDraftLinks } from '@/lib/emailRequestIntake'
 import { normalizeLineageNodeName, lineageIdentityKey } from '@/lib/lineageNameFormat'
-import { invalidateLineageCache } from '@/lib/lineageSync'
+import { touchLineageCache } from '@/lib/lineageSync'
 import { normalizePhone } from '@/lib/phone'
 import { attachOrphanMailToBeneficiary } from '@/lib/legacyMailSync'
 import { getStreets, isKnownCity } from '@/lib/govData'
@@ -690,7 +690,7 @@ export async function handlePublicRegister(request: NextRequest, channel?: Regis
               .contains('lineage_chain', [{ name: nm }])
             if ((count ?? 0) >= AUTO_VERIFY_THRESHOLD) {
               await admin.from('lineage_nodes').update({ status: 'verified' }).eq('name', nm).eq('status', 'pending')
-              invalidateLineageCache()
+              touchLineageCache()
             }
           } catch { /* ספירה/אישור לא חוסמים את הרישום */ }
         }
@@ -725,7 +725,7 @@ export async function handlePublicRegister(request: NextRequest, channel?: Regis
       const { ensureBeneficiaryNode } = await import('@/lib/beneficiaryNode')
       const res = await ensureBeneficiaryNode(admin, fresh)
       if (res.ok && (res.created || res.adopted)) {
-        invalidateLineageCache()
+        touchLineageCache()
         console.log(`[public-register] צומת לנרשם ${res.created ? 'נוצר' : 'אומץ'} · ${res.nodeId}`)
       } else if (!res.ok) {
         console.warn(`[public-register] לא נוצר צומת לנרשם: ${res.reason}`)

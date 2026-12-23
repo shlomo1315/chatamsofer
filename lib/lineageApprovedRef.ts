@@ -9,13 +9,19 @@
 // לכל טעינת כרטסת הייתה מוסיפה סבב מסד מיותר לכל צפייה.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { processState } from './processState'
 import { normalizeName, husbandName } from './lineageChainDiff'
 import { sameName as samePerson, sameNameLoose } from './lineageRefAlign'
 
 /** בודק שם+דור מול הקובץ המאושר. */
 export type ApprovedRefLookup = (name: string, generation: number) => boolean
 
-let _cache: { at: number; keys: Set<string>; rows: { name: string; generation: number }[] } | null = null
+// 🔴 (23.12) משותף לנתיבי ה-API ולדפים — ראו lib/processState.
+const cache = processState('approvedRef', () => ({
+  epoch: 0,
+  flat: null as { at: number; keys: Set<string>; rows: { name: string; generation: number }[] } | null,
+  tree: null as { at: number; lookup: ApprovedRefTreeLookup } | null,
+}))
 const TTL_MS = 5 * 60_000
 
 const keyOf = (name: string, generation: number) => `${normalizeName(name)}|${generation}`
@@ -77,10 +83,11 @@ const lookupOf = (keys: Set<string>, rows: { name: string; generation: number }[
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getApprovedRefLookup(db: any): Promise<ApprovedRefLookup> {
   const now = Date.now()
-  if (_cache && now - _cache.at < TTL_MS) {
+  const epoch = cache.epoch
+  if (cache.flat && now - cache.flat.at < TTL_MS) {
     // ⚠️ אותו בודק בדיוק כמו בנתיב הטעינה — ראו lookupOf. שני עותקים של
     // הכלל היו נפרדים בשקט, ואז הצבע היה תלוי במטמון ולא בנתונים.
-    return lookupOf(_cache.keys, _cache.rows)
+    return lookupOf(cache.flat.keys, cache.flat.rows)
   }
 
   try {
@@ -112,7 +119,7 @@ export async function getApprovedRefLookup(db: any): Promise<ApprovedRefLookup> 
       if (h) keys.add(`h:${h}|${r.generation}`)
     }
     const rows = (data as { name: string; generation: number }[]).map(r => ({ name: r.name, generation: r.generation }))
-    _cache = { at: now, keys, rows }
+    if (cache.epoch === epoch) cache.flat = { at: now, keys, rows }
     return lookupOf(keys, rows)
   } catch (e) {
     console.error('[approvedRef] טעינת הייחוס המאושר נכשלה — לא נחסם דבר:', e)
@@ -121,7 +128,7 @@ export async function getApprovedRefLookup(db: any): Promise<ApprovedRefLookup> 
 }
 
 /** לאיפוס המטמון אחרי עדכון הטבלה. */
-export function invalidateApprovedRef(): void { _cache = null; _treeCache = null }
+export function invalidateApprovedRef(): void { cache.epoch++; cache.flat = null; cache.tree = null }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 🔴 מפתח ההשוואה ה"רופף" — שם הבעל ושם המשפחה בלבד.
@@ -198,8 +205,6 @@ export function buildApprovedRefTree(rows: RefTreeRow[]): ApprovedRefTreeLookup 
   }
 }
 
-let _treeCache: { at: number; lookup: ApprovedRefTreeLookup } | null = null
-
 /**
  * ⚠️ כשל בטעינה (או טבלה ריקה — RLS) מחזיר בודק מתירני: הבורר נופל לסינון
  * לפי התווית בלבד, כמו לפני התיקון, ולא נתקע מול רשימה ריקה לכולם.
@@ -207,12 +212,13 @@ let _treeCache: { at: number; lookup: ApprovedRefTreeLookup } | null = null
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getApprovedRefTree(db: any): Promise<ApprovedRefTreeLookup> {
   const now = Date.now()
-  if (_treeCache && now - _treeCache.at < TTL_MS) return _treeCache.lookup
+  const epoch = cache.epoch
+  if (cache.tree && now - cache.tree.at < TTL_MS) return cache.tree.lookup
   try {
     const { data, error } = await db.from('lineage_approved_ref').select('key, name, generation, parent_key')
     if (error || !Array.isArray(data) || data.length === 0) throw new Error('approved_ref load failed/empty')
     const lookup = buildApprovedRefTree(data as RefTreeRow[])
-    _treeCache = { at: now, lookup }
+    if (cache.epoch === epoch) cache.tree = { at: now, lookup }
     return lookup
   } catch (e) {
     console.error('[approvedRef] טעינת עץ הייחוס המאושר נכשלה — הבורר לפי התווית בלבד:', e)
