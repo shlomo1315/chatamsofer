@@ -886,6 +886,11 @@ Resources:
                           - ByteMatchStatement: {SearchString: /api/admin/gilyonot/, FieldToMatch: {UriPath: {}}, PositionalConstraint: STARTS_WITH, TextTransformations: [{Priority: 0, Type: NONE}]}
                           - ByteMatchStatement: {SearchString: /api/admin/campaigns/, FieldToMatch: {UriPath: {}}, PositionalConstraint: STARTS_WITH, TextTransformations: [{Priority: 0, Type: NONE}]}
                           - ByteMatchStatement: {SearchString: /api/admin/beneficiaries/lineage-fault-notice, FieldToMatch: {UriPath: {}}, PositionalConstraint: STARTS_WITH, TextTransformations: [{Priority: 0, Type: NONE}]}
+                          # העלאת מסמכים: תוכן הקובץ נקרא כטקסט ונחסם בטעות (aws/waf-file-uploads.sh)
+                          - ByteMatchStatement: {SearchString: /api/portal/upload-docs, FieldToMatch: {UriPath: {}}, PositionalConstraint: EXACTLY, TextTransformations: [{Priority: 0, Type: NONE}]}
+                          - ByteMatchStatement: {SearchString: /api/portal/financial-aid-request, FieldToMatch: {UriPath: {}}, PositionalConstraint: EXACTLY, TextTransformations: [{Priority: 0, Type: NONE}]}
+                          - ByteMatchStatement: {SearchString: /api/medical/submit, FieldToMatch: {UriPath: {}}, PositionalConstraint: EXACTLY, TextTransformations: [{Priority: 0, Type: NONE}]}
+                          - ByteMatchStatement: {SearchString: /api/admin/beneficiaries/upload-document, FieldToMatch: {UriPath: {}}, PositionalConstraint: EXACTLY, TextTransformations: [{Priority: 0, Type: NONE}]}
           VisibilityConfig: {SampledRequestsEnabled: true, CloudWatchMetricsEnabled: true, MetricName: xss-body}
         - Name: known-bad-inputs
           Priority: 3
