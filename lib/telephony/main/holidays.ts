@@ -43,9 +43,10 @@ const ID_VARS = ['collect_id', 'collect_id2', 'collect_id3']
 const CONFIRM_VARS = ['collect_confirm', 'collect_confirm2', 'collect_confirm3']
 const ELIG_ID_VARS = ['elg_id', 'elg_id2', 'elg_id3']
 const CENTER_ID_VARS = ['ctr_id', 'ctr_id2', 'ctr_id3']
-const CARD_PICK_ID_VARS = ['crd_pick', 'crd_pick2', 'crd_pick3']
-const CARD_VARS = ['crd_num', 'crd_num2', 'crd_num3']
-const CARD_CONFIRM_VARS = ['crd_ok', 'crd_ok2', 'crd_ok3']
+// שישה שמות לשלושה ניסיונות אמיתיים: סולמית שנשארה (SKIP) תופסת שם משתנה — ראו keyedTries.
+const CARD_PICK_ID_VARS = ['crd_pick', 'crd_pick2', 'crd_pick3', 'crd_pick4', 'crd_pick5', 'crd_pick6']
+const CARD_VARS = ['crd_num', 'crd_num2', 'crd_num3', 'crd_num4', 'crd_num5', 'crd_num6']
+const CARD_CONFIRM_VARS = ['crd_ok', 'crd_ok2', 'crd_ok3', 'crd_ok4', 'crd_ok5', 'crd_ok6']
 const CARD_MIN_DIGITS = 8
 const CARD_MAX_DIGITS = 20
 
@@ -70,6 +71,23 @@ const tapped = (v: unknown) => String(v ?? '').trim()
 function lastAttempt(params: Record<string, string>, vars: string[]): number {
   for (let i = vars.length - 1; i >= 0; i--) if (tapped(params[vars[i]])) return i
   return -1
+}
+
+const MAX_REAL_TRIES = 3
+/**
+ * 🔴 23.12: ת"ז נקלטת מיד בספרה התשיעית, והסולמית שהמתקשר מקיש אחריה מגיעה לשאלה הבאה
+ * כ-SKIP תוך כחצי שנייה. זו לא תשובה: leftover ⇒ שואלים שוב, בלי "שגוי" ובלי לשרוף ניסיון.
+ */
+function keyedTries(params: Record<string, string>, vars: string[]) {
+  const attempt = lastAttempt(params, vars)
+  const real = vars.slice(0, attempt + 1).filter(v => tapped(params[v]) && tapped(params[v]) !== 'SKIP').length
+  const canAsk = attempt + 1 < vars.length
+  return {
+    attempt,
+    first: real === 0,
+    leftover: attempt >= 0 && canAsk && tapped(params[vars[attempt]]) === 'SKIP',
+    hasNext: canAsk && real < MAX_REAL_TRIES,
+  }
 }
 
 type Vars = Record<string, string | TlFile>
@@ -232,7 +250,8 @@ async function cardRoute(k: Kit): Promise<TlResult> {
 
   // זיהוי לפי מספר המתקשר; כמה משפחות על אותו מספר → בחירה לפי ת"ז.
   const candidates = await findMembersByPhone(phone)
-  const pickAttempt = lastAttempt(params, CARD_PICK_ID_VARS)
+  const pick = keyedTries(params, CARD_PICK_ID_VARS)
+  const pickAttempt = pick.attempt
   const typedPick = pickAttempt >= 0 ? digitsOnly(params[CARD_PICK_ID_VARS[pickAttempt]]) : ''
   const resolved = resolveCardFamily(candidates.map(c => ({ id: c.id, id_number: c.id_number })), typedPick)
   const askPick = (name: string, lead: TlFile[]) =>
@@ -242,8 +261,9 @@ async function cardRoute(k: Kit): Promise<TlResult> {
       console.log(`${LOG} callId=${callId} card: phone not registered`)
       return k.end('card_phone_unknown')
     }
-    if (resolved.reason === 'need_id_choice') return askPick(CARD_PICK_ID_VARS[0], [])
-    return pickAttempt + 1 < CARD_PICK_ID_VARS.length
+    if (pick.leftover) return askPick(CARD_PICK_ID_VARS[pickAttempt + 1], pick.first ? [] : k.files('card_id_not_on_phone'))
+    if (resolved.reason === 'need_id_choice' && pickAttempt < 0) return askPick(CARD_PICK_ID_VARS[0], [])
+    return pick.hasNext
       ? askPick(CARD_PICK_ID_VARS[pickAttempt + 1], k.files('card_id_not_on_phone'))
       : k.end('card_id_not_on_phone')
   }
@@ -277,11 +297,14 @@ async function cardForMember(k: Kit, dist: CardDist, ben: Member, firstLead: TlF
 
   const askCard = (name: string, lead: TlFile[]) =>
     askDigits(name, CARD_MAX_DIGITS, [...lead, ...k.files('card_ask')], { min: 1, maskLog: true, post: true })
-  const cAttempt = lastAttempt(params, CARD_VARS)
+  const tries = keyedTries(params, CARD_VARS)
+  const cAttempt = tries.attempt
   if (cAttempt < 0) return askCard(CARD_VARS[0], firstLead)
 
+  if (tries.leftover) return askCard(CARD_VARS[cAttempt + 1], tries.first ? firstLead : k.files('card_invalid'))
+
   const card = digitsOnly(params[CARD_VARS[cAttempt]])
-  const hasNext = cAttempt + 1 < CARD_VARS.length
+  const hasNext = tries.hasNext
   if (card.length < CARD_MIN_DIGITS) {
     return hasNext ? askCard(CARD_VARS[cAttempt + 1], k.files('card_invalid')) : k.end('card_invalid')
   }
@@ -543,7 +566,7 @@ async function entryGate(k: Kit): Promise<{ reply: TlResult } | { lead: TlFile[]
   }
 }
 
-const ACT_ID_VARS = ['act_id', 'act_id2', 'act_id3']
+const ACT_ID_VARS = ['act_id', 'act_id2', 'act_id3', 'act_id4', 'act_id5', 'act_id6']
 
 /**
  * הפעלת כרטיס וטעינתו: טלפון רשום + ת"ז תואמת, ורק אז בקשת כרטיס נדרשים, שיוך וטעינה
@@ -560,17 +583,19 @@ async function activateCard(k: Kit, live: LiveDistribution): Promise<TlResult> {
     console.log(`${LOG} callId=${callId} activation: phone not registered`)
     return k.end('card_phone_unknown')
   }
-  const attempt = lastAttempt(params, ACT_ID_VARS)
+  const tries = keyedTries(params, ACT_ID_VARS)
+  const attempt = tries.attempt
   // 🔴 06.12 (שלמה): "של הבעל או של האשה" רק כשכל המשפחות על המספר נשואות; אחרת נוסח כללי.
   const askKey = candidates.every(c => asksParentBirth(c)) ? 'activation_ask_id' : 'activation_ask_id_single'
   const ask = (name: string, lead: TlFile[]) =>
     askDigits(name, ID_DIGITS, [...lead, ...k.files(askKey)], { min: 1, maskLog: true, post: true })
   if (attempt < 0) return ask(ACT_ID_VARS[0], [])
+  if (tries.leftover) return ask(ACT_ID_VARS[attempt + 1], tries.first ? [] : k.files('card_id_not_on_phone'))
 
   const match = matchFamilyByPhoneAndId(candidates, digitsOnly(params[ACT_ID_VARS[attempt]]))
   if (!match.ok) {
     console.log(`${LOG} callId=${callId} activation: id not on phone (attempt ${attempt + 1})`)
-    return attempt + 1 < ACT_ID_VARS.length ? ask(ACT_ID_VARS[attempt + 1], k.files('card_id_not_on_phone')) : k.end('card_id_not_on_phone')
+    return tries.hasNext ? ask(ACT_ID_VARS[attempt + 1], k.files('card_id_not_on_phone')) : k.end('card_id_not_on_phone')
   }
   const ben = candidates.find(c => c.id === match.familyId)
   if (!ben) return k.end('failed')
