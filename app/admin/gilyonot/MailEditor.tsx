@@ -7,11 +7,12 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  AlignCenter, AlignLeft, AlignRight, Baseline, Bold, Check, Code2, Eraser, Highlighter, ImagePlus, Italic, LayoutTemplate,
+  AlignCenter, AlignLeft, AlignRight, Baseline, Bold, Check, Code2, Eraser, FileText, Highlighter, ImagePlus, Italic, LayoutTemplate,
   Link2, List, ListOrdered, Loader2, Minus, Monitor, MousePointerClick, Palette, PilcrowRight, Redo2, RotateCcw, Save,
   Smartphone, Strikethrough, Trash2, Underline, Undo2, Unlink, X, Heading1, Heading2, Heading3, Quote, Type,
 } from 'lucide-react'
 import { HEADING_SNIPPETS, TEXT_SNIPPETS, copyName, imageHtml, isBlankHtml, isNewIssue, pickDefaultTemplate, templateBodyForIssue, type Snippet } from '@/lib/gilyonotDefaultTemplate'
+import { BODY_FILE_ACCEPT, BODY_FILE_MAX_MB, bodyFileHtml, bodyFiles } from '@/lib/gilyonotBodyFiles'
 import { refreshHeichalotMonth } from '@/lib/gilyonotHeichalot'
 import { DEFAULT_DESIGN, normalizeDesign, SYSTEM_BLUE, type MailDesign } from '@/lib/gilyonotDesign'
 import { alignBlocks, lineHeightBlocks, type Align } from '@/lib/gilyonotAlign'
@@ -92,12 +93,14 @@ export interface MailEditorOptions {
   autoTemplate?: boolean
   /** האפשרות "כפתור להורדת הגיליון" (רק לגיליון השבועי) */
   showDownloadOption?: boolean
+  /** האלמנט "קובץ מצורף" (לניוזלטר יש כרטיס קבצים משלו) */
+  showFileElement?: boolean
   titleHint?: string
   subHint?: string
 }
 
 export default function MailEditor({ base, issue, saveRef, options = {} }: { base: string; issue: IssueView; saveRef: MutableRefObject<(() => Promise<void>) | null>; options?: MailEditorOptions }) {
-  const { uploadUrl = '/api/admin/gilyonot/upload', autoTemplate = true, showDownloadOption = true, titleHint = 'ריק = שם הגיליון', subHint = 'ריק = הפרשה' } = options
+  const { uploadUrl = '/api/admin/gilyonot/upload', autoTemplate = true, showDownloadOption = true, showFileElement = true, titleHint = 'ריק = שם הגיליון', subHint = 'ריק = הפרשה' } = options
   const router = useRouter()
   const ed = useRef<HTMLDivElement>(null)
   const range = useRef<Range | null>(null)
@@ -118,6 +121,10 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
   const [linkUrl, setLinkUrl] = useState('')
   const [imgUrl, setImgUrl] = useState('')
   const [uploading, setUploading] = useState(false)
+  const docRef = useRef<HTMLInputElement>(null)
+  const [doc, setDoc] = useState<File | null>(null)
+  const [docName, setDocName] = useState('')
+  const [docBusy, setDocBusy] = useState(false)
   const [gallery, setGallery] = useState<string[]>([])
   const [picked, setPicked] = useState<HTMLElement | null>(null)
   const [, bump] = useState(0)
@@ -287,7 +294,8 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
     try {
       const d = await call('/api/admin/gilyonot/templates', jsonInit('POST', { id, name, subject: subjectRef.current, body_html: ed.current?.innerHTML ?? htmlRef.current, design: designRef.current }))
       const t = d.template as Template
-      setTemplates(list => [t, ...list.filter(x => x.id !== t.id)]); setTplId(t.id); setErr(''); setTplMsg(okText)
+      setTemplates(list => [t, ...list.filter(x => x.id !== t.id)]); setTplId(t.id); setErr('')
+      setTplMsg(bodyFiles(ed.current?.innerHTML ?? htmlRef.current).length ? `${okText}. הקבצים המצורפים נשארו רק בגיליון הזה ולא נשמרו בתבנית.` : okText)
     } catch (e) { setErr(e instanceof Error ? e.message : 'שמירת התבנית נכשלה') }
     finally { setTplBusy(false) }
   }
@@ -362,24 +370,45 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
     } catch (e) { setErr(e instanceof Error ? e.message : 'העלאת התמונה נכשלה') }
     finally { setUploading(false); if (fileRef.current) fileRef.current.value = '' }
   }
+  // קובץ PDF או Word: נבחר, מקבל שם, ורק אז עולה ונכנס לגוף המייל. כל קובץ שבגוף גם מצורף למייל.
+  function pickDoc(f: File) {
+    setErr('')
+    if (!/\.(pdf|docx?)$/i.test(f.name)) { setErr('אפשר לצרף רק קובץ PDF או Word'); return }
+    if (f.size > BODY_FILE_MAX_MB * 1024 * 1024) { setErr(`הקובץ גדול מדי (עד ${BODY_FILE_MAX_MB}MB)`); return }
+    setDoc(f); setDocName(f.name.replace(/\.[^.]+$/, ''))
+  }
+  async function addDoc() {
+    if (!doc || !docName.trim() || docBusy) return
+    setDocBusy(true); setErr('')
+    try {
+      const fd = new FormData()
+      fd.set('file', doc)
+      const d = await call(`${base}/attach`, { method: 'POST', body: fd })
+      insert(bodyFileHtml(String(d.id), docName))
+      setDoc(null); setDocName('')
+    } catch (e) { setErr(e instanceof Error ? e.message : 'העלאת הקובץ נכשלה') }
+    finally { setDocBusy(false) }
+  }
   const imageFiles = (list: FileList | null | undefined) => Array.from(list ?? []).filter(f => f.type.startsWith('image/'))
 
   // גרירה לעורך: אלמנט מהפאנל או קובץ תמונה מהמחשב, נכנסים במקום שבו שחררו.
   function onDrop(e: React.DragEvent) {
     const snippet = e.dataTransfer.getData('application/x-gilyon-snippet')
     const files = imageFiles(e.dataTransfer.files)
-    if (!snippet && !files.length) return
+    const dropped = showFileElement ? Array.from(e.dataTransfer.files).find(f => /\.(pdf|docx?)$/i.test(f.name)) : undefined
+    if (!snippet && !files.length && !dropped) return
     e.preventDefault()
     const pos = (document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null }).caretRangeFromPoint?.(e.clientX, e.clientY)
     if (pos && ed.current?.contains(pos.startContainer)) range.current = pos
     if (snippet) insert(snippet)
-    else upload(files)
+    else if (files.length) upload(files)
+    else if (dropped) pickDoc(dropped)
   }
 
   // ── אלמנט שנבחר בלחיצה (קישור, כפתור או תמונה) ──
   const edit = (fn: (el: HTMLElement) => void) => { if (picked) { fn(picked); bump(n => n + 1); sync() } }
   const removePicked = () => edit(el => {
-    if (el.tagName === 'A' && !el.dataset.btn) el.replaceWith(document.createTextNode(el.textContent ?? ''))
+    if (el.tagName === 'A' && !el.dataset.btn && !el.dataset.file) el.replaceWith(document.createTextNode(el.textContent ?? ''))
     else {
       const parent = el.parentElement
       el.remove()
@@ -406,6 +435,7 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
 
   const set = <K extends keyof MailDesign>(k: K, v: MailDesign[K]) => setDesign(d => ({ ...d, [k]: v }))
   const isBtn = picked?.tagName === 'A' && !!picked.dataset.btn
+  const isFile = picked?.tagName === 'A' && !!picked.dataset.file
   const status = { saved: 'נשמר', dirty: 'יש שינויים', saving: 'שומר...', error: 'השמירה נכשלה' }[state]
 
   return (
@@ -473,6 +503,25 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
                 </div>
               )}
             </PanelGroup>
+
+            {showFileElement && <PanelGroup title="קובץ מצורף">
+              <button type="button" disabled={docBusy} onClick={() => docRef.current?.click()} className="flex min-h-9 w-full items-center gap-2 rounded-lg bg-white px-2.5 text-sm text-slate-700 ring-1 ring-slate-200 hover:ring-[#2563eb]/40 disabled:opacity-50"><FileText className="h-4 w-4 text-slate-500" aria-hidden />קובץ PDF או Word</button>
+              <input ref={docRef} type="file" accept={BODY_FILE_ACCEPT} className="sr-only" tabIndex={-1} aria-hidden
+                onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) pickDoc(f) }} />
+              {doc ? (
+                <div className="space-y-2 rounded-lg bg-white p-2.5 ring-1 ring-[#2563eb]/30">
+                  <p className="break-all text-xs text-slate-500"><bdi>{doc.name}</bdi></p>
+                  <Field label="שם הקובץ במייל">
+                    <input autoFocus className={`${input} py-1.5`} value={docName} maxLength={100} disabled={docBusy} onChange={e => setDocName(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addDoc() } }} />
+                  </Field>
+                  <button type="button" className={`${btnPrimary} w-full py-1.5`} disabled={docBusy || !docName.trim()} onClick={addDoc}>
+                    {docBusy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}{docBusy ? 'מעלה...' : 'הוספה למייל'}
+                  </button>
+                  <button type="button" className={`${btnGhost} w-full py-1.5`} disabled={docBusy} onClick={() => setDoc(null)}>ביטול</button>
+                </div>
+              ) : <p className="text-xs text-slate-500">השם מופיע בגוף המייל, והקובץ גם מצורף אליו.</p>}
+            </PanelGroup>}
 
             <PanelGroup title="כותרות">
               {HEADING_SNIPPETS.map(s => <PanelItem key={s.key} snippet={s} icon={{ h1: Heading1, h2: Heading2, h3: Heading3 }[s.key] ?? Type} onAdd={insert} />)}
@@ -614,20 +663,20 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
           {picked && mode === 'visual' && (
             <div className="space-y-3 rounded-xl bg-[#2563eb]/[0.04] p-4 ring-1 ring-inset ring-[#2563eb]/15">
               <div className="flex items-center justify-between">
-                <p className="text-sm font-semibold text-slate-900">{picked.tagName === 'IMG' ? 'תמונה שנבחרה' : isBtn ? 'כפתור שנבחר' : 'קישור שנבחר'}</p>
+                <p className="text-sm font-semibold text-slate-900">{picked.tagName === 'IMG' ? 'תמונה שנבחרה' : isFile ? 'קובץ מצורף שנבחר' : isBtn ? 'כפתור שנבחר' : 'קישור שנבחר'}</p>
                 <button type="button" onClick={() => setPicked(null)} className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-white" aria-label="סגירה"><X className="h-4 w-4" /></button>
               </div>
               {picked.tagName === 'A' ? (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="טקסט"><input className={input} value={picked.textContent ?? ''} onChange={e => edit(el => { el.textContent = e.target.value })} /></Field>
-                    <Field label="כתובת"><input className={input} dir="ltr" value={picked.getAttribute('href') ?? ''} onChange={e => edit(el => el.setAttribute('href', e.target.value))} onBlur={e => edit(el => { if (e.target.value.trim()) el.setAttribute('href', withScheme(e.target.value.trim())) })} /></Field>
+                    <Field label={isFile ? 'שם הקובץ' : 'טקסט'} hint={isFile ? 'זה גם שם הקובץ המצורף למייל.' : undefined}><input className={input} value={picked.textContent ?? ''} onChange={e => edit(el => { el.textContent = e.target.value })} /></Field>
+                    {!isFile && <Field label="כתובת"><input className={input} dir="ltr" value={picked.getAttribute('href') ?? ''} onChange={e => edit(el => el.setAttribute('href', e.target.value))} onBlur={e => edit(el => { if (e.target.value.trim()) el.setAttribute('href', withScheme(e.target.value.trim())) })} /></Field>}
                   </div>
                   {isBtn && <>
                     <ColorField label="צבע הכפתור" value={rgbToHex(picked.style.backgroundColor) || SYSTEM_BLUE} onChange={v => edit(el => { el.style.backgroundColor = v })} />
                     <ColorField label="צבע הטקסט" value={rgbToHex(picked.style.color) || '#ffffff'} onChange={v => edit(el => { el.style.color = v })} />
                   </>}
-                  <button type="button" className={`${btnDanger} min-h-9 px-3`} onClick={removePicked}><Trash2 className="h-4 w-4" aria-hidden />{isBtn ? 'מחיקת הכפתור' : 'הסרת הקישור'}</button>
+                  <button type="button" className={`${btnDanger} min-h-9 px-3`} onClick={removePicked}><Trash2 className="h-4 w-4" aria-hidden />{isFile ? 'הסרת הקובץ מהמייל' : isBtn ? 'מחיקת הכפתור' : 'הסרת הקישור'}</button>
                 </>
               ) : (
                 <>

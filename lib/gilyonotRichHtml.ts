@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import sanitizeHtml from 'sanitize-html'
+import { BODY_FILE_ID_RE } from './gilyonotBodyFiles'
 
 export const MAX_BODY_HTML = 100_000
 
@@ -67,10 +68,16 @@ const withDefault = (tag: string): sanitizeHtml.Transformer => (tagName, attribs
 const transformTags: Record<string, string | sanitizeHtml.Transformer> = Object.fromEntries(
   Object.keys(DEFAULT_STYLE).filter(t => t !== 'a').map(t => [t, withDefault(t)]),
 )
-transformTags.a = (tagName, attribs) => ({
-  tagName,
-  attribs: { ...attribs, style: mergeStyle(DEFAULT_STYLE.a, attribs.style), target: '_blank', rel: 'noopener' },
-})
+transformTags.a = (tagName, attribs) => {
+  const { 'data-file': file, ...rest } = attribs
+  return {
+    tagName,
+    attribs: {
+      ...rest, style: mergeStyle(DEFAULT_STYLE.a, attribs.style), target: '_blank', rel: 'noopener',
+      ...(file && BODY_FILE_ID_RE.test(file) ? { 'data-file': file } : {}),
+    },
+  }
+}
 transformTags.b = 'strong'
 transformTags.strike = 's'
 
@@ -81,7 +88,7 @@ export function sanitizeMailHtml(html: unknown): string {
       'ul', 'ol', 'li', 'a', 'img', 'hr', 'blockquote', 'table', 'tbody', 'tr', 'td'],
     allowedAttributes: {
       '*': ['style', 'dir', 'align'],
-      a: ['href', 'target', 'rel', 'data-btn'],
+      a: ['href', 'target', 'rel', 'data-btn', 'data-file'],
       img: ['src', 'alt', 'width', 'height'],
       td: ['colspan', 'width'],
       table: ['width', 'cellpadding', 'cellspacing', 'role'],

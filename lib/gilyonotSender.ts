@@ -7,6 +7,7 @@ import { GILYONOT_FROM_EMAIL, GILYONOT_FROM_NAME } from './gilyonot'
 import { buildGilyonHtml, gilyonotUrls } from './gilyonotMail'
 import { normalizeDesign } from './gilyonotDesign'
 import { sanitizeMailHtml } from './gilyonotRichHtml'
+import { bodyFiles, syncBodyFileLinks } from './gilyonotBodyFiles'
 import { cleanOutgoingHtml, stripInvisibleChars } from './emailSanitize'
 import { advanceIssueCounter, heichalotMissingError } from './gilyonotHeichalot'
 import { loadLists, resolveRecipients, type Recipient, type FixedEmail } from './gilyonotLists'
@@ -127,19 +128,22 @@ interface DeliveryRow {
 let lastBody = { raw: '', clean: '' }
 function cleanBody(raw: string | null): string {
   if (!raw) return ''
-  if (lastBody.raw !== raw) lastBody = { raw, clean: sanitizeMailHtml(raw) }
+  if (lastBody.raw !== raw) lastBody = { raw, clean: syncBodyFileLinks(sanitizeMailHtml(raw)) }
   return lastBody.clean
 }
 
 export { gilyonFileName } from './gilyonotFileName'
+
+/** השדות שקובעים מה מצורף למייל. body_html: הקבצים שנוספו כאלמנט בגוף (lib/gilyonotBodyFiles.ts) */
+type AttachSource = Pick<IssueRow, 'title' | 'parasha' | 'file_path' | 'file2_path' | 'heichalot_new'> & { body_html?: string | null }
 
 export interface Attachment { filename: string; content: Buffer }
 /** צרופה כפי שעוברת ל-Resend: הקובץ עצמו (base64) או קישור שממנו Resend מושך אותו */
 type MailAttachment = { filename: string; content: string } | { filename: string; path: string }
 
 /** קישורים חתומים לקבצי הגיליון, בשמות של הצרופות. null אם אחד מהם לא נוצר (ואז שולחים את הקובץ עצמו). */
-export async function attachmentLinks(db: SupabaseClient, issue: Pick<IssueRow, 'file_path' | 'file2_path'>, atts: Attachment[]): Promise<MailAttachment[] | null> {
-  const paths = [issue.file_path, issue.file2_path].filter((p): p is string => !!p)
+export async function attachmentLinks(db: SupabaseClient, issue: Pick<AttachSource, 'file_path' | 'file2_path' | 'body_html'>, atts: Attachment[]): Promise<MailAttachment[] | null> {
+  const paths = [issue.file_path, issue.file2_path, ...bodyFiles(issue.body_html).map(f => f.path)].filter((p): p is string => !!p)
   if (paths.length !== atts.length) return null
   try {
     const links = await Promise.all(paths.map(async (p, i) => {
@@ -177,8 +181,8 @@ export async function loadAttachment(db: SupabaseClient, issue: Pick<IssueRow, '
   return { ok: true, att: { filename: gilyonFileName(issue, issue.file_path), content } }
 }
 
-/** כל הצרופות של הגיליון: קובץ הגיליון, ואם יש, גם "היכלות". הגודל המצטבר נבדק מול מגבלת המייל. */
-export async function loadAttachments(db: SupabaseClient, issue: Pick<IssueRow, 'title' | 'parasha' | 'file_path' | 'file2_path' | 'heichalot_new'>): Promise<{ ok: true; atts: Attachment[] } | { ok: false; error: string }> {
+/** כל הצרופות של הגיליון, באותו סדר כמו ב-attachmentLinks: קובץ הגיליון, "היכלות" אם יש, והקבצים שבגוף המייל. הגודל המצטבר נבדק מול מגבלת המייל. */
+export async function loadAttachments(db: SupabaseClient, issue: AttachSource): Promise<{ ok: true; atts: Attachment[] } | { ok: false; error: string }> {
   const missing = heichalotMissingError(issue)
   if (missing) return { ok: false, error: missing }
   const first = await loadAttachment(db, issue)
@@ -190,9 +194,14 @@ export async function loadAttachments(db: SupabaseClient, issue: Pick<IssueRow, 
     const ext = /\.(\w+)$/.exec(issue.file2_path)?.[1] ?? 'pdf'
     atts.push({ filename: `היכלות.${ext}`, content: Buffer.from(await data.arrayBuffer()) })
   }
+  for (const f of bodyFiles(issue.body_html)) {
+    const { data, error } = await db.storage.from('documents').download(f.path)
+    if (error || !data) return { ok: false, error: `הקובץ "${f.filename}" לא נמצא באחסון. הסירו אותו מגוף המייל והוסיפו שוב.` }
+    atts.push({ filename: f.filename, content: Buffer.from(await data.arrayBuffer()) })
+  }
   const total = atts.reduce((n, a) => n + a.content.length, 0)
   if (!fitsInMail(total)) {
-    return { ok: false, error: `שני הקבצים יחד גדולים מדי למייל (${(total / 1048576).toFixed(1)}MB; המגבלה כ-30MB). כווצו אחד מהם או העלו קטנים יותר.` }
+    return { ok: false, error: `כל הקבצים יחד גדולים מדי למייל (${(total / 1048576).toFixed(1)}MB; המגבלה כ-30MB). כווצו או הסירו אחד מהם, או העלו קטנים יותר.` }
   }
   return { ok: true, atts }
 }
@@ -249,10 +258,10 @@ export async function sendGilyonTest(db: SupabaseClient, issue: IssueRow, to: st
  * ה-worker ישלח בטיק הקרוב. מחזיר את מספר הנמענים.
  */
 export async function startIssueSend(db: SupabaseClient, issueId: string, listIds?: string[], from: 'draft' | 'scheduled' = 'draft'): Promise<{ ok: true; total: number } | { ok: false; error: string }> {
-  const { data: row } = await db.from('gilyonot_issues').select('title, parasha, file_path, file_name, file2_path, heichalot_new').eq('id', issueId).maybeSingle()
+  const { data: row } = await db.from('gilyonot_issues').select('title, parasha, file_path, file_name, file2_path, heichalot_new, body_html').eq('id', issueId).maybeSingle()
   if (!row) return { ok: false, error: 'הגיליון לא נמצא' }
   // הקובץ מצורף לכל מייל, אז בודקים כבר כאן שהוא קיים ונכנס במייל
-  const file = await loadAttachments(db, row as Pick<IssueRow, 'title' | 'parasha' | 'file_path' | 'file2_path' | 'heichalot_new'>)
+  const file = await loadAttachments(db, row as AttachSource)
   if (!file.ok) return file
   // נעילה אופטימית: רק טיוטה עוברת לשליחה, כך שלחיצה כפולה לא מכפילה
   const { data: claimed, error: claimErr } = await db.from('gilyonot_issues')
@@ -327,9 +336,9 @@ export async function fixSubscriberEmails(db: SupabaseClient, fixes: FixedEmail[
 
 /** בדיקה בזמן התזמון שהקובץ קיים ונכנס במייל (אותה בדיקה כמו בשליחה). */
 export async function checkScheduleReady(db: SupabaseClient, issueId: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { data: row } = await db.from('gilyonot_issues').select('title, parasha, file_path, file_name, file2_path, heichalot_new').eq('id', issueId).maybeSingle()
+  const { data: row } = await db.from('gilyonot_issues').select('title, parasha, file_path, file_name, file2_path, heichalot_new, body_html').eq('id', issueId).maybeSingle()
   if (!row) return { ok: false, error: 'הגיליון לא נמצא' }
-  const file = await loadAttachments(db, row as Pick<IssueRow, 'title' | 'parasha' | 'file_path' | 'file2_path' | 'heichalot_new'>)
+  const file = await loadAttachments(db, row as AttachSource)
   return file.ok ? { ok: true } : file
 }
 

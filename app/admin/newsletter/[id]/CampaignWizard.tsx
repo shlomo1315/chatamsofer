@@ -296,6 +296,7 @@ export default function CampaignWizard({ campaign: initial, embedded }: { campai
               uploadUrl: '/api/admin/newsletter/upload',
               autoTemplate: false,
               showDownloadOption: false,
+              showFileElement: false,
               titleHint: `ריק = "${GILYON_TITLE}"`,
               subHint: 'ריק = בלי כותרת משנה',
             }}
