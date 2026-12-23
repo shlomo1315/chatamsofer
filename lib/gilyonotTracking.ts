@@ -22,6 +22,11 @@ export function gilyonClickUrl(token: string, url: string): string {
   return `${SITE()}/api/gilyonot/c/${token}?u=${encodeURIComponent(url)}&s=${signGilyonClick(token, url)}`
 }
 
+/** כפתור ההורדה במייל ניסיון: אין משלוח ואין טוקן אישי, ולכן הקישור חתום על מזהה הגיליון. */
+export function testDownloadUrl(issueId: string): string {
+  return `${SITE()}/api/gilyonot/d/test?i=${issueId}&s=${signGilyonClick('test', issueId)}`
+}
+
 const decodeAttr = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
 const encodeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
 // הסרה, הסרה מכל הרשימות, פיקסל, הורדה וקליק: עובדים ישירות ולא נספרים כקליק

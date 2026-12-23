@@ -10,6 +10,7 @@ import Modal from '@/components/ui/Modal'
 import { pctOfSent, type EngagedPerson, type EngageHour, type LiveGap, type LiveMinute } from '@/lib/gilyonotLive'
 import { RecipientSearch } from './RecipientSearch'
 import s from './SendLive.module.css'
+import { parashaLabel } from '@/lib/gilyonotFileName'
 
 interface LiveData {
   issue: { id: string; title: string; parasha: string; status: string; started_at: string | null; completed_at: string | null }
@@ -115,7 +116,7 @@ export function SendLive({ issueId }: { issueId: string }) {
 
   return (
     <div className={s.wrap}>
-      <div className={s.top}><div><h1 className={s.title}>גיליונות החתם סופר</h1><div className={s.sub}>שליחה חיה · {d.issue.title} · פרשת {d.issue.parasha}</div></div></div>
+      <div className={s.top}><div><h1 className={s.title}>גיליונות החתם סופר</h1><div className={s.sub}>שליחה חיה · {d.issue.title} · {parashaLabel(d.issue.parasha)}</div></div></div>
 
       <div className={s.hero}>
         <div className={s.ring}>

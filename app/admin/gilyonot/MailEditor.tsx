@@ -12,7 +12,7 @@ import {
   Smartphone, Strikethrough, Trash2, Underline, Undo2, Unlink, X, Heading1, Heading2, Heading3, Quote, Type,
 } from 'lucide-react'
 import { HEADING_SNIPPETS, TEXT_SNIPPETS, copyName, imageHtml, isBlankHtml, isNewIssue, pickDefaultTemplate, templateBodyForIssue, type Snippet } from '@/lib/gilyonotDefaultTemplate'
-import { BODY_FILE_ACCEPT, BODY_FILE_MAX_MB, bodyFileHtml, bodyFiles } from '@/lib/gilyonotBodyFiles'
+import { BODY_FILE_ACCEPT, BODY_FILE_MAX_MB, bodyFileHtml, bodyFiles, nameFromLabel } from '@/lib/gilyonotBodyFiles'
 import { refreshHeichalotMonth } from '@/lib/gilyonotHeichalot'
 import { DEFAULT_DESIGN, normalizeDesign, SYSTEM_BLUE, type MailDesign } from '@/lib/gilyonotDesign'
 import { alignBlocks, lineHeightBlocks, type Align } from '@/lib/gilyonotAlign'
@@ -124,6 +124,7 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
   const docRef = useRef<HTMLInputElement>(null)
   const [doc, setDoc] = useState<File | null>(null)
   const [docName, setDocName] = useState('')
+  const [docLabel, setDocLabel] = useState('')
   const [docBusy, setDocBusy] = useState(false)
   const [gallery, setGallery] = useState<string[]>([])
   const [picked, setPicked] = useState<HTMLElement | null>(null)
@@ -375,7 +376,7 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
     setErr('')
     if (!/\.(pdf|docx?)$/i.test(f.name)) { setErr('אפשר לצרף רק קובץ PDF או Word'); return }
     if (f.size > BODY_FILE_MAX_MB * 1024 * 1024) { setErr(`הקובץ גדול מדי (עד ${BODY_FILE_MAX_MB}MB)`); return }
-    setDoc(f); setDocName(f.name.replace(/\.[^.]+$/, ''))
+    setDoc(f); setDocLabel(''); setDocName(f.name.replace(/\.[^.]+$/, ''))
   }
   async function addDoc() {
     if (!doc || !docName.trim() || docBusy) return
@@ -384,7 +385,7 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
       const fd = new FormData()
       fd.set('file', doc)
       const d = await call(`${base}/attach`, { method: 'POST', body: fd })
-      insert(bodyFileHtml(String(d.id), docName))
+      insert(bodyFileHtml(String(d.id), docName, docLabel))
       setDoc(null); setDocName('')
     } catch (e) { setErr(e instanceof Error ? e.message : 'העלאת הקובץ נכשלה') }
     finally { setDocBusy(false) }
@@ -511,8 +512,12 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
               {doc ? (
                 <div className="space-y-2 rounded-lg bg-white p-2.5 ring-1 ring-[#2563eb]/30">
                   <p className="break-all text-xs text-slate-500"><bdi>{doc.name}</bdi></p>
-                  <Field label="שם הקובץ במייל">
+                  <Field label="שם הקובץ" hint="בשם הזה הקובץ יורד ומצורף למייל.">
                     <input autoFocus className={`${input} py-1.5`} value={docName} maxLength={100} disabled={docBusy} onChange={e => setDocName(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addDoc() } }} />
+                  </Field>
+                  <Field label="הטקסט על הכפתור" hint="לא חובה. בלעדיו כתוב שם הקובץ.">
+                    <input className={`${input} py-1.5`} value={docLabel} maxLength={200} disabled={docBusy} placeholder={docName || 'להורדת הכתבה לחצו כאן'} onChange={e => setDocLabel(e.target.value)}
                       onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addDoc() } }} />
                   </Field>
                   <button type="button" className={`${btnPrimary} w-full py-1.5`} disabled={docBusy || !docName.trim()} onClick={addDoc}>
@@ -520,7 +525,7 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
                   </button>
                   <button type="button" className={`${btnGhost} w-full py-1.5`} disabled={docBusy} onClick={() => setDoc(null)}>ביטול</button>
                 </div>
-              ) : <p className="text-xs text-slate-500">השם מופיע בגוף המייל, והקובץ גם מצורף אליו.</p>}
+              ) : <p className="text-xs text-slate-500">הקובץ מופיע ככפתור בגוף המייל, וגם מצורף אליו.</p>}
             </PanelGroup>}
 
             <PanelGroup title="כותרות">
@@ -669,7 +674,8 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
               {picked.tagName === 'A' ? (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label={isFile ? 'שם הקובץ' : 'טקסט'} hint={isFile ? 'זה גם שם הקובץ המצורף למייל.' : undefined}><input className={input} value={picked.textContent ?? ''} onChange={e => edit(el => { el.textContent = e.target.value })} /></Field>
+                    {isFile && <Field label="שם הקובץ" hint="בשם הזה הקובץ יורד ומצורף למייל."><input className={input} maxLength={100} value={picked.dataset.name ?? nameFromLabel(picked.textContent ?? '')} onChange={e => edit(el => { el.dataset.name = e.target.value })} /></Field>}
+                    <Field label={isFile ? 'הטקסט על הכפתור' : 'טקסט'}><input className={input} value={picked.textContent ?? ''} onChange={e => edit(el => { el.textContent = e.target.value })} /></Field>
                     {!isFile && <Field label="כתובת"><input className={input} dir="ltr" value={picked.getAttribute('href') ?? ''} onChange={e => edit(el => el.setAttribute('href', e.target.value))} onBlur={e => edit(el => { if (e.target.value.trim()) el.setAttribute('href', withScheme(e.target.value.trim())) })} /></Field>}
                   </div>
                   {isBtn && <>

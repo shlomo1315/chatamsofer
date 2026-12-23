@@ -27,7 +27,7 @@ vi.mock('@/lib/apiAuth', () => ({
 const send = vi.fn(async (_mail: { html: string; attachments: { filename: string; path: string }[] }) => ({ error: null }))
 vi.mock('resend', () => ({ Resend: class { emails = { send } } }))
 
-const { bodyFileHtml, bodyFileName, bodyFiles, stripBodyFiles, syncBodyFileLinks } = await import('./gilyonotBodyFiles')
+const { bodyFileHtml, bodyFileName, bodyFiles, nameFromLabel, stripBodyFiles, syncBodyFileLinks } = await import('./gilyonotBodyFiles')
 const { sanitizeMailHtml } = await import('./gilyonotRichHtml')
 const { loadAttachments, sendGilyonTest } = await import('./gilyonotSender')
 const { POST } = await import('@/app/api/admin/gilyonot/issues/[id]/attach/route')
@@ -63,8 +63,22 @@ describe('קובץ כאלמנט בגוף המייל', () => {
     expect(bodyFileName('דף.pdf', DOC)).toBe('דף.docx')
     expect(bodyFileName(' / ', PDF)).toBe('קובץ מצורף.pdf')
   })
+  it('טקסט הכפתור ושם הקובץ נפרדים, גם אחרי ניקוי', () => {
+    const out = syncBodyFileLinks(sanitizeMailHtml(bodyFileHtml(PDF, 'הכתבה', 'לחצו כאן להורדה')))
+    expect(out).toContain('>לחצו כאן להורדה</a>')
+    expect(out).toContain(`?n=${encodeURIComponent('הכתבה.pdf')}`)
+    expect(bodyFiles(out)[0].filename).toBe('הכתבה.pdf')
+  })
+  it('אלמנט ישן בלי שם: "לחצו כאן כדי להוריד את" לא נכנס לשם הקובץ', () => {
+    const old = `<a href="x" data-file="${PDF}">לחצו כאן כדי להוריד את הכתבה על הכנס</a>`
+    expect(bodyFiles(old)[0].filename).toBe('הכתבה על הכנס.pdf')
+    expect(nameFromLabel('לחצו כאן')).toBe('לחצו כאן')
+    expect(nameFromLabel('להורדת המכתב')).toBe('המכתב')
+    expect(nameFromLabel('להוריד')).toBe('להוריד')
+    expect(nameFromLabel('מכתב')).toBe('מכתב')
+  })
   it('שינוי שם בעורך מעדכן את קישור ההורדה, ושם עם $ לא נשבר', () => {
-    const out = syncBodyFileLinks(sanitizeMailHtml(bodyFileHtml(PDF, 'ישן').replace('>ישן<', () => '>חדש $1<')))
+    const out = syncBodyFileLinks(sanitizeMailHtml(bodyFileHtml(PDF, 'ישן').replaceAll('ישן', () => 'חדש $1')))
     expect(out).toContain(`/api/gilyonot/f/${PDF}?n=${encodeURIComponent('חדש $1.pdf')}`)
     expect(out).not.toContain(encodeURIComponent('ישן'))
     expect(out.match(/href=/g)).toHaveLength(1)
