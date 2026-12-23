@@ -15,7 +15,7 @@ export const TEXT_BLOCKS = [['p', 'פסקה'], ['h1', 'כותרת ראשית'], 
 const PASTE_TAGS = ['p', 'br', 'div', 'span', 'strong', 'b', 'em', 'i', 'u', 's', 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'a', 'img', 'hr', 'blockquote']
 
 /** ניקוי HTML מודבק (Word, אתרים) לתגיות ולמאפיינים שתוכנות מייל מבינות. */
-export const cleanPaste = (html: string) => DOMPurify.sanitize(html, { ALLOWED_TAGS: [...PASTE_TAGS, 'table', 'tbody', 'tr', 'td', 'font'], ALLOWED_ATTR: ['href', 'src', 'alt', 'style', 'dir', 'data-btn', 'width', 'align', 'size', 'face', 'color'] })
+export const cleanPaste = (html: string) => DOMPurify.sanitize(html, { ALLOWED_TAGS: [...PASTE_TAGS, 'table', 'tbody', 'tr', 'td', 'font'], ALLOWED_ATTR: ['href', 'src', 'alt', 'style', 'dir', 'data-btn', 'data-file', 'width', 'align', 'size', 'face', 'color'] })
 export const escHtml = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 /** משלים https:// או mailto: לכתובת שהוקלדה בלעדיהם. */
 export const withScheme = (u: string) => (/^(https?:|mailto:)/i.test(u) ? u : /^[\w.+-]+@[\w-]+\.[\w.]+$/.test(u) ? `mailto:${u}` : `https://${u}`)

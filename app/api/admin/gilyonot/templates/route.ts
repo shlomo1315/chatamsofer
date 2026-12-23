@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requirePermission, forbidden, getServiceClient, serverMisconfigured } from '@/lib/apiAuth'
 import { sanitizeMailHtml } from '@/lib/gilyonotRichHtml'
+import { stripBodyFiles } from '@/lib/gilyonotBodyFiles'
 import { normalizeDesign } from '@/lib/gilyonotDesign'
 import { isBlankHtml } from '@/lib/gilyonotDefaultTemplate'
 
@@ -33,7 +34,8 @@ export async function POST(request: Request) {
   const row = {
     name,
     subject: str(body.subject, 200) || null,
-    body_html: sanitizeMailHtml(body.body_html) || null,
+    // קבצים מצורפים לא נשמרים בתבנית, אחרת קובץ ישן יישלח שוב בכל גיליון
+    body_html: stripBodyFiles(sanitizeMailHtml(body.body_html)) || null,
     design: normalizeDesign(body.design),
     updated_at: new Date().toISOString(),
   }
