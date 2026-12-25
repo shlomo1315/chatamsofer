@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { verifyPublicToken } from '@/lib/publicToken'
 import { buildGratitudeVoucher } from '@/lib/gratitudeVoucher'
+import { MAX_GRATITUDE_CHARS } from '@/lib/gratitudeLimits'
 import { rateLimit, clientIp } from '@/lib/rateLimit'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
@@ -16,7 +17,6 @@ import { cancelGratitudeReminder } from '@/lib/scheduledMail'
 
 export const dynamic = 'force-dynamic'
 
-const MAX_BODY = 1500
 const MAX_SIG = 60
 
 function adminClient() {
@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
   const aidId = verifyPublicToken(String(payload.token ?? ''), 'g')
   if (!aidId) return NextResponse.json({ error: 'קישור לא תקין או שפג תוקפו' }, { status: 401 })
 
-  const text = clean(payload.body, MAX_BODY)
+  const text = clean(payload.body, MAX_GRATITUDE_CHARS)
   if (!text) return NextResponse.json({ error: 'לא נכתבו דברי ברכה' }, { status: 400 })
 
   const db = adminClient()

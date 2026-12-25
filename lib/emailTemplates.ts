@@ -1897,6 +1897,8 @@ export function verifyCodeEmail(code: string): BuiltEmail {
 export function gratitudeReceivedEmail(opts: {
   familyName?: string | null
   motherName?: string | null
+  /** מצורף המכתב המקורי שהמשפחה סרקה, ולא עותק מעוצב. */
+  original?: boolean
 }): BuiltEmail {
   // הטקסטים ניתנים לעריכה במסך ההגדרות ("הודעות מייל").
   const t = (k: string) => textFor('gratitude_received', k)
@@ -1913,7 +1915,7 @@ export function gratitudeReceivedEmail(opts: {
     </p>
 
     <p style="margin:0;color:#64748b;font-size:14px;line-height:1.8;">
-      ${T('attachment_note')}
+      ${opts.original ? 'מצורף המכתב שלכם כפי שהתקבל אצלנו.' : T('attachment_note')}
     </p>`
   return {
     subject: t('subject'),

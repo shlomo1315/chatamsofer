@@ -4,6 +4,9 @@ import { recoveryDaysOf } from '@/lib/maternity'
 import { DEPARTMENTS } from '@/lib/departments'
 import { shell } from '@/lib/emailTemplates'
 import { toHebrewDate } from '@/lib/hebrewDate'
+import { buildGratitudeVoucher } from '@/lib/gratitudeVoucher'
+import { loadScanFile, scanAttachment } from '@/lib/gratitudeScan'
+import type { MailAttachment } from '@/lib/sendMail'
 
 // עוזרים משותפים ל-endpoints של מכתב ברכה (צפייה / שליחה במייל).
 // מרוכז כאן כדי שטעינת המכתב ובניית קלט השובר יהיו במקום אחד.
@@ -29,6 +32,8 @@ export interface GratitudeLetterRow {
   id: string
   body: string | null
   signature: string | null
+  /** המכתב המקורי כשהגיע כקובץ (PDF/תמונה). */
+  scan_url?: string | null
   is_anonymous: boolean
   status: 'received' | 'approved' | 'rejected'
   created_at?: string | null
@@ -66,7 +71,7 @@ const BEN_FIELDS = 'family_name, full_name, spouse_name, city, address, id_numbe
 // לכל 113 המכתבים יש beneficiary_id, כולל אלה שיש להם גם תיק לידה, ושני
 // המסלולים מחזירים את אותה משפחה. לכן מסלול אחד מספיק והוא גם הנכון.
 export const GRATITUDE_LETTER_SELECT =
-  'id, body, signature, is_anonymous, status, created_at, sent_to_donor_at, sent_to_donor_email, ' +
+  'id, body, signature, scan_url, is_anonymous, status, created_at, sent_to_donor_at, sent_to_donor_email, ' +
   `aid:maternity_aids(birth_date, recovery_home, recovery_eligibility_days, is_twins, recovery_stay_from, recovery_stay_to, recovery_stay_dates), ` +
   `letterBen:beneficiaries(${BEN_FIELDS})`
 
@@ -140,6 +145,16 @@ export function voucherInputFromRow(row: GratitudeLetterRow) {
     letterDate: row.created_at ?? undefined,
     stayDatesHe,
   }
+}
+
+/**
+ * הקובץ שנמסר לנדיב: המכתב המקורי כשהגיע כסריקה, אחרת השובר המעוצב.
+ * ⚠️ סריקה של מכתב אנונימי חושפת את שם המשפחה ואי אפשר להסתירו — נחסמת במפורש.
+ */
+export async function buildLetterAttachment(db: Db, row: GratitudeLetterRow): Promise<MailAttachment> {
+  if (!row.scan_url) return buildGratitudeVoucher(voucherInputFromRow(row))
+  if (row.is_anonymous) throw new Error('מכתב סרוק אנונימי אינו ניתן לשליחה — השם מופיע בסריקה')
+  return scanAttachment(await loadScanFile(db, row.scan_url))
 }
 
 /** כתובת המייל של היולדת (ברירת מחדל לחלונית השליחה). */

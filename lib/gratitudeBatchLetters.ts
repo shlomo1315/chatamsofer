@@ -21,11 +21,14 @@ import { HEEBO_TTF_B64 } from './assets/heeboFont'
 import { loadLogo } from './maternityVoucher'
 import { renderGratitudeLetter } from './gratitudeVoucher'
 import { voucherInputFromRow, type GratitudeLetterRow } from '@/app/api/admin/gratitude/[id]/shared'
+import { appendScan, type ScanFile } from './gratitudeScan'
 import { selectBatch, type BatchFilters } from './gratitudeBatch'
 
 export interface BatchLettersInput {
   letters: GratitudeLetterRow[]
   filters: BatchFilters
+  /** קורא מכתב סרוק מהאחסון; מוזרק כדי שהבנייה תישאר בדיקה. */
+  loadScan?: (scanUrl: string) => Promise<ScanFile>
 }
 
 /**
@@ -69,6 +72,12 @@ export async function buildGratitudeBatchLetters(input: BatchLettersInput): Prom
 
   for (const row of rows) {
     try {
+      // מכתב שהגיע כקובץ נכנס כמות שהוא. אנונימי — לא: השם מופיע בסריקה עצמה.
+      if (row.scan_url && input.loadScan) {
+        if (row.is_anonymous) throw new Error('מכתב סרוק אנונימי')
+        await appendScan(out, await input.loadScan(row.scan_url))
+        continue
+      }
       await renderGratitudeLetter(out, font, logo, inputFor(row))
     } catch (e) {
       console.error(`[gratitude-batch] דילוג על ברכה ${row.id} — בנייתה נכשלה:`, e instanceof Error ? e.message : e)

@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, getServiceClient, forbidden } from '@/lib/apiAuth'
-import { buildGratitudeVoucher } from '@/lib/gratitudeVoucher'
-import { loadGratitudeLetter, voucherInputFromRow } from './shared'
+import { loadGratitudeLetter, buildLetterAttachment } from './shared'
 
 // ניהול מכתב ברכה — אישור/דחייה, עריכת חתימה/אנונימיות, והפקת ה-PDF.
 export const dynamic = 'force-dynamic'
@@ -21,7 +20,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!row) return NextResponse.json({ error: 'לא נמצא' }, { status: 404 })
 
   if (request.nextUrl.searchParams.get('pdf') === '1') {
-    const voucher = await buildGratitudeVoucher(voucherInputFromRow(row))
+    const voucher = await buildLetterAttachment(db, row)
     return NextResponse.json({ pdf: voucher.contentB64 })
   }
 

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { buildGratitudeBatchLetters } from '@/lib/gratitudeBatchLetters'
+import { loadScanFile } from '@/lib/gratitudeScan'
 import { scrambleBytes, DOC_CIPHER_ID } from '@/lib/docCipher'
 import { GRATITUDE_LETTER_SELECT, type GratitudeLetterRow } from '../[id]/shared'
 import type { BatchFilters, SentFilter } from '@/lib/gratitudeBatch'
@@ -70,7 +71,7 @@ async function generateBatchPdf(input: { from?: string | null; to?: string | nul
   const letters = (data ?? []) as unknown as GratitudeLetterRow[]
 
   try {
-    const bytes = await buildGratitudeBatchLetters({ letters, filters })
+    const bytes = await buildGratitudeBatchLetters({ letters, filters, loadScan: url => loadScanFile(db, url) })
 
     // 🔴 הקובץ נשלח כ*נתונים* ולא כקובץ — אותו ערוץ כמו /api/files/data.
     //
