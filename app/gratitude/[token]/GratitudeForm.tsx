@@ -1,10 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { MAX_GRATITUDE_CHARS as MAX_CHARS } from '@/lib/gratitudeLimits'
 
 const NAVY = '#1B3256'
 const GOLD = '#C69D2D'
-const MAX_CHARS = 1500
 
 export default function GratitudeForm({ token }: { token: string }) {
   const [loading, setLoading] = useState(true)

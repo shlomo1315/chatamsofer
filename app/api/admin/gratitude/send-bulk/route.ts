@@ -1,9 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, getServiceClient, forbidden } from '@/lib/apiAuth'
-import { buildGratitudeVoucher } from '@/lib/gratitudeVoucher'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor, DEPARTMENTS, type DepartmentKey } from '@/lib/departments'
-import { loadGratitudeLetter, voucherInputFromRow, donorEmailHtml, DONOR_EMAIL_SUBJECT } from '../[id]/shared'
+import { loadGratitudeLetter, buildLetterAttachment, donorEmailHtml, DONOR_EMAIL_SUBJECT } from '../[id]/shared'
 
 // שליחה מרוכזת של מכתבי ברכה לנדיב — כל מכתב נבנה כ-PDF ונשלח בנפרד לכתובת שנבחרה.
 // מדלג על מכתבים שכבר נשלחו לאותה כתובת (אלא אם force). מסמן sent_to_donor_at לכל שנשלח.
@@ -55,7 +54,7 @@ export async function POST(request: NextRequest) {
       // כבר נשלח לאותה כתובת — מדלגים (אלא אם המשתמש ביקש שליחה חוזרת)
       if (!payload.force && row.sent_to_donor_at && (row.sent_to_donor_email ?? '') === email) { skipped++; continue }
 
-      const voucher = await buildGratitudeVoucher(voucherInputFromRow(row))
+      const voucher = await buildLetterAttachment(db, row)
       const html = donorEmailHtml(row)
       const result = await deliverMail(email, DONOR_EMAIL_SUBJECT, html, [voucher], { fromEmail, fromName, replyTo })
       if (!result.ok) { failed++; continue }

@@ -6,6 +6,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { Heart, Send, Loader2, Globe, Mail, FileImage, Clock, CheckCircle2 } from 'lucide-react'
 import { useToast } from '@/components/ui/Toast'
 import SafeDocImage from '@/components/ui/SafeDocImage'
+import PdfCanvasView from '@/components/ui/PdfCanvasView'
 import { openDocInNewTab } from '@/lib/docBlob'
 
 interface Letter {
@@ -123,7 +124,9 @@ export default function GratitudeTab({ aidId }: { aidId: string }) {
           {letter.scan_url && (
             <button type="button" onClick={() => { openDocInNewTab(letter.scan_url!).catch(() => {}) }}
                className="block w-full rounded-xl overflow-hidden border border-amber-100 mt-2">
-              <SafeDocImage path={letter.scan_url} alt="שובר סרוק" className="w-full" />
+              {/\.pdf($|\?)/i.test(letter.scan_url)
+                    ? <PdfCanvasView url={letter.scan_url} name="מכתב ברכה" className="w-full" />
+                    : <SafeDocImage path={letter.scan_url} alt="שובר סרוק" className="w-full" />}
             </button>
           )}
 

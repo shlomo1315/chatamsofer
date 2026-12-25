@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { buildGratitudeBatchLetters } from '@/lib/gratitudeBatchLetters'
+import { loadScanFile } from '@/lib/gratitudeScan'
 import { GRATITUDE_LETTER_SELECT, benOf, type GratitudeLetterRow } from '../[id]/shared'
 import { selectBatch, type BatchFilters, type SentFilter } from '@/lib/gratitudeBatch'
 
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
   const before = process.memoryUsage()
   const t1 = Date.now()
   try {
-    const bytes = await buildGratitudeBatchLetters({ letters, filters })
+    const bytes = await buildGratitudeBatchLetters({ letters, filters, loadScan: url => loadScanFile(db, url) })
     const after = process.memoryUsage()
     return NextResponse.json({
       ok: true,

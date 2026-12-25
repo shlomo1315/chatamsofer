@@ -83,10 +83,10 @@ describe('headers', () => {
 })
 
 describe('isScanImage', () => {
-  it('תמונה גדולה = שובר, לוגו קטן לא', () => {
+  it('תמונה גדולה או PDF = מכתב, לוגו קטן לא', () => {
     expect(isScanImage({ filename: 'a.jpg', mimeType: 'image/jpeg', size: 300_000 })).toBe(true)
     expect(isScanImage({ filename: 'image001.png', mimeType: 'image/png', size: 4_000 })).toBe(false)
-    expect(isScanImage({ filename: 'a.pdf', mimeType: 'application/pdf', size: 300_000 })).toBe(false)
+    expect(isScanImage({ filename: 'a.pdf', mimeType: 'application/pdf', size: 300_000 })).toBe(true)
   })
 })
 
@@ -95,7 +95,7 @@ describe('mergeGratitudeBodies', () => {
     expect(mergeGratitudeBodies(['תודה', '', 'תודה', 'ברכה'])).toBe('תודה\n\nברכה')
   })
   it('חותך לאורך המרבי', () => {
-    expect(mergeGratitudeBodies(['א'.repeat(2000)]).length).toBe(1500)
+    expect(mergeGratitudeBodies(['א'.repeat(20_000)]).length).toBe(10_000)
   })
 })
 

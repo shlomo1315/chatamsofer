@@ -6,6 +6,7 @@ import BatchPdfDialog from './BatchPdfDialog'
 import SendToDonorDialog from './SendToDonorDialog'
 import { wasSentToDonor, SENT_LABEL, type SentFilter } from '@/lib/gratitudeBatch'
 import SafeDocImage from '@/components/ui/SafeDocImage'
+import PdfCanvasView from '@/components/ui/PdfCanvasView'
 import { openDocInNewTab } from '@/lib/docBlob'
 import { useTableColumns, type ColDef } from '@/components/ui/TableColumns'
 import { useTablePagination } from '@/lib/useTablePagination'
@@ -321,7 +322,9 @@ export default function GratitudeTable({ rows }: { rows: GratitudeRow[] }) {
                   onClick={() => { openDocInNewTab(open.scan_url!).catch(() => {}) }}
                   className="block w-full rounded-xl border border-slate-200 overflow-hidden mb-4 hover:border-slate-300"
                 >
-                  <SafeDocImage path={open.scan_url} alt="שובר סרוק" className="w-full" />
+                  {/\.pdf($|\?)/i.test(open.scan_url)
+                    ? <PdfCanvasView url={open.scan_url} name="מכתב ברכה" className="w-full" />
+                    : <SafeDocImage path={open.scan_url} alt="שובר סרוק" className="w-full" />}
                 </button>
               )}
 

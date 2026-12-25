@@ -1,9 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, getServiceClient, forbidden } from '@/lib/apiAuth'
-import { buildGratitudeVoucher } from '@/lib/gratitudeVoucher'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
-import { loadGratitudeLetter, voucherInputFromRow, donorEmailHtml, DONOR_EMAIL_SUBJECT } from '../shared'
+import { loadGratitudeLetter, buildLetterAttachment, donorEmailHtml, DONOR_EMAIL_SUBJECT } from '../shared'
 
 // שליחת מכתב ברכה לנדיב במייל — גוף HTML מכובד מאגף היולדות + השובר המעוצב כצרופת PDF.
 // מסמן sent_to_donor_at/email כדי לעקוב אילו כבר נשלחו (שליחה מרוכזת לא תחזור עליהם).
@@ -40,7 +39,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // בניית השובר המעוצב
   let voucher
   try {
-    voucher = await buildGratitudeVoucher(voucherInputFromRow(row))
+    voucher = await buildLetterAttachment(db, row)
   } catch (e) {
     console.error('[gratitude/send] voucher build failed:', e)
     return NextResponse.json({ error: 'שגיאה בהפקת השובר' }, { status: 500 })

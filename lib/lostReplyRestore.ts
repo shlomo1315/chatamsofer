@@ -8,6 +8,8 @@
 // שלהן, בשקט: בלי מיילים, בלי שינוי סטטוסים.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { MAX_GRATITUDE_CHARS } from './gratitudeLimits'
+
 /** סוגי התשובות שמשוחזרות (a/d — סיוע — מטופלים בנפרד ואינם כאן). */
 export type RestoreKind = 'g' | 's' | 'm' | 'l'
 export const RESTORE_KINDS: RestoreKind[] = ['g', 's', 'm', 'l']
@@ -18,8 +20,6 @@ export const READ_AFTER_DAYS = 14
 export const DEDUPE_WINDOW_MIN = 30
 /** תמונה קטנה מזה היא כמעט תמיד לוגו בחתימה, לא שובר שצולם. */
 export const MIN_SCAN_BYTES = 15_000
-/** אורך מרבי של גוף מכתב ברכה — כמו ב-lib/inboundGratitude. */
-export const MAX_GRATITUDE_CHARS = 1500
 
 /**
  * מחלץ סוג וטוקן מכתובת נמען (office+g<token>@...). הטוקן מוחזר באותיות קטנות,
@@ -100,7 +100,7 @@ export interface AttachmentMeta { filename: string; mimeType: string; size?: num
 
 /** צירוף שנחשב "שובר שצולם" — תמונה בגודל ממשי (לא לוגו בחתימה). */
 export function isScanImage(a: AttachmentMeta): boolean {
-  return /^image\//i.test(a.mimeType ?? '') && (a.size ?? 0) >= MIN_SCAN_BYTES
+  return /^(image\/|application\/(x-)?pdf)/i.test(a.mimeType ?? '') && (a.size ?? 0) >= MIN_SCAN_BYTES
 }
 
 /**

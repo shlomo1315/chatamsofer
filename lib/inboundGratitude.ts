@@ -3,6 +3,8 @@ import { escapeLike } from '@/lib/likeEscape'
 import { verifyReplyToken, type PublicTokenKind } from './publicToken'
 import { parseScores, stripQuotedReply } from './surveyParse'
 import { buildGratitudeVoucher } from './gratitudeVoucher'
+import { MAX_GRATITUDE_CHARS } from './gratitudeLimits'
+import { pickLetterFile, loadScanFile, scanAttachment } from './gratitudeScan'
 import { deliverMail } from './sendMail'
 import { mailFor } from './departments'
 import { gratitudeReceivedEmail } from './emailTemplates'
@@ -16,8 +18,6 @@ import { cancelGratitudeReminder } from './scheduledMail'
 //   office+s<token>@...  → משוב בית החלמה
 // הטוקן חתום ב-HMAC, כך שלא ניתן לזייף שיוך ללידה של מישהו אחר.
 // ─────────────────────────────────────────────────────────────────────────────
-
-const MAX_BODY_CHARS = 1500
 
 export interface InboundAttachment {
   filename: string
@@ -163,19 +163,38 @@ export async function handleGratitudeReply(
 
   const ben = (Array.isArray(aid.beneficiary) ? aid.beneficiary[0] : aid.beneficiary) as BenRow | null
 
-  const body = stripQuotedReply(ctx.body).slice(0, MAX_BODY_CHARS)
-  const image = ctx.attachments?.find(a => a.mimeType?.startsWith('image/') && a.url)
+  // סימני כיווניות שנשארו לפני הציטוט נספרו כ"מכתב" של תו אחד
+  const body = stripQuotedReply(ctx.body)
+    .replace(/^[\s\u200e\u200f\u202a-\u202e]+|[\s\u200e\u200f\u202a-\u202e]+$/g, '')
+    .slice(0, MAX_GRATITUDE_CHARS)
+  const file = pickLetterFile(ctx.attachments)
 
-  // צרופת תמונה = שובר מודפס שצולם ונשלח בחזרה
-  if (image) {
-    await db.from('gratitude_letters').upsert({
+  // קובץ מצורף (PDF או תמונה) = המכתב עצמו; גוף המייל הוא רק מילות ליווי
+  if (file) {
+    // ה-webhook רץ יותר מפעם אחת לאותו מייל — מייל האישור נשלח רק בקליטה הראשונה
+    const { data: prev } = await db.from('gratitude_letters')
+      .select('scan_url').eq('maternity_aid_id', aidId).maybeSingle()
+
+    const { error } = await db.from('gratitude_letters').upsert({
       maternity_aid_id: aidId,
       beneficiary_id: aid.beneficiary_id,
       source: 'scan',
       body: body || null,
-      scan_url: image.url,
+      scan_url: file.url,
       is_anonymous: false,
     }, { onConflict: 'maternity_aid_id' })
+    if (error) { console.error('[gratitude] שמירת מכתב סרוק נכשלה:', error.message); return false }
+
+    if (ben?.email && !prev?.scan_url) {
+      const to = ben.email
+      void (async () => {
+        try {
+          const letter = await scanAttachment(await loadScanFile(db, file.url!))
+          const mail = gratitudeReceivedEmail({ familyName: ben.family_name, motherName: ben.spouse_name, original: true })
+          await deliverMail(to, mail.subject, mail.html, [letter], mailFor('maternity'))
+        } catch (e) { console.error('[gratitude] מייל אישור למכתב סרוק נכשל:', e) }
+      })()
+    }
     void cancelGratitudeReminder(aidId)
     console.log('[gratitude] נקלט שובר סרוק')
     return true
