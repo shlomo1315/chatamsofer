@@ -3,7 +3,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { addUnsubscribe } from '@/lib/unsubscribe'
 import { verifySvixSignature } from '@/lib/svix'
 import { recordNewsletterEvent } from '@/lib/newsletter/trackEvent'
-import { trackGilyonDelivery } from '@/lib/gilyonotBounces'
+import { GILYON_EVENTS, trackGilyonDelivery } from '@/lib/gilyonotBounces'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Webhook לאירועי מסירה של Resend — delivered / opened / clicked / bounced /
@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
   }
 
   // ── גיליונות: מסירה, חזרה וספאם לכל משלוח. פתיחה, הורדה והקלקה נספרות אצלנו (פיקסל וקישורים), ולכן email.clicked לא נספר כאן פעם שנייה ──
-  if (!recipient && (type === 'email.delivered' || type === 'email.bounced' || type === 'email.complained')) {
+  if (!recipient && GILYON_EVENTS.has(type)) {
     await trackGilyonDelivery(db, resendId, type, data)
   }
 

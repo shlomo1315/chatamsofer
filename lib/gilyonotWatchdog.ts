@@ -10,6 +10,8 @@ import { GILYONOT_FROM_EMAIL } from './gilyonot'
 //  • גיליון שסומן "נשלח" ויש לו עדיין נמענים ממתינים ⇒ מוחזר לשליחה + מייל התראה.
 //  • גיליון בשליחה בלי שום התקדמות 5 דקות ⇒ ניסיון חוזר (נעילה ישנה משוחררת,
 //    ספירת נמענים חסרה מושלמת) + מייל התראה עם הסיבה (השגיאות האחרונות).
+//  • פחות מ-50% מסירה חצי שעה אחרי תחילת השליחה ⇒ מייל התראה.
+//  • שעה אחרי הסיום ⇒ דוח מסירה: כמה באמת הגיעו לתיבות (23.12 ויחי: "נשלח" ל-11,311, נמסרו 1,311).
 //  • תקלה מערכתית ב-worker (קובץ, מסד) ⇒ מייל התראה מיד (reportGilyonotError).
 // כל התראה נשלחת לכל היותר פעם בחצי שעה לאותו גיליון ואותה סיבה.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -37,6 +39,8 @@ export interface WatchStats {
   sent: number
   failed: number
   lastSentAt: string | null
+  /** אישורי מסירה מ-Resend. "נשלח" אומר רק ש-Resend קיבל את המייל */
+  delivered?: number
 }
 export type Diagnosis = { kind: 'closed_early' | 'stalled'; reason: string } | null
 
@@ -56,6 +60,26 @@ export function diagnose(issue: WatchIssue, stats: WatchStats, now: Date): Diagn
   return { kind: 'stalled', reason: `השליחה עומדת ${mins} דקות בלי שאף מייל יצא (${stats.pending.toLocaleString('he-IL')} ממתינים)` }
 }
 
+export const LOW_AFTER_MS = 30 * 60_000
+export const REPORT_AFTER_MS = 60 * 60_000
+const REPORT_ONCE_MS = 3 * 24 * 3600_000 // יותר מ-CLOSED_LOOKBACK_MS: דוח אחד לכל שליחה
+const MIN_FOR_RATE = 100
+
+export type DeliveryCheck = { kind: 'low_midway' | 'report_ok' | 'report_low'; rate: number } | null
+
+/** כמה הגיעו בפועל, מתוך מה ש-Resend קיבל. בגיליונות תקינים המסירה היא 86%–96%. */
+export function checkDelivery(issue: WatchIssue, stats: WatchStats, now: Date): DeliveryCheck {
+  const out = stats.sent + stats.failed
+  if (!out) return null
+  const rate = (stats.delivered ?? 0) / out
+  const age = (iso: string | null) => iso ? now.getTime() - Date.parse(iso) : 0
+  if (issue.status === 'sending') {
+    return out >= MIN_FOR_RATE && age(issue.started_at) >= LOW_AFTER_MS && rate < 0.5 ? { kind: 'low_midway', rate } : null
+  }
+  if (issue.status !== 'sent' || stats.pending > 0 || age(issue.completed_at) < REPORT_AFTER_MS) return null
+  return { kind: rate < 0.75 ? 'report_low' : 'report_ok', rate }
+}
+
 type AlertLog = Record<string, string>
 async function loadAlertLog(db: SupabaseClient): Promise<AlertLog> {
   const { data } = await db.from('app_settings').select('value').eq('key', ALERTS_KEY).maybeSingle()
@@ -67,10 +91,10 @@ async function loadAlertLog(db: SupabaseClient): Promise<AlertLog> {
 }
 
 /** true אם מותר לשלוח עכשיו התראה בנושא הזה (ורושם שנשלחה). */
-async function claimAlert(db: SupabaseClient, topic: string, now: Date): Promise<boolean> {
+async function claimAlert(db: SupabaseClient, topic: string, now: Date, everyMs = REALERT_MS): Promise<boolean> {
   const log = await loadAlertLog(db)
   const prev = log[topic] ? Date.parse(log[topic]) : 0
-  if (now.getTime() - prev < REALERT_MS) return false
+  if (now.getTime() - prev < everyMs) return false
   // ניקוי רשומות ישנות (יותר משבוע) כדי שהערך לא יגדל
   for (const [k, t] of Object.entries(log)) if (now.getTime() - Date.parse(t) > 7 * 24 * 3600_000) delete log[k]
   log[topic] = now.toISOString()
@@ -124,9 +148,10 @@ export async function sendGilyonotSummary(db: SupabaseClient, issueId: string): 
     const s = await statsFor(db, issueId)
     const mins = i?.started_at && i?.completed_at ? Math.round((Date.parse(i.completed_at) - Date.parse(i.started_at)) / 60_000) : null
     const n = (x: number) => x.toLocaleString('he-IL')
-    await sendAlert(`✅ ${parashaOf(i?.parasha)} נשלח: ${n(s.sent)} מיילים יצאו`, [
+    await sendAlert(`${parashaOf(i?.parasha)}: השליחה הסתיימה, המסירה עוד נבדקת`, [
       `השליחה של ${parashaOf(i?.parasha)} הסתיימה.`,
-      `יצאו בהצלחה: ${n(s.sent)} מתוך ${n(i?.total_count ?? s.sent + s.failed + s.pending)} נמענים.`,
+      `יצאו מהמערכת לחברת הדיוור: ${n(s.sent)} מתוך ${n(i?.total_count ?? s.sent + s.failed + s.pending)} נמענים.`,
+      `אושרה מסירה לתיבה עד עכשיו: ${n(s.delivered ?? 0)}. דוח מסירה יישלח בעוד כשעה.`,
       `נכשלו: ${n(s.failed)}${s.failed && s.errors.length ? ` (${s.errors.join(' | ')})` : ''}.`,
       `התחלה: ${hhmm(i?.started_at ?? null)} · סיום: ${hhmm(i?.completed_at ?? null)}${mins != null ? ` · משך: ${Math.floor(mins / 60)} שעות ו-${mins % 60} דקות` : ''}.`,
       'אחוזי הפתיחה וההקלקות מתעדכנים במסך הגיליונות.',
@@ -139,12 +164,34 @@ async function statsFor(db: SupabaseClient, issueId: string): Promise<WatchStats
     const { count: c } = await db.from('gilyonot_deliveries').select('id', { count: 'exact', head: true }).eq('issue_id', issueId).eq('status', status)
     return c ?? 0
   }
-  const [pending, sent, failed] = await Promise.all([count('pending'), count('sent'), count('failed')])
+  const countDelivered = async () => {
+    const { count: c } = await db.from('gilyonot_deliveries').select('id', { count: 'exact', head: true }).eq('issue_id', issueId).not('delivered_at', 'is', null)
+    return c ?? 0
+  }
+  const [pending, sent, failed, delivered] = await Promise.all([count('pending'), count('sent'), count('failed'), countDelivered()])
   const { data: last } = await db.from('gilyonot_deliveries').select('sent_at').eq('issue_id', issueId).eq('status', 'sent')
     .order('sent_at', { ascending: false }).limit(1).maybeSingle()
   const { data: errs } = await db.from('gilyonot_deliveries').select('error').eq('issue_id', issueId).not('error', 'is', null).limit(50)
   const errors = [...new Set(((errs ?? []) as { error: string }[]).map(e => e.error))].slice(0, 3)
-  return { pending, sent, failed, lastSentAt: (last as { sent_at?: string } | null)?.sent_at ?? null, errors }
+  return { pending, sent, failed, delivered, lastSentAt: (last as { sent_at?: string } | null)?.sent_at ?? null, errors }
+}
+
+async function reportDelivery(db: SupabaseClient, issue: WatchIssue, stats: WatchStats & { errors: string[] }, now: Date): Promise<void> {
+  const c = checkDelivery(issue, stats, now)
+  if (!c) return
+  const midway = c.kind === 'low_midway'
+  if (!(await claimAlert(db, `delivery:${midway ? 'mid' : 'end'}:${issue.id}:${(midway ? issue.started_at : issue.completed_at) ?? ''}`, now, REPORT_ONCE_MS))) return
+  const n = (x: number) => x.toLocaleString('he-IL')
+  const out = stats.sent + stats.failed, delivered = stats.delivered ?? 0
+  const low = c.kind !== 'report_ok'
+  await sendAlert(`${low ? '🚨' : '✅'} ${parashaOf(issue.parasha)}: נמסר ל-${n(delivered)} מתוך ${n(out)}`, [
+    `אושרה מסירה לתיבה: ${n(delivered)} מתוך ${n(out)} (${Math.round(c.rate * 100)}%).`,
+    `בלי אישור מסירה: ${n(Math.max(0, out - delivered))}. מתוכם סומנו ככישלון: ${n(stats.failed)}.`,
+    ...(low ? [
+      stats.errors.length ? `הסיבות שנרשמו: ${stats.errors.join(' | ')}` : 'לא נרשמה סיבה. צריך לבדוק בלוח של Resend.',
+      midway ? 'השליחה עדיין רצה. מומלץ ללחוץ "עצור שליחה" במסך הגיליונות עד שהסיבה תתברר.' : 'רבים מהנמענים כנראה לא קיבלו את הגיליון. לא לשלוח שוב לפני שהסיבה ידועה.',
+    ] : []),
+  ])
 }
 
 /** בדיקה אחת של כל הגיליונות הפעילים. נקרא כל דקה מ-instrumentation.ts. */
@@ -162,7 +209,7 @@ export async function runGilyonotWatchdog(now = new Date()): Promise<void> {
   for (const issue of (data ?? []) as WatchIssue[]) {
     const stats = await statsFor(db, issue.id)
     const d = diagnose(issue, stats, now)
-    if (!d) continue
+    if (!d) { await reportDelivery(db, issue, stats, now); continue }
     const name = parashaOf(issue.parasha)
     const actions: string[] = []
 
