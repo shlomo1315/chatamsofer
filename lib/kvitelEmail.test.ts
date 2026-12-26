@@ -5,6 +5,7 @@ describe('kvitelEmail', () => {
   it('isKvitelMailbox', () => {
     expect(isKvitelMailbox(['office@chasamsofer.info', 'K@chasamsofer.info'])).toBe(true)
     expect(isKvitelMailbox(['office@chasamsofer.info'])).toBe(false)
+    expect(isKvitelMailbox(['K6056157010@gmail.com'])).toBe(true) // התיבה הישנה
   })
 
   it('isKvitelMailbox: גם הדומיין .co.il, k+משהו@, וכתובת בתוך <...>', () => {

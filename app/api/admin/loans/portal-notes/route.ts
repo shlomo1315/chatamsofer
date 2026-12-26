@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission, forbidden, getServiceClient } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
+import { normalizePortalNote } from '@/lib/loansPortalNote'
 
 export const dynamic = 'force-dynamic'
 
@@ -62,6 +63,7 @@ export async function GET() {
 
 /**
  * { id, action: 'handled' } — טופל, ההתראה נסגרת.
+ * { id, action: 'reply', text } — תשובה לגורם המבצע: מוצגת בפורטל וסוגרת את ההתראה.
  * { id, action: 'snooze', remind_at: 'YYYY-MM-DD' } — לטיפול בהמשך: שקטה עד התאריך.
  */
 export async function PATCH(request: NextRequest) {
@@ -70,12 +72,33 @@ export async function PATCH(request: NextRequest) {
   const db = getServiceClient()
   if (!db) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
 
-  let body: { id?: string; action?: string; remind_at?: string }
+  let body: { id?: string; action?: string; remind_at?: string; text?: unknown }
   try { body = await request.json() } catch { return NextResponse.json({ error: 'בקשה לא תקינה' }, { status: 400 }) }
 
   const id = String(body.id ?? '').trim()
   if (!id) return NextResponse.json({ error: 'חסר מזהה' }, { status: 400 })
   const now = new Date().toISOString()
+
+  if (body.action === 'reply') {
+    const reply = normalizePortalNote(body.text)
+    if (!reply.ok) return NextResponse.json({ error: reply.error }, { status: 400 })
+    if (!reply.value) return NextResponse.json({ error: 'יש לכתוב תשובה' }, { status: 400 })
+    // ⚠️ בלי תנאי על ההתראה: אפשר להשיב (או לתקן תשובה) גם אחרי "טופל".
+    const { data, error } = await db.from('loans').update({
+      portal_reply: reply.value, portal_reply_at: now, portal_reply_by: staff.userId,
+      portal_note_alert: 'handled', portal_note_remind_at: null, portal_note_handled_at: now, portal_note_handled_by: staff.userId,
+    }).eq('id', id).not('portal_note', 'is', null).select('id, portal_note')
+    if (error) {
+      console.error('[loan-portal-notes] שמירת התשובה נכשלה:', error.message)
+      return NextResponse.json({ error: /portal_reply/.test(error.message) ? 'התשובה לא נשמרה: צריך להריץ את עדכון המסד 20261227_loan_portal_reply' : 'שמירת התשובה נכשלה' }, { status: 500 })
+    }
+    if (!data?.length) return NextResponse.json({ error: 'ההערה נמחקה בפורטל' }, { status: 404 })
+    await logActivity(db, {
+      userId: staff.userId, action: 'loan_portal_note_replied', entityType: 'loan', entityId: id,
+      details: { note: data[0].portal_note, reply: reply.value },
+    }).catch(() => {})
+    return NextResponse.json({ ok: true })
+  }
 
   let patch: Record<string, unknown>
   if (body.action === 'handled') {
