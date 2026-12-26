@@ -16,7 +16,7 @@ const EVENT_DAYS = 30
 const REFRESH_MS = 30_000
 
 // מסך חלוקת הש"ס (מוקאפ שאושר 20.12): כותרת עם שורת עובדות (בלי "X מתוך 2,711"), וארבע לשוניות —
-// לוח הש"ס ("מסכת ודפיה") · נרשמים · פעילות · ערוצים והגדרות. כרטיס נרשם וביטול נפתחים באמצע המסך.
+// לוח הש"ס (כרטיסי מסכתות) · נרשמים · פעילות · ערוצים והגדרות. כרטיס נרשם וביטול נפתחים באמצע המסך.
 // 🔴 אין כאן רישום ולא שיוך דפים — רק בטלפון ובנדרים. מכאן: צפייה, עריכת פרטים וביטול עם סיבה (הכל ביומן).
 // הנתונים נטענים יחד, מתרעננים כל 30 שניות כשהמסך גלוי, ואחרי כל שינוי.
 export default function ShasClient({ canEdit }: { canEdit: boolean }) {
@@ -119,7 +119,7 @@ export default function ShasClient({ canEdit }: { canEdit: boolean }) {
       <Tabs tabs={[
         {
           key: 'board', label: 'לוח הש"ס',
-          content: <ShasBoard overview={overview} learners={learners} canEdit={canEdit} onOpenLearner={openCard} onCancel={setCancelId} />,
+          content: <ShasBoard overview={overview} learners={learners} canEdit={canEdit} locked={!!cancelId} onOpenLearner={openCard} onCancel={setCancelId} />,
         },
         {
           key: 'learners', label: `נרשמים (${learners.length.toLocaleString('he-IL')})`,
