@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requirePermission, forbidden, getServiceClient, serverMisconfigured } from '@/lib/apiAuth'
 import { logActivity } from '@/lib/activityLog'
+import { CITY_NOT_IN_LIST, cityFromList, shasCities } from '@/lib/shas/cities'
 import { cleanPhone, ensureCycle, isValidPhone, updateLearner } from '@/lib/shas/data'
 import { learnersWithCommitments } from '@/lib/shas/adminData'
 import { isUuid } from '@/lib/shas/admin'
@@ -65,7 +66,7 @@ export async function PATCH(request: NextRequest) {
   if (!body || !isUuid(body.id)) return NextResponse.json({ error: 'לומד לא תקין' }, { status: 400 })
 
   const fullName = str(body.fullName, 120)
-  const city = str(body.city, 80)
+  let city = str(body.city, 80)
   const notes = str(body.notes, 1000)
   const phone = phoneField(body.phone)
   if (!phone.ok) return NextResponse.json({ error: 'מספר טלפון לא תקין' }, { status: 400 })
@@ -75,8 +76,14 @@ export async function PATCH(request: NextRequest) {
   }
   if (body.fullName !== undefined && !fullName) return NextResponse.json({ error: 'השם לא יכול להיות ריק' }, { status: 400 })
 
-  const { data: exists } = await db.from('shas_learners').select('id').eq('id', body.id).maybeSingle()
+  const { data: exists } = await db.from('shas_learners').select('id, city').eq('id', body.id).maybeSingle()
   if (!exists) return NextResponse.json({ error: 'הלומד לא נמצא' }, { status: 404 })
+
+  // 🔴 עיר חדשה רק מתוך הרשימה. עיר ישנה שלא שונתה, או מחיקת העיר, אינן חוסמות שמירה של שאר הפרטים.
+  if (city && city !== exists.city) {
+    city = cityFromList(city, await shasCities(db).catch(() => []))
+    if (!city) return NextResponse.json({ error: CITY_NOT_IN_LIST }, { status: 400 })
+  }
 
   const ok = await updateLearner(db, body.id, { fullName, phone: phone.value, city, notes }, { source: 'admin', actor: staff.email ?? staff.userId })
   if (!ok) return NextResponse.json({ error: 'השמירה נכשלה' }, { status: 500 })

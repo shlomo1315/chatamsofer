@@ -20,7 +20,7 @@ export type ApiCode =
   | 'unauthorized' | 'rate_limited' | 'bad_request' | 'invalid_id' | 'closed' | 'not_registered'
   | 'invalid_range' | 'taken' | 'phone_mismatch' | 'not_found' | 'server_error'
   | 'login_failed' | 'locked' | 'no_phone' | 'phone_confirm_mismatch' | 'already_registered'
-  | 'session_required' | 'session_expired'
+  | 'session_required' | 'session_expired' | 'invalid_city'
 
 export async function readBody(request: NextRequest): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = Object.fromEntries(request.nextUrl.searchParams)

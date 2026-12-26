@@ -1,6 +1,7 @@
 import { type NextRequest } from 'next/server'
 import { getServiceClient } from '@/lib/apiAuth'
 import { preflight } from '@/lib/cors'
+import { CITY_NOT_IN_LIST, cityFromList, shasCities } from '@/lib/shas/cities'
 import { cleanPhone, isValidPhone, registerLearner } from '@/lib/shas/data'
 import { fail, guard, idGate, ok } from '@/lib/shas/nedarimApi'
 import { issueShasSession } from '@/lib/shas/nedarimSession'
@@ -32,11 +33,16 @@ export async function POST(request: NextRequest) {
   const family = str(g.body.family_name, 60)
   const phone = cleanPhone(g.body.phone)
   const confirm = cleanPhone(g.body.phone_confirm)
-  const city = str(g.body.city, 80)
+  const rawCity = str(g.body.city, 80)
   if (!first || !family) return fail(g.origin, 400, 'bad_request', 'יש למלא שם פרטי ושם משפחה')
   if (!isValidPhone(phone)) return fail(g.origin, 400, 'bad_request', 'מספר טלפון לא תקין')
   if (phone !== confirm) return fail(g.origin, 400, 'phone_confirm_mismatch', 'שני מספרי הטלפון שהוקלדו אינם זהים')
-  if (!city) return fail(g.origin, 400, 'bad_request', 'יש למלא עיר מגורים')
+  if (!rawCity) return fail(g.origin, 400, 'bad_request', 'יש למלא עיר מגורים')
+  // 🔴 העיר רק מתוך הרשימה (GET /cities), ונשמרת באיות שברשימה — גם אם הטופס שלח טקסט חופשי
+  const cities = await shasCities(db).catch(() => [] as string[])
+  if (!cities.length) return fail(g.origin, 500, 'server_error', 'רשימת הערים לא נטענה. נסו שוב.')
+  const city = cityFromList(rawCity, cities)
+  if (!city) return fail(g.origin, 400, 'invalid_city', CITY_NOT_IN_LIST)
 
   const res = await registerLearner(db, {
     idNumber: gate.id, fullName: `${first} ${family}`, phone, city, source: 'nedarim', isTest: !gate.settings.open,
