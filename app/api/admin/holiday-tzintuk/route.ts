@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
   if (!phones.length) return NextResponse.json({ error: 'אין מספרים' }, { status: 400 })
 
   // ⚠️ בלי callId: ברירת המחדל היא מספר המערכת — כך מי שחוזר מגיע לקו הראשי.
-  const res = await campaignApi('main', 'campaignRun', { phones, messagesType: 'RH', title: body.title || 'צינתוק חנוכה' })
+  const res = await campaignApi('main', 'campaignRun', { phones, messagesType: 'RH', title: body.title || 'צינתוק חנוכה' }, { kind: 'ring', body: body.title || 'צינתוק חנוכה' })
   if (res.ok && !body.test_phone) {
     await db.from('app_settings').upsert({ key, value: JSON.stringify({ at: new Date().toISOString(), phones: phones.length, by: staff.email ?? null }), updated_at: new Date().toISOString() })
   }
