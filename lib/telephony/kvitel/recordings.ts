@@ -7,8 +7,7 @@ import { getSystem } from '../systems'
 import type { TelephonySystemId } from '../types'
 import { transcribeHebrew } from '@/lib/elevenStt'
 import { cleanTranscript } from '@/lib/matchmaker/conference'
-import { matchStreet } from '@/lib/streetMatch'
-import { shasCities } from '@/lib/shas/cities'
+import { closestCities, commonCities, shasCities } from '@/lib/shas/cities'
 
 const TL_FILES = 'https://api.tlivr.com/ivrFilesApi.php'
 
@@ -55,13 +54,14 @@ export async function hearInCall(db: SupabaseClient, callId: string, rec: { file
   return { text, audio: stored }
 }
 
-/** היישוב הרשמי הקרוב לתמלול העיר ("בני ברג" → בני ברק). ריק כשאין התאמה ברורה. */
-export async function matchCityName(db: SupabaseClient, text: string): Promise<string> {
+/** היישובים מהרשימה הקרובים לתמלול העיר ("בני ברג" → בני ברק), מהקרוב לרחוק. */
+export async function matchCities(db: SupabaseClient, text: string): Promise<{ names: string[]; sure: boolean }> {
   const t = cleanTranscript(text)
-  if (!t) return ''
-  const cities = await shasCities(db).catch(() => [] as string[])
-  return matchStreet(t, cities)?.street ?? ''
+  return t ? closestCities(t, await shasCities(db).catch(() => []), 9) : { names: [], sure: false }
 }
+
+/** הערים לבחירה בהקשה, כשהדיבור לא הובן. */
+export const cityMenu = async (db: SupabaseClient): Promise<string[]> => commonCities(await shasCities(db).catch(() => []))
 
 /**
  * 22.12: השם הפרטי ושם המשפחה מוקלטים בנפרד — לכרטיס הלומד נשמר קובץ אחד (MP3 נשמע ברצף כשמחברים

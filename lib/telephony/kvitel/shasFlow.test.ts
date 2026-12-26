@@ -5,6 +5,9 @@ import type { TlParams, TlResponse, TlResult } from '../types'
 import { shasTurn, type ShasDeps, type ShasState } from './shasFlow'
 import { topTurn } from './line'
 import { validateResult } from '../schema'
+import { closestCities, commonCities } from '@/lib/shas/cities'
+
+const CITIES = ['בני ברק', 'בני דרום', 'ירושלים', 'בית שמש', 'אלעד', 'מודיעין עילית', 'מודיעין-מכבים-רעות', 'ביתר עילית', 'אשדוד', 'פתח תקווה', 'צפת', 'חיפה', 'קרית גת', 'קרית אתא', 'קרית ים']
 
 const CYCLE: ShasCycle = { id: 'c1', hebrew_year: 5788, label: 'תשפ״ח', yahrzeit_date: '2027-10-26', current_round: 1 }
 const ID = '000000018' // ת"ז תקינה (ספרת ביקורת)
@@ -47,7 +50,8 @@ function fakeDeps(o: { open?: boolean; testers?: string[]; learner?: Partial<Sha
     }),
     joinAudio: async (paths) => paths.join('+'),
     findDescendant: async () => o.descendant ?? null,
-    matchCity: async (t) => (t.startsWith('בני') ? 'בני ברק' : ''),
+    matchCities: async (t) => closestCities(t, CITIES, 9),
+    cityMenu: async () => commonCities(CITIES),
   }
   return { d, commitments, registered }
 }
@@ -222,22 +226,46 @@ describe('חלוקת הש"ס בטלפון', () => {
     expect(r.heard[3]).toContain('שמעתי: משה')
   })
 
-  it('22.12: עיר שאינה ברשימת היישובים — לא ממשיכים, מבקשים שוב', async () => {
-    const { d, registered } = fakeDeps({ learner: null, heard: (k, t) => (k === 'first' ? 'משה' : k === 'last' ? 'כהן' : t < 3 ? 'קרית משהו' : 'בני ברג') })
-    const r = await call(d, [ID, { record: 'f' }, '1', { record: 'l' }, '1', '1', { record: 'c' }, { record: 'c' }, { record: 'c' }, '1'])
-    expect(r.heard[7]).toContain('לא מצאנו את העיר ברשימת היישובים')
-    expect(r.heard[7]).not.toContain('עיר המגורים:')
-    expect(r.heard[9]).toContain('עיר המגורים: בני ברק')
-    expect(registered[0]).toMatchObject({ city: 'בני ברק' })
+  // 27.12 (שלמה): תמיד נבחרת עיר קיימת. אין עיר ריקה ואין השלמה במשרד
+  const toCity = [ID, { record: 'f' }, '1', { record: 'l' }, '1', '1']
+  const says = (city: string | ((t: number) => string)) => (k: string, t: number) =>
+    (k === 'first' ? 'משה' : k === 'last' ? 'כהן' : typeof city === 'string' ? city : city(t))
+
+  it('עיר לא ברורה: מציעים את הקרובות מהרשימה, ובוחרים בהקשה', async () => {
+    const { d, registered } = fakeDeps({ learner: null, heard: says('קרית משהו') })
+    const r = await call(d, [...toCity, { record: 'c' }])
+    expect(r.heard[7]).toMatch(/קרית \S+ 1\./)
+    expect(registered).toHaveLength(0)
+    const done = await call(d, [...toCity, { record: 'c' }, '1'])
+    expect(done.heard.at(-1)).toContain('הרישום נקלט בהצלחה')
+    const reg = registered[0] as { city: string; notes: string | null }
+    expect(CITIES).toContain(reg.city)
+    expect(reg.notes).toBeNull()
   })
 
-  it('22.12: עיר שלא נמצאה 5 פעמים — נרשם בלי עיר, התמלול נשמר, והמזכירות משלימה', async () => {
-    const { d, registered } = fakeDeps({ learner: null, heard: (k) => (k === 'first' ? 'משה' : k === 'last' ? 'כהן' : 'קרית משהו') })
-    const r = await call(d, [ID, { record: 'f' }, '1', { record: 'l' }, '1', '1', ...[1, 2, 3, 4, 5].map(() => ({ record: 'c' }))])
-    expect(r.heard.at(-1)).toContain('המזכירות תשלים את שם העיר')
-    expect(r.heard.at(-1)).toContain('הרישום נקלט בהצלחה')
-    expect(registered[0]).toMatchObject({ city: null, cityTranscript: 'קרית משהו' })
-    expect((registered[0] as { notes: string }).notes).toContain('העיר')
+  it('זוהתה עיר אחרת: 2 פותח בחירה, בלי העיר שנדחתה', async () => {
+    const { d } = fakeDeps({ learner: null, heard: says('בני ברג') })
+    const r = await call(d, [...toCity, { record: 'c' }, '2'])
+    expect(r.heard[7]).toContain('עיר המגורים: בני ברק')
+    expect(r.heard[8]).toContain('בני דרום 1.')
+    expect(r.heard[8]).not.toContain('בני ברק')
+  })
+
+  it('לא נשמע כלום פעמיים: רשימת ערים בהקשה, עם עוד ערים ב-9', async () => {
+    const { d, registered } = fakeDeps({ learner: null, heard: says('') })
+    const r = await call(d, [...toCity, { record: 'c' }, { record: 'c' }, '9', '2'])
+    expect(r.heard[7]).toContain('לא שמענו את שם העיר')
+    expect(r.heard[8]).toContain('בני ברק 1. ירושלים 2.')
+    expect(r.heard[9]).not.toContain('ירושלים')
+    expect(registered).toHaveLength(1)
+    expect(CITIES).toContain((registered[0] as { city: string }).city)
+  })
+
+  it('🔴 בלי בחירת עיר אין רישום', async () => {
+    const { d, registered } = fakeDeps({ learner: null, heard: says('קרית משהו') })
+    const r = await call(d, [...toCity, { record: 'c' }, 'ERROR', 'ERROR', 'ERROR'])
+    expect(ended(r.out.result)).toBe(true)
+    expect(registered).toHaveLength(0)
   })
 })
 
