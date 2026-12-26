@@ -26,6 +26,8 @@ export type AidRow = AidRowForMail & {
   status: string
   /** המבקש השיב לבירור (מחושב בטעינה מ-aid_messages, לא עמודה) */
   inquiry_returned?: boolean
+  /** המבקש השיב אחרי מייל האישור (מחושב בטעינה): תשובה שלא נקראה, או שנקראה */
+  approved_reply?: 'new' | 'seen'
   request_no?: number | null
   amount?: number | null
   decision_reply?: string | null
@@ -72,7 +74,12 @@ const PrevTag = ({ text }: { text: string | null }) => text
 // 🔴 16.12.2026 (שלמה): המבקש השיב לבירור — הבקשה חזרה למסך ומהבהבת עד שמטפלים בה, כמו בהלוואות
 export const ReturnedTag = ({ r }: { r: AidRow }) => isInquiryReturned(r)
   ? <span className="ret-tag animate-returned-pulse" title="המבקש השיב לבירור — הבקשה ממתינה לטיפולכם">חזר מבירור</span>
-  : null
+  // 🔴 27.12.2026 (שמרלר): מבקש שאושר והשיב. מהבהב עד שקוראים; אחר כך נשאר בשקט, כדי לראות מי כבר השיב
+  : r.approved_reply === 'new'
+    ? <span className="ret-tag animate-returned-pulse" title="המבקש השיב אחרי האישור. התשובה עוד לא נקראה">השיב אחרי האישור</span>
+    : r.approved_reply === 'seen'
+      ? <span className="ret-tag seen" title="המבקש השיב אחרי האישור. התשובה נקראה">השיב</span>
+      : null
 
 const no = (r: AidRow) => r.request_no ?? '—'
 

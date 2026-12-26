@@ -244,6 +244,28 @@ describe('בירור: יורד מהמסך וחוזר עם "חזר מבירור" 
   })
 })
 
+describe('27.12 — תשובת המבקש אחרי אישור', async () => {
+  const { approvedReplies, isAfterApproval } = await import('./aidDepartmentV2')
+  const sent = '2026-12-22T00:26:00+00:00'
+  const m = (request_id: string, created_at: string, is_read: boolean, direction = 'applicant') => ({ request_id, created_at, is_read, direction })
+  it('רק אחרי מייל האישור, ורק בבקשה שאושרה', () => {
+    expect(isAfterApproval({ status: 'approved', final_message_sent_at: sent }, '2026-12-22T00:27:00Z')).toBe(true)
+    expect(isAfterApproval({ status: 'approved', final_message_sent_at: sent }, '2026-12-22T00:25:00Z')).toBe(false)
+    expect(isAfterApproval({ status: 'approved', final_message_sent_at: null }, '2026-12-23T00:00:00Z')).toBe(false)
+    expect(isAfterApproval({ status: 'rejected', final_message_sent_at: sent }, '2026-12-23T00:00:00Z')).toBe(false)
+  })
+  it('לא נקראה → new, הכל נקרא → seen, הודעה שלנו או ישנה → כלום', () => {
+    const reqs = ['a', 'b', 'c', 'd'].map(id => ({ id, status: 'approved', final_message_sent_at: sent }))
+    const out = approvedReplies(reqs, [
+      m('a', '2026-12-24T10:00:00Z', false), m('a', '2026-12-23T10:00:00Z', true),
+      m('b', '2026-12-24T10:00:00Z', true),
+      m('c', '2026-12-20T10:00:00Z', false),
+      m('d', '2026-12-24T10:00:00Z', true, 'staff'),
+    ])
+    expect([...out]).toEqual([['a', 'new'], ['b', 'seen']])
+  })
+})
+
 describe('17.12 — מייל הגורם המאשר: בלי תמונת החתימה, שם השולח קבוע', async () => {
   const { isAidSignatureDoc, AID_SIGNATURE_DOC, AID_MANAGER_FROM_NAME } = await import('./aidDepartmentV2')
   it('מסמך החתימה מזוהה לפי התווית או שם הקובץ', () => {

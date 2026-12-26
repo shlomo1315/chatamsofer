@@ -247,6 +247,11 @@ export default function AidWorkspace({ requests, initialId, initialLineage, open
       sub: 'התשובה נמצאת בהתכתבות עם המגיש. אחרי שקוראים — שולחים לגורם המאשר או ממשיכים את הבירור.',
       btn: { label: 'קריאת התשובה', run: () => openThread('applicant') },
     }
+    if (cur.approved_reply === 'new') return {
+      tone: 'warn', ic: '↩', title: 'המבקש השיב אחרי האישור',
+      sub: 'התשובה נמצאת בהתכתבות עם המגיש.',
+      btn: { label: 'קריאת התשובה', run: () => openThread('applicant') },
+    }
     if (OPEN.includes(st) && missing.length) return {
       tone: 'warn', ic: '!', title: `חסר מסמך: ${missing.join(', ')}`,
       sub: 'יש להשלים את המסמך לפני השליחה לגורם המאשר.',
@@ -592,7 +597,7 @@ export default function AidWorkspace({ requests, initialId, initialLineage, open
                 <button id={`ws-q-${x.id}`} type="button" className={`ws-qi${x.id === cur.id ? ' sel' : ''}`} aria-current={x.id === cur.id ? 'true' : undefined} onClick={() => pick(x.id)}>
                   <div className="ws-l1"><b>{aidPersonName(x) || 'ללא שם'}</b><Pill st={xs} /></div>
                   <div className="ws-l2"><span><span className="num">{x.request_no ?? '—'}</span> · {REASON_LABEL[x.aid_type ?? ''] ?? 'סיוע'}</span><span className="num">{fmtDateTime(x.created_at)}</span></div>
-                  {(f?.miss || f?.past || isInquiryReturned(x)) && <div className="ws-ind"><ReturnedTag r={x} />{f?.miss && <i className="m">חסר מסמך</i>}{f?.past && <i className="p">נעזר בעבר</i>}</div>}
+                  {(f?.miss || f?.past || isInquiryReturned(x) || x.approved_reply) && <div className="ws-ind"><ReturnedTag r={x} />{f?.miss && <i className="m">חסר מסמך</i>}{f?.past && <i className="p">נעזר בעבר</i>}</div>}
                 </button>
               </li>
             )
