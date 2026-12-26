@@ -19,7 +19,12 @@ import { logQuestion, buildMemory, classifyOutcome } from '@/lib/assistant/memor
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-const MODEL = 'claude-sonnet-5'   // מהיר ומדויק דיו למשימה הזו
+// Opus 5.5: החשיבה תמיד פועלת, ו-effort הוא מה שקובע כמה הוא חושב (ומכאן מהירות ועלות).
+// low — כי זה צ'אט חי עם מגבלת 60 שניות ועד 6 סבבי כלים. אם התשובות נחלשות — medium.
+const MODEL = 'claude-opus-5-5'
+const EFFORT = 'low' as const
+// אם מסווגי הבטיחות של Opus 5.5 דוחים שאלה תמימה בטעות, השרת מריץ אותה מחדש על מודל הגיבוי
+const FALLBACK_MODEL = 'claude-opus-5'
 const MAX_TURNS = 6          // מגן מפני לולאת כלים אינסופית
 
 /**
@@ -227,7 +232,7 @@ export async function POST(request: NextRequest) {
 
   const client = new Anthropic({ apiKey: key })
 
-  const messages: Anthropic.MessageParam[] = history.map(m => ({
+  const messages: Anthropic.Beta.BetaMessageParam[] = history.map(m => ({
     role: m.role,
     content: m.content,
   }))
@@ -262,9 +267,14 @@ export async function POST(request: NextRequest) {
         emit({ type: 'activity', text: 'עוזר חושב…' })
 
         for (let turn = 0; turn < MAX_TURNS; turn++) {
-          const res = await client.messages.create({
+          const res = await client.beta.messages.create({
             model: MODEL,
-            max_tokens: 4000,   // הועלה מ-1500 — תשובות עשירות (סקירת יוחסין, רשימות) נחתכו
+            // ⚠️ החשיבה נספרת בתוך max_tokens. 4000 הספיקו ל-Sonnet 5, אבל כאן היו חותכים
+            // את התשובה (היסטוריה: 1500 → 4000 כשסקירות יוחסין נחתכו).
+            max_tokens: 16000,
+            output_config: { effort: EFFORT },
+            betas: ['server-side-fallback-2026-06-01'],
+            fallbacks: [{ model: FALLBACK_MODEL }],
             // ⚡ prompt caching: ה-system (schema+memory) וה-tools יציבים לאורך
             // השיחה ובין שיחות. cache_control על הבלוק האחרון של system מקאשש
             // גם את ה-tools (render order: tools→system→messages) — חוסך עלות
@@ -276,11 +286,14 @@ export async function POST(request: NextRequest) {
 
           if (res.stop_reason !== 'tool_use') {
             const text = res.content
-              .filter((c): c is Anthropic.TextBlock => c.type === 'text')
+              .filter((c): c is Anthropic.Beta.BetaTextBlock => c.type === 'text')
               .map(c => c.text)
               .join('\n')
               .trim()
-            const reply = text || 'לא הצלחתי לנסח תשובה. נסה לשאול אחרת.'
+            // refusal = גם המודל הראשי וגם מודל הגיבוי דחו את השאלה
+            const reply = res.stop_reason === 'refusal'
+              ? 'לא אוכל לענות על השאלה הזו. נסה לנסח אותה אחרת.'
+              : (text || 'לא הצלחתי לנסח תשובה. נסה לשאול אחרת.')
             // רישום — ממנו נבנה הזיכרון והמסך למנהל. לא חוסם את התשובה.
             void logQuestion(db, {
               userId: staff.userId,
@@ -296,10 +309,12 @@ export async function POST(request: NextRequest) {
             return
           }
 
+          // ⚠️ מחזירים את res.content כמו שהוא, כולל בלוקי thinking: Opus 5.5 בודק שהם
+          // לא שונו ושההיסטוריה לפניהם זהה. לכן גם system ו-tools לא משתנים בתוך הלולאה.
           messages.push({ role: 'assistant', content: res.content })
 
           const calls = res.content.filter(
-            (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use',
+            (b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use',
           )
 
           // מה העוזר עושה עכשיו — לפי הכלי בפועל, כך שהניסוח תמיד נכון

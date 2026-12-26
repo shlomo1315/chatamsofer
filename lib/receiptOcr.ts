@@ -14,7 +14,9 @@ import Anthropic from '@anthropic-ai/sdk'
 // לחסום שמירה של קבלה שכבר הועלתה.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const MODEL = 'claude-sonnet-5'
+// Opus 5.5: קורא תמונות ומסמכים מדויק יותר גם ב-effort נמוך. החשיבה תמיד פועלת.
+const MODEL = 'claude-opus-5-5'
+const FALLBACK_MODEL = 'claude-opus-5'
 
 /** סוגי קבצים שאפשר לשלוח למודל. ⚠️ PDF נתמך אף הוא, כמסמך. */
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
@@ -48,7 +50,7 @@ export async function scanReceiptNumber(
 
     // ⚠️ PDF נשלח כ-document ותמונה כ-image — שני טיפוסים נפרדים ב-SDK,
     // ולא ניתן לאחד אותם למשתנה אחד.
-    const media: Anthropic.ContentBlockParam = isPdf
+    const media: Anthropic.Beta.BetaContentBlockParam = isPdf
       ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }
       : {
         type: 'image',
@@ -59,9 +61,13 @@ export async function scanReceiptNumber(
         },
       }
 
-    const res = await client.messages.create({
+    const res = await client.beta.messages.create({
       model: MODEL,
-      max_tokens: 200,
+      // ⚠️ החשיבה נספרת בתוך max_tokens — 200 היו נגמרים לפני שה-JSON נכתב
+      max_tokens: 2000,
+      output_config: { effort: 'low' },
+      betas: ['server-side-fallback-2026-06-01'],
+      fallbacks: [{ model: FALLBACK_MODEL }],
       messages: [{
         role: 'user',
         content: [
