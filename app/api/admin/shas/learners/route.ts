@@ -4,11 +4,13 @@ import { logActivity } from '@/lib/activityLog'
 import { cleanPhone, ensureCycle, isValidPhone, updateLearner } from '@/lib/shas/data'
 import { learnersWithCommitments } from '@/lib/shas/adminData'
 import { isUuid } from '@/lib/shas/admin'
+import { deleteLearner } from '@/lib/shas/deleteLearner'
 
 // חלוקת הש"ס — לומדים.
 // GET   → { cycle, learners: AdminLearner[] } (כל הלומדים, עם ההתחייבויות הפעילות בסבב הנוכחי)
 // POST  → 403: הרישום רק בטלפון ובנדרים.
 // PATCH { id, fullName?, phone?, city?, notes? } → עדכון פרטים. כל שינוי נרשם ביומן הנרשם (לפני ← אחרי, מי שינה).
+// DELETE ?id=<learnerId> → מחיקת נרשם לגמרי (לימודים, יומן והקלטות). הדפים מתפנים, והת"ז יכולה להירשם מחדש.
 // ⚠️ כל נתיב מגן על עצמו: ה-middleware אינו מכסה /api כלל.
 
 export const dynamic = 'force-dynamic'
@@ -82,6 +84,28 @@ export async function PATCH(request: NextRequest) {
   await logActivity(db, {
     userId: staff.userId, action: 'shas_learner_update', entityType: 'shas_learner', entityId: body.id,
     details: { fields: ['fullName', 'phone', 'city', 'notes'].filter((k) => body[k] !== undefined) },
+  })
+  return NextResponse.json({ ok: true })
+}
+
+export async function DELETE(request: NextRequest) {
+  const staff = await requirePermission('shas', 'edit')
+  if (!staff) return forbidden()
+  const db = getServiceClient()
+  if (!db) return serverMisconfigured()
+  const id = request.nextUrl.searchParams.get('id')
+  if (!isUuid(id)) return NextResponse.json({ error: 'לומד לא תקין' }, { status: 400 })
+
+  const res = await deleteLearner(db, id)
+  if (!res.ok) {
+    return res.reason === 'not_found'
+      ? NextResponse.json({ error: 'הנרשם לא נמצא או שכבר נמחק' }, { status: 404 })
+      : NextResponse.json({ error: 'המחיקה נכשלה' }, { status: 500 })
+  }
+  // היומן של הנרשם נמחק איתו — לכן המחיקה נרשמת ביומן הכללי
+  await logActivity(db, {
+    userId: staff.userId, action: 'shas_learner_delete', entityType: 'shas_learner', entityId: id,
+    details: { name: res.name, isTest: res.isTest, commitments: res.commitments, recordings: res.recordings },
   })
   return NextResponse.json({ ok: true })
 }
