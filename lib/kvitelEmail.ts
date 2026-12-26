@@ -16,6 +16,9 @@ import type { KvitelAttachmentText, UnreadAttachment } from '@/lib/kvitelAttachm
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const KVITEL_MAILBOX = (process.env.KVITEL_MAILBOX || 'k@chasamsofer.info').toLowerCase()
+// תיבת הקוויטלעך הישנה (Gmail). הציבור עדיין כותב אליה, והיא מעבירה ל-k@: בהעברה אוטומטית
+// ה-To נשאר הכתובת הישנה, ובהעברה ידנית או בסקריפט ה-From הוא הכתובת הישנה.
+export const KVITEL_LEGACY_MAILBOX = (process.env.KVITEL_LEGACY_MAILBOX || 'k6056157010@gmail.com').toLowerCase()
 // גוף המייל והקבצים יחד. קוויטל משפחתי ב-PDF עובר בקלות 6000 תווים.
 const MAX_TEXT = 20000
 // מייל עם יותר מ-MAX_LINES שמות מתפצל לכמה בקשות; מעל התקרה הזו נשארת הערה בבקשה.
@@ -30,7 +33,7 @@ const MAILBOX_DOMAINS = new Set([KVITEL_MAILBOX.split('@')[1], 'chasamsofer.info
 export function isKvitelMailbox(recipients: string[]): boolean {
   return recipients.some(r => {
     const a = (r.match(/<([^>]+)>/)?.[1] ?? r).toLowerCase().trim()
-    if (a === KVITEL_MAILBOX) return true
+    if (a === KVITEL_MAILBOX || a === KVITEL_LEGACY_MAILBOX) return true
     const [local, domain] = a.split('@')
     return !!domain && MAILBOX_DOMAINS.has(domain) && (local === MAILBOX_LOCAL || local.startsWith(`${MAILBOX_LOCAL}+`))
   })
@@ -127,6 +130,19 @@ const FORWARD_MARK = /^-{2,}\s*(forwarded message|הודעה שהועברה|הו
 const ORIGINAL_MARK = /^-{3,}\s*original message\s*-*$/i
 const FORWARD_HEADER = /^(from|date|sent|subject|to|cc|מאת|תאריך|נשלח|נושא|אל|עותק)\s*:/i
 export const isForwardSubject = (subject: string) => /^\s*(fw|fwd|הועבר)\s*:/i.test(subject)
+
+/** השולח המקורי של מייל שהתיבה הישנה העבירה, מכותרת ההעברה. null = לא הועבר משם, או בלי כותרת. */
+export function originalSender(fromEmail: string, text: string): { email: string; name: string | null } | null {
+  if (fromEmail.trim().toLowerCase() !== KVITEL_LEGACY_MAILBOX) return null
+  const lines = decodeEntities(text).replace(/[\u200e\u200f\u202a-\u202e]/g, '').split(/\r?\n/).map(l => l.trim())
+  const at = lines.findIndex(l => FORWARD_MARK.test(l))
+  if (at < 0) return null
+  for (const l of lines.slice(at + 1, at + 8)) {
+    const m = /^(?:from|מאת)\s*:\s*(.*?)<?([\w.+-]+@[\w-]+\.[\w.-]+)>?\s*$/i.exec(l)
+    if (m) return { email: m[2].toLowerCase(), name: m[1].replace(/"/g, '').trim() || null }
+  }
+  return null
+}
 
 // שורות התוכן: עד החתימה או הציטוט של מייל קודם, בלי מספור ותבליטים.
 function bodyLines(text: string, forwarded = false, reply = false): string[] {
@@ -409,6 +425,9 @@ async function decodeQuestionnaire(m: KvitelEmailMessage, recordingUrl: string):
 
 // הפענוח עצמו: תבנית, ו-AI כשהתבנית לא מצאה או השאירה שורות. null = לא נמצא אף שם.
 async function decodeKvitelEmail(m: KvitelEmailMessage): Promise<KvitelSubmission | null> {
+  // הפונה הוא מי שכתב לתיבה הישנה, לא התיבה עצמה: אחרת כל הבקשות שהועברו נרשמות על פונה אחד
+  const orig = originalSender(m.fromEmail, m.text)
+  if (orig) m = { ...m, fromEmail: orig.email, fromName: orig.name }
   m = { ...m, subject: decodeEntities(m.subject), text: stripYedaPhoneNoise(decodeEntities(m.text)) }
   if (m.recordingUrl) return decodeQuestionnaire(m, m.recordingUrl)
   const files = (m.attachments ?? []).filter(a => a.text.trim())

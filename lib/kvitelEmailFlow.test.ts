@@ -142,6 +142,15 @@ describe('מייל מועבר ל-k@', () => {
     expect(names(db)).toEqual(['משה בן יהודית', 'שרה בת רחל'])
   })
 
+  it('העברה מהתיבה הישנה: הפונה הוא השולח המקורי ולא התיבה', async () => {
+    await handleKvitelEmail(db, mail({
+      fromEmail: 'k6056157010@gmail.com', fromName: 'קוויטלעך', subject: 'Fwd: קוויטל לציון',
+      text: '---------- Forwarded message ---------\nמאת: Ploni A <ploni@example.com>\nDate: יום ד׳, 9 בדצמ׳ 2026 ב-0:02\nSubject: קוויטל לציון\nTo: <k6056157010@gmail.com>\n\n\nמשה בן יהודית - לרפואה\n',
+    }))
+    expect(names(db)).toEqual(['משה בן יהודית'])
+    expect(db.tables.kvitel_requests[0]).toMatchObject({ contact_email: 'ploni@example.com', contact_name: 'Ploni A' })
+  })
+
   it('העברה מ-Outlook (FW ו-Original Message): נקלט', async () => {
     await handleKvitelEmail(db, mail({
       subject: 'FW: בקשה',

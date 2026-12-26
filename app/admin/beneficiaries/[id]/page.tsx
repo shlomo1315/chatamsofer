@@ -3,7 +3,7 @@ import { guardPage } from '@/lib/pageGuard'
 import { fmtLoanAmount } from '@/lib/loanCurrency'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowRight, Phone, MapPin, Calendar, Users, GitBranch, ChevronLeft, FileText, User, Activity, Baby, CreditCard, Paperclip, Mail, AlertTriangle, MessageSquare } from 'lucide-react'
+import { ArrowRight, Phone, MapPin, Calendar, Users, GitBranch, ChevronLeft, FileText, User, Activity, Baby, CreditCard, Paperclip, Mail, AlertTriangle, MessageSquare, Send } from 'lucide-react'
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/server'
 import { getDocTypes } from '@/lib/serverDocTypes'
 import { docViewUrl } from '@/lib/docUrl'
@@ -43,6 +43,7 @@ import EmailRow from './EmailRow'
 import ChildrenTable from './ChildrenTable'
 import ChildrenTabPanel from './ChildrenTabPanel'
 import PhoneActivity from './PhoneActivity'
+import FamilyMessages from './FamilyMessages'
 import BenefitsHistory from './BenefitsHistory'
 import { getBenefitsRows, finishBenefitsHistory } from './benefitsHistoryData'
 import { registrationSourceLabel } from '@/lib/distributionSources'
@@ -925,6 +926,7 @@ export default async function BeneficiaryDetailPage({ params }: { params: Promis
         // ⚠️ "בירורים והתכתבות" הוצא מהטאבים והוקבע כעמודה צדדית — ראו
         // ההערה מעל ה-grid. הוא אינו מופיע כאן יותר בכוונה.
         { key: 'activity', label: 'היסטוריית פעילות', accent: 'amber', icon: <Activity size={15} />, content: activityTab },
+        { key: 'messages', label: 'הודעות שנשלחו', accent: 'sky', icon: <Send size={15} />, content: <FamilyMessages beneficiaryId={id} /> },
         { key: 'phone', label: 'פעילות טלפון', accent: 'rose', icon: <Phone size={15} />, content: <PhoneActivity beneficiaryId={id} /> },
         ...(beneficiary.email ? [{
           key: 'mail',

@@ -7,6 +7,7 @@ import { ProxyAgent, fetch as undiciFetch } from 'undici'
 import { accountConfig, getSystem } from './systems'
 import type { TelephonySystemId } from './types'
 import { myfaxConfigured, myfaxSend } from '../fax/myfax'
+import { callRows, logOutgoing, phonesOf, type CallKind } from '../outgoingLog'
 
 const BASE = 'https://api.tlivr.com'
 
@@ -64,13 +65,26 @@ export async function ivrApi(
   return send(`${BASE}/ivrFilesApi.php?${q}`, init, 'status')
 }
 
+/** מה לרשום על השיחה בכרטיס המשפחה. בלעדיו נרשם שיצאה שיחה, בלי תוכן. */
+export type CallLog = { kind: CallKind; body?: string }
+
+// כל שיחה יוצאת עוברת באחת משתי הפונקציות שלמטה, ולכן הרישום כאן ולא אצל הקוראים.
+// ⚠️ שליחה לרשימת תפוצה (mailingList) אינה נרשמת: המספרים נמצאים אצל טכנוליין.
+function recordCalls(system: TelephonySystemId, phones: unknown, res: ApiResult<Json>, log?: CallLog) {
+  void logOutgoing(callRows({
+    phones: phonesOf(phones), kind: log?.kind ?? 'call', body: log?.body, ok: res.ok, error: res.ok ? null : res.error, source: system,
+  }))
+}
+
 /** campaignApi.php — תמיד POST ב-JSON, ודורש IP מורשה. */
-export async function campaignApi(system: TelephonySystemId, action: string, body: Json = {}): Promise<ApiResult<Json>> {
+export async function campaignApi(system: TelephonySystemId, action: string, body: Json = {}, log?: CallLog): Promise<ApiResult<Json>> {
   const apiKey = keyOf(system)
   if (!apiKey) return { ok: false, error: 'חסר מפתח API למערכת', code: 'not_configured' }
-  return send(`${BASE}/campaignApi.php`, {
+  const res = await send(`${BASE}/campaignApi.php`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, action, apiKey }),
   }, 'status')
+  if (action === 'campaignRun') recordCalls(system, body.phones, res, log)
+  return res
 }
 
 /**
@@ -84,7 +98,9 @@ export async function campaignRunWithAudio(system: TelephonySystemId, fields: Re
   form.set("action", "campaignRun"); form.set("apiKey", apiKey)
   for (const [k, v] of Object.entries(fields)) form.set(k, v)
   form.set("audioFile", new Blob([audio.bytes as BlobPart], { type: "audio/wav" }), audio.name)
-  return send(`${BASE}/campaignApi.php`, { method: "POST", body: form }, "status")
+  const res = await send(`${BASE}/campaignApi.php`, { method: "POST", body: form }, "status")
+  recordCalls(system, fields.phones, res, { kind: 'recording', body: fields.title })
+  return res
 }
 
 /** accountApi.php — מפתח חשבון בכותרת (לא ב-URL). */
