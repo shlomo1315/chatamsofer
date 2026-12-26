@@ -8,7 +8,7 @@ import type { TelephonySystemId } from '../types'
 import { transcribeHebrew } from '@/lib/elevenStt'
 import { cleanTranscript } from '@/lib/matchmaker/conference'
 import { matchStreet } from '@/lib/streetMatch'
-import { getCities } from '@/lib/govData'
+import { shasCities } from '@/lib/shas/cities'
 
 const TL_FILES = 'https://api.tlivr.com/ivrFilesApi.php'
 
@@ -59,7 +59,7 @@ export async function hearInCall(db: SupabaseClient, callId: string, rec: { file
 export async function matchCityName(db: SupabaseClient, text: string): Promise<string> {
   const t = cleanTranscript(text)
   if (!t) return ''
-  const cities = await getCities(db).catch(() => [] as string[])
+  const cities = await shasCities(db).catch(() => [] as string[])
   return matchStreet(t, cities)?.street ?? ''
 }
 

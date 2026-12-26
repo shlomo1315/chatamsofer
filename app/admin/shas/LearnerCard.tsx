@@ -36,6 +36,7 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
   const [fullName, setFullName] = useState(l.full_name ?? '')
   const [phone, setPhone] = useState(l.phone ?? '')
   const [city, setCity] = useState(l.city ?? '')
+  const [cities, setCities] = useState<string[]>([])
   const [notes, setNotes] = useState(l.notes ?? '')
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -52,6 +53,10 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
   // טעינת ההיסטוריה מה-API (אסינכרונית), גם אחרי כל שינוי במסך
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void loadEvents() }, [loadEvents, refreshKey])
+  useEffect(() => {
+    if (!canEdit) return
+    api<{ cities: string[] }>('/api/admin/shas/cities').then((r) => setCities(r.cities)).catch(() => {})
+  }, [canEdit])
 
   const dafim = l.commitments.reduce((n, c) => n + c.to_daf - c.from_daf + 1, 0)
   const calls = (events ?? []).filter((e) => e.kind === 'call' || e.kind === 'login')
@@ -204,7 +209,9 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
             </div>
             <div>
               <label className={LABEL} htmlFor="shas-l-city">עיר</label>
-              <input id="shas-l-city" className={INPUT} value={city} onChange={(e) => setCity(e.target.value)} maxLength={80} disabled={!canEdit} />
+              <input id="shas-l-city" className={INPUT} list="shas-cities" autoComplete="off" placeholder="הקלידו ובחרו מהרשימה"
+                value={city} onChange={(e) => setCity(e.target.value)} maxLength={80} disabled={!canEdit} />
+              <datalist id="shas-cities">{cities.map((c) => <option key={c} value={c} />)}</datalist>
             </div>
             <div>
               <label className={LABEL} htmlFor="shas-l-phone">טלפון</label>

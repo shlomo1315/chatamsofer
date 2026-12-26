@@ -38,12 +38,14 @@ vi.mock('@/lib/shas/data', async (orig) => {
     learnerCommitments: async () => [{ id: 'x1', tractate: 'berachot', from_daf: 2, to_daf: 64 }],
     takeRange: async () => state.take,
     cancelCommitment: async (_db: unknown, args: Record<string, unknown>) => { state.cancelArgs = args; return state.cancelled },
-    registerLearner: async (_db: unknown, input: { fullName: string }) => state.registerExisting
+    registerLearner: async (_db: unknown, input: { fullName: string; city: string }) => state.registerExisting
       ? { ok: true, existing: true, learner: { id: 'L1', id_number: ID, full_name: 'משה כהן', city: 'בני ברק' } }
-      : { ok: true, existing: false, learner: { id: 'L2', id_number: ID, full_name: input.fullName, city: 'בני ברק' } },
+      : { ok: true, existing: false, learner: { id: 'L2', id_number: ID, full_name: input.fullName, city: input.city } },
     activeCommitments: async () => ({ rows: [{ tractate: 'berachot', from_daf: 2, to_daf: 10 }], error: null }),
   }
 })
+
+vi.mock('@/lib/govData', () => ({ getCities: async () => ['בני ברק', 'כפר חבד', 'כפר חב"ד'] }))
 
 const ID = '000000018'
 const req = (path: string, body?: Record<string, unknown>) => new NextRequest(`https://x.test/api/nedarim-form/shas/${path}`, body
@@ -160,10 +162,23 @@ describe('נדרים — חלוקת הש"ס (גרסה 2)', () => {
     expect(j).toMatchObject({ learner: { fullName: 'משה כהן' }, commitments: [] })
   })
 
+  it('🔴 register: עיר רק מהרשימה, ונשמרת באיות שברשימה', async () => {
+    state.learner = null
+    const { POST } = await import('@/app/api/nedarim-form/shas/register/route')
+    const base = { id_number: ID, first_name: 'משה', family_name: 'כהן', phone: '0501234567', phone_confirm: '0501234567' }
+    const bad = await POST(req('register', { ...base, city: 'ב"ב' }))
+    expect(bad.status).toBe(400)
+    expect((await bad.json()).code).toBe('invalid_city')
+    const good = await POST(req('register', { ...base, city: 'כפר חבד' }))
+    expect((await good.json()).learner.city).toBe('כפר חב"ד')
+    const { GET } = await import('@/app/api/nedarim-form/shas/cities/route')
+    expect(await (await GET(req('cities'))).json()).toEqual({ ok: true, cities: ['בני ברק', 'כפר חב"ד'] })
+  })
+
   it('🔴 register: ת"ז שכבר רשומה → 409 בלי שום פרט ובלי session', async () => {
     state.registerExisting = true
     const { POST } = await import('@/app/api/nedarim-form/shas/register/route')
-    const res = await POST(req('register', { id_number: ID, first_name: 'א', family_name: 'ב', city: 'ג', phone: '0501111111', phone_confirm: '0501111111' }))
+    const res = await POST(req('register', { id_number: ID, first_name: 'א', family_name: 'ב', city: 'בני ברק', phone: '0501111111', phone_confirm: '0501111111' }))
     expect(res.status).toBe(409)
     const j = await res.json()
     expect(j.code).toBe('already_registered')
