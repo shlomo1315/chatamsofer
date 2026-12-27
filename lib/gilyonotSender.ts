@@ -13,6 +13,7 @@ import { advanceIssueCounter, heichalotMissingError } from './gilyonotHeichalot'
 import { loadLists, resolveRecipients, type Recipient, type FixedEmail } from './gilyonotLists'
 import { testDownloadUrl, wrapGilyonLinks } from './gilyonotTracking'
 import { reportGilyonotError, sendGilyonotSummary } from './gilyonotWatchdog'
+import { bulkProvider, sendViaSes, SES_MAX_IN_FLIGHT } from './sesMailer'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // שליחת הגיליון השבועי לרשימת התפוצה, באותה שיטה כמו מנוע הניוזלטר
@@ -242,6 +243,11 @@ export async function sendGilyonTest(db: SupabaseClient, issue: IssueRow, to: st
   // באותה שיטה כמו השליחה האמיתית, כדי שמייל הניסיון יראה בדיוק מה הנמענים יקבלו
   const resend = new Resend(apiKey)
   const mail = { from: from(), to, subject: `[ניסיון] ${stripInvisibleChars(issue.subject)}`, html, text: htmlToPlainText(html), replyTo: GILYONOT_FROM_EMAIL }
+  // כשהמתג על 'ses-test' או 'ses', מייל הניסיון יוצא דרך אמזון
+  if (await bulkProvider(db) !== 'resend') {
+    const { error } = await sendViaSes({ ...mail, attachments: file.atts })
+    return error ? { ok: false, error: error.message } : { ok: true }
+  }
   const links = ATTACH_BY_URL ? await attachmentLinks(db, issue, file.atts) : null
   if (links) {
     const { error } = await resend.emails.send({ ...mail, attachments: links })
@@ -408,6 +414,8 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
     await reportGilyonotError(db, issue.id, issue.parasha, `הקובץ המצורף לא נטען: ${file.error}`)
     return { sent, failed }
   }
+  // הספק נקבע לסבב שלם. אמזון: הקבצים נטענו פעם אחת וזורמים מהזיכרון לכל מייל (lib/sesMailer.ts)
+  const viaSes = await bulkProvider(db) === 'ses'
   // הצרופות נקבעות פעם אחת לסבב. כישלון בקישור מעביר את שאר הסבב ל-inline.
   let atts: MailAttachment[] | null = null
   let urlFailed = false
@@ -454,7 +462,7 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
 
     let hadFailure = false
     // צרופה בקישור: הבקשה ל-Resend קטנה. אחרת הקבצים מקודדים ל-base64 פעם אחת לסבב (inline), ולא בכל מייל.
-    if (!atts) atts = (ATTACH_BY_URL && await attachmentLinks(db, issue, file.atts)) || inlineAttachments(file.atts)
+    if (!atts && !viaSes) atts = (ATTACH_BY_URL && await attachmentLinks(db, issue, file.atts)) || inlineAttachments(file.atts)
     const sendOne = async (d: DeliveryRow, retry = 0): Promise<boolean> => {
       const mail = issueEmail(issue, {
         deliveryToken: d.token,
@@ -463,13 +471,16 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
       const unsubscribeUrl = mail.unsubscribeUrl
       // כל קישור במייל עובר דרך /api/gilyonot/c כדי לספור הקלקות אצלנו (חוץ מההסרה)
       const html = cleanOutgoingHtml(wrapGilyonLinks(mail.html, d.token, [unsubscribeUrl]))
-      const current = atts!
+      const current = atts ?? []
+      const base = {
+        from: from(), to: d.email, subject: stripInvisibleChars(issue.subject), html, text: htmlToPlainText(html), replyTo: GILYONOT_FROM_EMAIL,
+        headers: unsubscribeUrl
+          ? { 'List-Unsubscribe': `<${unsubscribeUrl}>, <mailto:${GILYONOT_FROM_EMAIL}?subject=unsubscribe>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+          : undefined,
+      }
       try {
-        const { data: res, error } = await resend.emails.send({
-          from: from(), to: d.email, subject: stripInvisibleChars(issue.subject), html, text: htmlToPlainText(html), replyTo: GILYONOT_FROM_EMAIL, attachments: current,
-          headers: unsubscribeUrl
-            ? { 'List-Unsubscribe': `<${unsubscribeUrl}>, <mailto:${GILYONOT_FROM_EMAIL}?subject=unsubscribe>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
-            : undefined,
+        const { data: res, error } = viaSes ? await sendViaSes({ ...base, attachments: file.atts }) : await resend.emails.send({
+          ...base, attachments: current,
         // אם התהליך נהרג בין השליחה לסימון במסד, הניסיון הבא נושא אותו מפתח
         // ו-Resend לא שולח שוב (חלון של 24 שעות). שליחה inline אחרי כישלון בקישור היא בקשה אחרת, ולכן מפתח אחר.
         }, { idempotencyKey: `gilyon-${d.id}-${d.attempts}${byUrl(current) ? '' : urlFailed ? '-inline' : ''}` })
@@ -488,7 +499,7 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
           throw new Error(String(error.message ?? error))
         }
         await db.from('gilyonot_deliveries')
-          .update({ status: 'sent', resend_id: res?.id ?? null, sent_at: new Date().toISOString(), attempts: d.attempts + 1, error: null })
+          .update({ status: 'sent', resend_id: res?.id || null, sent_at: new Date().toISOString(), attempts: d.attempts + 1, error: null })
           .eq('id', d.id)
         return true
       } catch (err) {
@@ -503,7 +514,7 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
     }
     const inFlight = new Set<Promise<void>>()
     // צרופה בקישור לא תופסת זיכרון בשרת; אחרי מעבר ל-inline הגבול יורד לפי גודל הקבצים
-    const maxInFlight = () => inFlightLimit(atts!.reduce((n, a) => n + ('content' in a ? a.content.length : 0), 0))
+    const maxInFlight = () => viaSes ? SES_MAX_IN_FLIGHT : inFlightLimit(atts!.reduce((n, a) => n + ('content' in a ? a.content.length : 0), 0))
     let renewedAt = Date.now()
     for (let i = 0; i < batch.length && Date.now() < deadline && !hadFailure && !stopping && !(await isPaused()); i += RATE_PER_SEC) {
       const startedAt = Date.now()

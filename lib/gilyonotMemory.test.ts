@@ -21,6 +21,7 @@ const state = {
   keys: [] as string[],
 }
 
+const providerValue: string | null = null
 function builder(table: string) {
   const f: Record<string, unknown> = {}
   let op = 'select'
@@ -30,6 +31,7 @@ function builder(table: string) {
     eq: (k: string, v: unknown) => { f[k] = v; return q },
     update: (p: Record<string, unknown>) => { op = 'update'; patch = p; return q },
     delete: () => { op = 'delete'; return q },
+    maybeSingle: async () => ({ data: table === 'app_settings' && providerValue ? { value: providerValue } : null, error: null }),
     then: (res: (v: unknown) => void) => res(run()),
   }
   function run() {

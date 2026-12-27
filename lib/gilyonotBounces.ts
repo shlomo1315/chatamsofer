@@ -71,7 +71,8 @@ export const GILYON_EVENTS = new Set(['email.delivered', 'email.bounced', 'email
 export function resendFailureReason(type: string, data: Record<string, unknown>): string {
   const d = (data[type.replace(/^email\./, '')] ?? {}) as Record<string, unknown>
   const reason = String(d.reason ?? d.message ?? '').trim() || 'לא נמסרה סיבה'
-  return `${type === 'email.suppressed' ? 'הכתובת חסומה אצל Resend' : 'נכשל אצל Resend'}: ${reason}`.slice(0, 300)
+  const by = data.provider === 'Amazon' ? 'Amazon' : 'Resend'
+  return `${type === 'email.suppressed' ? `הכתובת חסומה אצל ${by}` : `נכשל אצל ${by}`}: ${reason}`.slice(0, 300)
 }
 
 /** אירוע Resend על משלוח גיליון: מסירה, חזרה, ספאם או כישלון. נקרא מ-/api/webhooks/resend-events. */

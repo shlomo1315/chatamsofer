@@ -14,6 +14,7 @@ const state = {
   limitOnce: new Set<string>(),
 }
 
+let providerValue: string | null = null
 function builder(table: string) {
   const f: Record<string, unknown> = {}
   let op = 'select'
@@ -23,6 +24,7 @@ function builder(table: string) {
     eq: (k: string, v: unknown) => { f[k] = v; return q },
     update: (p: Record<string, unknown>) => { op = 'update'; patch = p; return q },
     delete: () => { op = 'delete'; return q },
+    maybeSingle: async () => ({ data: table === 'app_settings' && providerValue ? { value: providerValue } : null, error: null }),
     then: (res: (v: unknown) => void) => res(run()),
   }
   function run() {
@@ -47,6 +49,14 @@ const db = {
 vi.mock('./apiAuth', () => ({ getServiceClient: () => db }))
 vi.mock('./jewishCalendar', () => ({ isBlockedForMail: () => false }))
 vi.mock('./gilyonotHeichalot', () => ({ heichalotMissingError: () => null, advanceIssueCounter: vi.fn() }))
+const ses = vi.hoisted(() => ({ sent: [] as { to: string; attachments?: { filename: string }[] }[], fail: '' }))
+vi.mock('./sesMailer', async orig => ({
+  ...await orig<typeof import('./sesMailer')>(),
+  sendViaSes: async (m: { to: string; attachments?: { filename: string }[] }) => {
+    ses.sent.push(m)
+    return ses.fail ? { data: null, error: { message: ses.fail } } : { data: { id: 'ses-' + m.to }, error: null }
+  },
+}))
 vi.mock('resend', () => ({
   Resend: class {
     emails = {
@@ -66,6 +76,7 @@ import { runGilyonotSender, resetGilyonotSenderForTest } from './gilyonotSender'
 beforeEach(() => {
   process.env.RESEND_API_KEY = 'test'
   resetGilyonotSenderForTest()
+  providerValue = null; ses.sent = []; ses.fail = ''
   state.rpc = []; state.sends = []; state.onSend = null; state.delayMs = 30; state.limitOnce = new Set()
   state.deliveries = Array.from({ length: 10 }, (_, i) => ({
     id: `d${i}`, email: `u${i}@example.com`, token: `t${i}`, attempts: 0, status: 'pending', issue_id: 'i1', gilyonot_subscribers: null,
@@ -109,5 +120,29 @@ describe('זיכרון בזמן שליחה', () => {
     expect(inFlightLimit(1 * MB, 8)).toBe(8)
     expect(inFlightLimit(12 * MB, 8)).toBe(3)
     expect(inFlightLimit(40 * MB, 8)).toBe(2)
+  })
+})
+
+describe('שליחה דרך אמזון לפי המתג', () => {
+  it('ses: כולם יוצאים דרך אמזון עם הקובץ, והמזהה נשמר לדיווחי המסירה', async () => {
+    providerValue = 'ses'
+    expect(await runGilyonotSender()).toEqual({ sent: 10, failed: 0 })
+    expect(state.sends).toHaveLength(0)
+    expect(ses.sent.map(m => m.to).sort()).toEqual(state.deliveries.map(d => d.email).sort())
+    expect(ses.sent.every(m => m.attachments?.length === 1)).toBe(true)
+    expect((state.deliveries[0] as unknown as { resend_id: string }).resend_id).toBe('ses-u0@example.com')
+  })
+  it('ses-test: שליחה לנמענים נשארת ב-Resend', async () => {
+    providerValue = 'ses-test'
+    expect(await runGilyonotSender()).toEqual({ sent: 10, failed: 0 })
+    expect(ses.sent).toHaveLength(0)
+    expect(state.sends).toHaveLength(10)
+  })
+  it('כישלון באמזון לא עובר בשקט ל-Resend, והנמען נשאר ממתין', async () => {
+    providerValue = 'ses'; ses.fail = '554 Message rejected'
+    const res = await runGilyonotSender()
+    expect(res.sent).toBe(0)
+    expect(state.sends).toHaveLength(0)
+    expect(state.deliveries.every(d => d.status === 'pending')).toBe(true)
   })
 })
