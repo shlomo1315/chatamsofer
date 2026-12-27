@@ -92,6 +92,14 @@ describe('fixSubscriberEmails — התיקון נשמר גם אצל המנוי',
 })
 
 describe('trackGilyonDelivery', () => {
+  it('כישלון אצל Resend אחרי הקבלה: המשלוח מסומן נכשל עם הסיבה, והנמען לא מוסר', async () => {
+    const t = { gilyonot_deliveries: [delivery({ status: 'sent', subscriber_id: 's1' })], unsubscribes: [] as Row[], gilyonot_subscribers: [{ id: 's1', status: 'active' }] as Row[] }
+    await trackGilyonDelivery(fakeDb(t), 'r2', 'email.failed', { failed: { reason: 'some_reason' } })
+    expect(t.gilyonot_deliveries[0].status).toBe('failed')
+    expect(t.gilyonot_deliveries[0].error).toContain('some_reason')
+    expect(t.gilyonot_subscribers[0].status).toBe('active')
+    expect(t.unsubscribes).toHaveLength(0)
+  })
   const delivery = (over: Row = {}): Row => ({ id: 'd2', issue_id: 'i2', email: 'x@gmall.com', subscriber_id: null, resend_id: 'r2', bounced_at: null, ...over })
   const transient = { bounce: { type: 'Transient' } }
 

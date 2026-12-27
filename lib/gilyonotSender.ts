@@ -13,6 +13,7 @@ import { advanceIssueCounter, heichalotMissingError } from './gilyonotHeichalot'
 import { loadLists, resolveRecipients, type Recipient, type FixedEmail } from './gilyonotLists'
 import { testDownloadUrl, wrapGilyonLinks } from './gilyonotTracking'
 import { reportGilyonotError, sendGilyonotSummary } from './gilyonotWatchdog'
+import { bulkProvider, sendViaSes, SES_MAX_IN_FLIGHT } from './sesMailer'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // שליחת הגיליון השבועי לרשימת התפוצה, באותה שיטה כמו מנוע הניוזלטר
@@ -45,6 +46,8 @@ export function inFlightLimit(attachmentBytes: number, max = MAX_IN_FLIGHT): num
   return Math.max(2, Math.min(max, Math.floor(IN_FLIGHT_BYTES / perSend)))
 }
 const MAX_ATTEMPTS = 3
+/** נרשם לפני כל שליחה לאמזון, ונמחק כשמתקבלת תשובה ברורה */
+export const SES_UNCERTAIN = 'לא ידוע אם אמזון קיבלה את המייל, ולכן לא נשלח שוב אוטומטית'
 const RATE_LIMIT_RETRIES = 5
 // ה-worker נקרא כל דקה, אבל סבב שליחה ממשיך עד 10 דקות (הנעילה מתחדשת), ולא נעצר כל 50 שניות
 const TICK_BUDGET_MS = 10 * 60_000
@@ -242,6 +245,11 @@ export async function sendGilyonTest(db: SupabaseClient, issue: IssueRow, to: st
   // באותה שיטה כמו השליחה האמיתית, כדי שמייל הניסיון יראה בדיוק מה הנמענים יקבלו
   const resend = new Resend(apiKey)
   const mail = { from: from(), to, subject: `[ניסיון] ${stripInvisibleChars(issue.subject)}`, html, text: htmlToPlainText(html), replyTo: GILYONOT_FROM_EMAIL }
+  // כשהמתג על 'ses-test' או 'ses', מייל הניסיון יוצא דרך אמזון
+  if (await bulkProvider(db) !== 'resend') {
+    const { error } = await sendViaSes({ ...mail, attachments: file.atts })
+    return error ? { ok: false, error: error.message } : { ok: true }
+  }
   const links = ATTACH_BY_URL ? await attachmentLinks(db, issue, file.atts) : null
   if (links) {
     const { error } = await resend.emails.send({ ...mail, attachments: links })
@@ -408,6 +416,8 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
     await reportGilyonotError(db, issue.id, issue.parasha, `הקובץ המצורף לא נטען: ${file.error}`)
     return { sent, failed }
   }
+  // הספק נקבע לסבב שלם. אמזון: הקבצים נטענו פעם אחת וזורמים מהזיכרון לכל מייל (lib/sesMailer.ts)
+  const viaSes = await bulkProvider(db) === 'ses'
   // הצרופות נקבעות פעם אחת לסבב. כישלון בקישור מעביר את שאר הסבב ל-inline.
   let atts: MailAttachment[] | null = null
   let urlFailed = false
@@ -454,22 +464,27 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
 
     let hadFailure = false
     // צרופה בקישור: הבקשה ל-Resend קטנה. אחרת הקבצים מקודדים ל-base64 פעם אחת לסבב (inline), ולא בכל מייל.
-    if (!atts) atts = (ATTACH_BY_URL && await attachmentLinks(db, issue, file.atts)) || inlineAttachments(file.atts)
-    const sendOne = async (d: DeliveryRow, retry = 0): Promise<boolean> => {
-      const mail = issueEmail(issue, {
+    if (!atts && !viaSes) atts = (ATTACH_BY_URL && await attachmentLinks(db, issue, file.atts)) || inlineAttachments(file.atts)
+    const buildMail = (d: DeliveryRow) => {
+      const { html: raw, unsubscribeUrl } = issueEmail(issue, {
         deliveryToken: d.token,
         subscriberToken: d.gilyonot_subscribers?.token ?? null,
       })
-      const unsubscribeUrl = mail.unsubscribeUrl
       // כל קישור במייל עובר דרך /api/gilyonot/c כדי לספור הקלקות אצלנו (חוץ מההסרה)
-      const html = cleanOutgoingHtml(wrapGilyonLinks(mail.html, d.token, [unsubscribeUrl]))
+      const html = cleanOutgoingHtml(wrapGilyonLinks(raw, d.token, [unsubscribeUrl]))
+      return {
+        from: from(), to: d.email, subject: stripInvisibleChars(issue.subject), html, text: htmlToPlainText(html), replyTo: GILYONOT_FROM_EMAIL,
+        headers: unsubscribeUrl
+          ? { 'List-Unsubscribe': `<${unsubscribeUrl}>, <mailto:${GILYONOT_FROM_EMAIL}?subject=unsubscribe>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+          : undefined,
+      }
+    }
+    const sendOne = async (d: DeliveryRow, retry = 0): Promise<boolean> => {
+      const base = buildMail(d)
       const current = atts!
       try {
         const { data: res, error } = await resend.emails.send({
-          from: from(), to: d.email, subject: stripInvisibleChars(issue.subject), html, text: htmlToPlainText(html), replyTo: GILYONOT_FROM_EMAIL, attachments: current,
-          headers: unsubscribeUrl
-            ? { 'List-Unsubscribe': `<${unsubscribeUrl}>, <mailto:${GILYONOT_FROM_EMAIL}?subject=unsubscribe>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
-            : undefined,
+          ...base, attachments: current,
         // אם התהליך נהרג בין השליחה לסימון במסד, הניסיון הבא נושא אותו מפתח
         // ו-Resend לא שולח שוב (חלון של 24 שעות). שליחה inline אחרי כישלון בקישור היא בקשה אחרת, ולכן מפתח אחר.
         }, { idempotencyKey: `gilyon-${d.id}-${d.attempts}${byUrl(current) ? '' : urlFailed ? '-inline' : ''}` })
@@ -488,7 +503,7 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
           throw new Error(String(error.message ?? error))
         }
         await db.from('gilyonot_deliveries')
-          .update({ status: 'sent', resend_id: res?.id ?? null, sent_at: new Date().toISOString(), attempts: d.attempts + 1, error: null })
+          .update({ status: 'sent', resend_id: res?.id || null, sent_at: new Date().toISOString(), attempts: d.attempts + 1, error: null })
           .eq('id', d.id)
         return true
       } catch (err) {
@@ -501,16 +516,46 @@ async function sendBatches(db: SupabaseClient, resend: Resend, issue: IssueRow):
         return false
       }
     }
+    // ── אמזון ──
+    // ל-SES אין מפתח נגד כפילות. לכן השורה יוצאת מהתור לפני השליחה, ורק תשובה ברורה מחזירה אותה.
+    // נפילה באמצע או תשובה לא ודאית: הנמען נשאר "נכשל" עם הסבר, ולא נשלח אליו שוב אוטומטית.
+    const sendOneSes = async (d: DeliveryRow): Promise<boolean> => {
+      const mark = async (patch: Record<string, unknown>): Promise<boolean> => {
+        for (let i = 0; i < 3; i++) {
+          const { error } = await db.from('gilyonot_deliveries').update(patch).eq('id', d.id)
+          if (!error) return true
+          console.error(`[gilyonot] סימון משלוח ${d.id} נכשל:`, error.message)
+          await sleep(500 * (i + 1))
+        }
+        return false
+      }
+      const attempts = d.attempts + 1
+      const { data: claimed, error: claimErr } = await db.from('gilyonot_deliveries')
+        .update({ status: 'failed', attempts, error: SES_UNCERTAIN }).eq('id', d.id).eq('status', 'pending').select('id')
+      if (claimErr || !claimed?.length) return false
+      const mail = buildMail(d)
+      let res = await sendViaSes({ ...mail, attachments: file.atts })
+      for (let i = 0; res.error && isRateLimit(res.error) && i < RATE_LIMIT_RETRIES && !stopping; i++) {
+        await sleep(1000 * (i + 1))
+        res = await sendViaSes({ ...mail, attachments: file.atts })
+      }
+      if (!res.error) return mark({ status: 'sent', resend_id: res.data?.id || null, sent_at: new Date().toISOString(), error: null })
+      console.error(`[gilyonot] SES send failed (${issue.id}):`, res.error.message)
+      if (isRateLimit(res.error)) await mark({ status: 'pending', attempts: d.attempts, error: null })
+      else if (res.error.uncertain) await mark({ error: `${SES_UNCERTAIN}: ${res.error.message}`.slice(0, 300) })
+      else await mark({ status: attempts >= MAX_ATTEMPTS ? 'failed' : 'pending', error: res.error.message.slice(0, 300) })
+      return false
+    }
     const inFlight = new Set<Promise<void>>()
     // צרופה בקישור לא תופסת זיכרון בשרת; אחרי מעבר ל-inline הגבול יורד לפי גודל הקבצים
-    const maxInFlight = () => inFlightLimit(atts!.reduce((n, a) => n + ('content' in a ? a.content.length : 0), 0))
+    const maxInFlight = () => viaSes ? SES_MAX_IN_FLIGHT : inFlightLimit(atts!.reduce((n, a) => n + ('content' in a ? a.content.length : 0), 0))
     let renewedAt = Date.now()
     for (let i = 0; i < batch.length && Date.now() < deadline && !hadFailure && !stopping && !(await isPaused()); i += RATE_PER_SEC) {
       const startedAt = Date.now()
       for (const d of batch.slice(i, i + RATE_PER_SEC)) {
         // הגבול נבדק לפני כל מייל, אחרת קצב גבוה (GILYONOT_RATE_PER_SEC) מוסיף מנה שלמה מעל הגבול
         while (inFlight.size >= maxInFlight()) await Promise.race(inFlight)
-        const p: Promise<void> = sendOne(d).then(ok => { if (ok) sent++; else { failed++; hadFailure = true } }).finally(() => { inFlight.delete(p) })
+        const p: Promise<void> = (viaSes ? sendOneSes(d) : sendOne(d)).then(ok => { if (ok) sent++; else { failed++; hadFailure = true } }).finally(() => { inFlight.delete(p) })
         inFlight.add(p)
       }
       while (inFlight.size >= maxInFlight()) await Promise.race(inFlight)

@@ -64,12 +64,34 @@ async function bouncedInOtherIssue(db: SupabaseClient, email: string, issueId: s
   return (data?.length ?? 0) > 0
 }
 
-/** אירוע Resend על משלוח גיליון: מסירה, חזרה או ספאם. נקרא מ-/api/webhooks/resend-events. */
-export async function trackGilyonDelivery(db: SupabaseClient, resendId: string, type: string, data: Record<string, unknown>): Promise<void> {
-  const { data: found } = await db.from('gilyonot_deliveries')
+/** האירועים של Resend שמעדכנים משלוח גיליון. */
+export const GILYON_EVENTS = new Set(['email.delivered', 'email.bounced', 'email.complained', 'email.failed', 'email.suppressed'])
+
+/** הסיבה ש-Resend נותן לכישלון אחרי שכבר קיבל את המייל. */
+export function resendFailureReason(type: string, data: Record<string, unknown>): string {
+  const d = (data[type.replace(/^email\./, '')] ?? {}) as Record<string, unknown>
+  const reason = String(d.reason ?? d.message ?? '').trim() || 'לא נמסרה סיבה'
+  const by = data.provider === 'Amazon' ? 'Amazon' : 'Resend'
+  return `${type === 'email.suppressed' ? `הכתובת חסומה אצל ${by}` : `נכשל אצל ${by}`}: ${reason}`.slice(0, 300)
+}
+
+/**
+ * אירוע על משלוח גיליון: מסירה, חזרה, ספאם או כישלון. נקרא מ-resend-events ומ-ses-events.
+ * false = אין משלוח עם המזהה הזה. תקלת מסד נזרקת, כדי שהדיווח לא יאבד בשקט.
+ */
+export async function trackGilyonDelivery(db: SupabaseClient, resendId: string, type: string, data: Record<string, unknown>): Promise<boolean> {
+  const { data: found, error: findErr } = await db.from('gilyonot_deliveries')
     .select('id, issue_id, email, subscriber_id').eq('resend_id', resendId).maybeSingle()
-  if (!found) return
+  if (findErr) throw new Error(`איתור המשלוח נכשל: ${findErr.message}`)
+  if (!found) return false
   const delivery = found as { id: string; issue_id: string; email: string; subscriber_id: string | null }
+  // 23.12 ויחי: Resend קיבל 11,311 מיילים וכ-10,000 נכשלו אצלו אחר כך, ואצלנו הם נשארו "נשלח".
+  // כישלון כזה אינו אומר שהכתובת פגומה, ולכן הנמען לא מוסר מהרשימה.
+  if (type === 'email.failed' || type === 'email.suppressed') {
+    const { error } = await db.from('gilyonot_deliveries').update({ status: 'failed', error: resendFailureReason(type, data) }).eq('id', delivery.id)
+    if (error) throw new Error(`רישום הכישלון נכשל: ${error.message}`)
+    return true
+  }
   const now = new Date().toISOString()
   const bounceType = String((data.bounce as Record<string, unknown> | undefined)?.type ?? '')
   const complained = type === 'email.complained'
@@ -78,18 +100,21 @@ export async function trackGilyonDelivery(db: SupabaseClient, resendId: string, 
     type === 'email.delivered' ? { delivered_at: now }
     : bounced ? { bounced_at: now, bounce_type: bounceType.slice(0, 40) || null }
     : { complained_at: now }
-  await db.from('gilyonot_deliveries').update(patch).eq('id', delivery.id)
+  const { error: patchErr } = await db.from('gilyonot_deliveries').update(patch).eq('id', delivery.id)
+  if (patchErr) throw new Error(`רישום הדיווח נכשל: ${patchErr.message}`)
 
   // ספאם או חזרה לצמיתות: יוצאת מיד. חזרה זמנית: רק אם כבר חזרה בגיליון אחר.
   let remove = complained || (bounced && isHardBounce(bounceType))
   if (!remove && bounced) remove = await bouncedInOtherIssue(db, delivery.email, delivery.issue_id)
-  if (!remove) return
+  if (!remove) return true
 
   if (delivery.subscriber_id) {
-    await db.from('gilyonot_subscribers').update({ status: 'unsubscribed', unsubscribed_at: now, updated_at: now })
+    const { error } = await db.from('gilyonot_subscribers').update({ status: 'unsubscribed', unsubscribed_at: now, updated_at: now })
       .eq('id', delivery.subscriber_id).eq('status', 'active')
+    if (error) throw new Error(`הסרת המנוי נכשלה: ${error.message}`)
   } else {
     // נמען מרשימה חיצונית: אין שורת מנוי, ולכן נרשם ברשימת ההסרות הכללית (מסוננת בכל רשימות הגיליונות)
     await addUnsubscribe(db, delivery.email, complained ? 'complaint' : 'bounce')
   }
+  return true
 }
