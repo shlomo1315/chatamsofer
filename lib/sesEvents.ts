@@ -13,7 +13,7 @@ const SNS_HOST = /^sns\.[a-z0-9-]+\.amazonaws\.com$/
 export function isSnsUrl(raw: unknown, pem = false): boolean {
   try {
     const u = new URL(String(raw))
-    return u.protocol === 'https:' && !u.port && !u.username && SNS_HOST.test(u.hostname) && (!pem || /^\/SimpleNotificationService-[A-Za-z0-9]+\.pem$/.test(u.pathname))
+    return u.protocol === 'https:' && !u.port && !u.username && SNS_HOST.test(u.hostname) && (!pem || !u.search && !u.hash && /^\/SimpleNotificationService-[A-Za-z0-9]+\.pem$/.test(u.pathname))
   } catch { return false }
 }
 
@@ -32,6 +32,7 @@ async function loadCert(url: string): Promise<string> {
   const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(10_000) })
   if (!res.ok) throw new Error(`cert ${res.status}`)
   const pem = await res.text()
+  if (certs.size >= 10) certs.clear()
   certs.set(url, pem)
   return pem
 }

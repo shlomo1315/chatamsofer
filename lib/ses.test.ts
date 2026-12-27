@@ -30,7 +30,7 @@ describe('שליחה אמיתית מול שרת SMTP מקומי', () => {
       s.setEncoding('latin1'); s.write('220 test\r\n'); s.on('error', () => {})
       s.on('data', (c: string) => {
         buf += c
-        if (data) { if (buf.endsWith('\r\n.\r\n')) { received = buf; buf = ''; data = false; s.write(reply + '\r\n') } return }
+        if (data) { if (buf.endsWith('\r\n.\r\n')) { received = buf; buf = ''; data = false; if (reply) s.write(reply + '\r\n'); else s.destroy() } return }
         for (let i; (i = buf.indexOf('\r\n')) >= 0;) {
           const line = buf.slice(0, i); buf = buf.slice(i + 2)
           if (/^DATA/i.test(line)) { data = true; s.write('354 go\r\n') } else if (/^QUIT/i.test(line)) s.end('221 bye\r\n')
@@ -66,6 +66,16 @@ describe('שליחה אמיתית מול שרת SMTP מקומי', () => {
     expect(isSesThrottle('454 Throttling failure: Daily message quota exceeded.')).toBe(false)
     expect(sesMessageId('250 2.0.0 queued')).toBeNull()
   })
+  it('ניתוק אחרי שהמייל הגיע כולו = לא ודאי; שרת לא זמין = לא נשלח', async () => {
+    const att = [{ filename: 'a.pdf', content: Buffer.alloc(200_000, 1) }]
+    reply = ''
+    const r = await sendViaSes({ ...mail, attachments: att })
+    expect(r.error?.uncertain).toBe(true)
+    setSesTransportForTest(nodemailer.createTransport({ host: '127.0.0.1', port: 1, ignoreTLS: true }))
+    const down = await sendViaSes({ ...mail, attachments: att })
+    expect(down.error).toBeTruthy()
+    expect(down.error?.uncertain).toBeUndefined()
+  })
 })
 
 describe('דיווחי SES', () => {
@@ -80,6 +90,7 @@ describe('דיווחי SES', () => {
   it('כתובות של SNS בלבד', () => {
     expect(isSnsUrl('https://sns.eu-central-1.amazonaws.com/SimpleNotificationService-ab12.pem', true)).toBe(true)
     expect(isSnsUrl('https://sns.eu-central-1.amazonaws.com.evil.com/SimpleNotificationService-ab12.pem', true)).toBe(false)
+    expect(isSnsUrl('https://sns.eu-central-1.amazonaws.com/SimpleNotificationService-ab12.pem?x=1', true)).toBe(false)
     expect(isSnsUrl('http://sns.eu-central-1.amazonaws.com/')).toBe(false)
   })
   it('נושא אחר, תעודה מכתובת זרה או תעודה פגומה נדחים', async () => {

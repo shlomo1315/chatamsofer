@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
 
   // ── גיליונות: מסירה, חזרה וספאם לכל משלוח. פתיחה, הורדה והקלקה נספרות אצלנו (פיקסל וקישורים), ולכן email.clicked לא נספר כאן פעם שנייה ──
   if (!recipient && GILYON_EVENTS.has(type)) {
-    await trackGilyonDelivery(db, resendId, type, data)
+    await trackGilyonDelivery(db, resendId, type, data).catch(e => console.error('[resend-events] גיליון:', e instanceof Error ? e.message : e))
   }
 
   return NextResponse.json({ ok: true })

@@ -36,7 +36,7 @@ export interface BulkMail {
   headers?: Record<string, string>
   attachments?: { filename: string; content: Buffer }[]
 }
-export interface BulkResult { data: { id: string } | null; error: { message: string; name?: string; statusCode?: number } | null }
+export interface BulkResult { data: { id: string } | null; error: { message: string; name?: string; statusCode?: number; uncertain?: boolean } | null }
 
 const REGION = process.env.SES_REGION || 'eu-central-1'
 export const SES_CONFIG_SET = process.env.SES_CONFIG_SET || 'chasamsofer-bulk'
@@ -44,9 +44,10 @@ export const SES_CONFIG_SET = process.env.SES_CONFIG_SET || 'chasamsofer-bulk'
 export const SES_MAX_IN_FLIGHT = 6
 
 const CHUNK = 64 * 1024
-export function chunked(buf: Buffer): Readable {
+export function chunked(buf: Buffer, onEnd?: () => void): Readable {
   return Readable.from((function* () {
     for (let i = 0; i < buf.length; i += CHUNK) yield buf.subarray(i, i + CHUNK)
+    onEnd?.()
   })(), { objectMode: false })
 }
 
@@ -74,6 +75,8 @@ function getTransport(): Transporter {
   transport = nodemailer.createTransport({
     host: `email-smtp.${REGION}.amazonaws.com`, port: 465, secure: true, auth: { user, pass },
     pool: true, maxConnections: SES_MAX_IN_FLIGHT, maxMessages: 50,
+    // 0: ברירת המחדל שולחת שוב לבד עד 5 פעמים אחרי ניתוק, ואז ייתכן מייל כפול או קובץ חתוך
+    maxRequeues: 0,
     connectionTimeout: 30_000, greetingTimeout: 30_000, socketTimeout: 180_000,
   } as Parameters<typeof nodemailer.createTransport>[0])
   return transport
@@ -88,12 +91,16 @@ export const isSesThrottle = (message: string) => /454/.test(message) && /maximu
 
 /** אותה צורת תשובה כמו Resend, כדי שהשולח יטפל בשני הספקים באותו קוד. */
 export async function sendViaSes(mail: BulkMail): Promise<BulkResult> {
+  // אמזון מקבלת מייל רק אחרי שכולו הגיע. ניתוק לפני סוף הקובץ = לא נשלח; אחריו = לא ידוע.
+  let started = false, bodyDone = !mail.attachments?.length
   try {
     const parts = await Promise.all((mail.attachments ?? []).map(encodePart))
-    const info = await getTransport().sendMail({
+    const tr = getTransport()
+    started = true
+    const info = await tr.sendMail({
       from: mail.from, to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, replyTo: mail.replyTo,
       headers: { ...mail.headers, 'X-SES-CONFIGURATION-SET': SES_CONFIG_SET },
-      attachments: parts.map(p => ({ raw: chunked(p) })),
+      attachments: parts.map((p, i) => ({ raw: chunked(p, i === parts.length - 1 ? () => { bodyDone = true } : undefined) })),
     })
     const id = sesMessageId(info.response)
     // המייל התקבל אבל בלי מזהה מוכר: לא מדווחים כישלון, כדי שלא יישלח פעמיים
@@ -101,6 +108,8 @@ export async function sendViaSes(mail: BulkMail): Promise<BulkResult> {
     return { data: { id: id ?? '' }, error: null }
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
-    return { data: null, error: isSesThrottle(message) ? { message, name: 'rate_limit_exceeded', statusCode: 429 } : { message } }
+    if (isSesThrottle(message)) return { data: null, error: { message, name: 'rate_limit_exceeded', statusCode: 429 } }
+    const refused = !!(e as { responseCode?: number }).responseCode
+    return { data: null, error: started && bodyDone && !refused ? { message, uncertain: true } : { message } }
   }
 }

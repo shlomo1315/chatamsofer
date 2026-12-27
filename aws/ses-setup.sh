@@ -2,7 +2,7 @@
 # הקמת Amazon SES לגיליון השבועי. מריצים ב-CloudShell (פרנקפורט). אפשר להריץ שוב בבטחה.
 #   bash ses-setup.sh prepare   ← דומיין, קבוצת דיווחים, משתמש שליחה, הרשאות. מדפיס את רשומות ה-DNS.
 #   bash ses-setup.sh request   ← בקשת האישור לשליחה המונית (אחרי שהדומיין אומת).
-#   bash ses-setup.sh connect   ← שומר את פרטי החיבור בסוד ומפעיל את השרת מחדש. מריצים אחרי שהקוד נפרס.
+#   bash ses-setup.sh connect   ← שומר את פרטי החיבור בסוד ומפעיל את השרת מחדש. מריצים אחרי שהקוד נפרס, ולא בזמן שליחת גיליון.
 # שום שלב לא שולח מיילים ולא מעביר את הגיליון לאמזון. המתג נפרד: app_settings.bulk_mail_provider.
 set -euo pipefail
 export AWS_DEFAULT_REGION=eu-central-1 AWS_PAGER=""
@@ -21,13 +21,15 @@ prepare() {
   aws sns set-topic-attributes --topic-arn "$TOPIC" --attribute-name Policy --attribute-value "$(jq -nc --arg t "$TOPIC" --arg a "$ACC" \
     '{Version:"2012-10-17",Statement:[{Effect:"Allow",Principal:{Service:"ses.amazonaws.com"},Action:"sns:Publish",Resource:$t,Condition:{StringEquals:{"AWS:SourceAccount":$a}}}]}')"
   DEST=$(jq -nc --arg t "$TOPIC" '{Enabled:true,MatchingEventTypes:["DELIVERY","BOUNCE","COMPLAINT","REJECT","RENDERING_FAILURE"],SnsDestination:{TopicArn:$t}}')
-  aws sesv2 create-configuration-set-event-destination --configuration-set-name "$SET" --event-destination-name sns --event-destination "$DEST" 2>/dev/null \
-    || aws sesv2 update-configuration-set-event-destination --configuration-set-name "$SET" --event-destination-name sns --event-destination "$DEST"
+  VERB=create; [ "$(aws sesv2 get-configuration-set-event-destinations --configuration-set-name "$SET" --query "length(EventDestinations[?Name=='sns'])" --output text)" = 0 ] || VERB=update
+  [ $VERB = update ] || sleep 10 # שהמדיניות של הנושא תתפשט
+  aws sesv2 $VERB-configuration-set-event-destination --configuration-set-name "$SET" --event-destination-name sns --event-destination "$DEST"
 
-  # משתמש שיכול רק לשלוח, ורק מהדומיין הזה
+  # משתמש שיכול רק לשלוח, ורק מכתובת הגיליון
+  FROM=$(aws secretsmanager get-secret-value --secret-id "$SECRET" --query SecretString --output text | jq -r '.GILYONOT_FROM_EMAIL // ""'); FROM=${FROM:-d@$DOMAIN}
   aws iam get-user --user-name "$SMTP_USER" >/dev/null 2>&1 || aws iam create-user --user-name "$SMTP_USER" >/dev/null
-  aws iam put-user-policy --user-name "$SMTP_USER" --policy-name send-only --policy-document "$(jq -nc --arg d "$DOMAIN" \
-    '{Version:"2012-10-17",Statement:[{Effect:"Allow",Action:"ses:SendRawEmail",Resource:"*",Condition:{StringLike:{"ses:FromAddress":("*@"+$d)}}}]}')"
+  aws iam put-user-policy --user-name "$SMTP_USER" --policy-name send-only --policy-document "$(jq -nc --arg f "$FROM" \
+    '{Version:"2012-10-17",Statement:[{Effect:"Allow",Action:"ses:SendRawEmail",Resource:"*",Condition:{StringEquals:{"ses:FromAddress":$f}}}]}')"
   # צפייה בלבד למשתמש הניהול: מצב החשבון, הדומיין והדיווחים. בלי הרשאת שליחה.
   aws iam put-user-policy --user-name "$CLI_USER" --policy-name chatamsofer-cli-ses-read --policy-document \
     '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["ses:Get*","ses:List*"],"Resource":"*"}]}'
@@ -45,7 +47,7 @@ request() {
   ST=$(aws sesv2 get-email-identity --email-identity "$DOMAIN" --query DkimAttributes.Status --output text)
   [ "$ST" = SUCCESS ] || { echo "הדומיין עוד לא אומת ($ST). בודקים שרשומות ה-DNS נוספו ומנסים שוב."; exit 1; }
   read -rp "כתובת מייל שאמזון תענה אליה: " CONTACT
-  DESC="We send a weekly Torah newsletter (PDF attached) to about 11,400 subscribers, plus occasional announcements to the same community; about 90,000 emails per month. Every email has one-click unsubscribe (List-Unsubscribe) and an unsubscribe link. Bounces and complaints arrive via SNS; hard bounces and complaints are removed automatically. Bounce rate in our last three issues was below 0.5%. Requested: 50,000 emails per 24 hours, 14 per second."
+  DESC="We send a weekly Torah newsletter (PDF attached) to about 11,400 subscribers, plus occasional announcements to the same community; about 90,000 emails per month. Every email has one-click unsubscribe (List-Unsubscribe) and an unsubscribe link. Bounces and complaints arrive via SNS; hard bounces and complaints are removed automatically. Addresses that bounced repeatedly were removed in early December; since then the bounce rate was 0.45% (Dec 9 issue) and 0.23% (Dec 17 issue). Requested: 50,000 emails per 24 hours, 14 per second."
   echo "$DESC"; read -rp "לשלוח את הבקשה הזו לאמזון? (yes): " OK; [ "$OK" = yes ] || exit 0
   aws sesv2 put-account-details --production-access-enabled --mail-type MARKETING --website-url "$SITE" \
     --contact-language EN --additional-contact-email-addresses "$CONTACT" --use-case-description "$DESC"
@@ -56,6 +58,8 @@ connect() {
   CUR=$(aws secretsmanager get-secret-value --secret-id "$SECRET" --query SecretString --output text)
   if [ -z "$(jq -r '.SES_SMTP_PASS // ""' <<<"$CUR")" ]; then
     KEY=$(aws iam create-access-key --user-name "$SMTP_USER" --query AccessKey)
+    # נכשל לפני שהסוד נשמר: מוחקים את המפתח, אחרת הוא נשאר יתום
+    trap 'aws iam delete-access-key --user-name "$SMTP_USER" --access-key-id "$(jq -r .AccessKeyId <<<"$KEY")"' EXIT
     # סיסמת SMTP נגזרת מהמפתח לפי הנוסחה של אמזון. לא מודפסת.
     PASS=$(K=$(jq -r .SecretAccessKey <<<"$KEY") R=$AWS_DEFAULT_REGION python3 -c '
 import os,hmac,hashlib,base64
@@ -67,8 +71,11 @@ print(base64.b64encode(bytes([4])+k).decode())')
   fi
   CUR=$(jq --arg t "$TOPIC" '.SES_SNS_TOPIC_ARN=$t' <<<"$CUR")
   aws secretsmanager put-secret-value --secret-id "$SECRET" --secret-string "$CUR" >/dev/null
+  trap - EXIT
   ARN=$(aws secretsmanager describe-secret --secret-id "$SECRET" --query ARN --output text)
-  NEW=$(aws ecs describe-task-definition --task-definition "$APP" --query taskDefinition | jq --arg a "$ARN" '
+  # ההגדרה שרצה בפועל, ולא האחרונה שנרשמה (שאולי נכשלה בפריסה)
+  LIVE=$(aws ecs describe-services --cluster "$APP" --services "$APP" --query 'services[0].taskDefinition' --output text)
+  NEW=$(aws ecs describe-task-definition --task-definition "$LIVE" --query taskDefinition | jq --arg a "$ARN" '
     .containerDefinitions[0].secrets |= (map(select(.name | IN("SES_SMTP_USER","SES_SMTP_PASS","SES_SNS_TOPIC_ARN") | not))
       + (["SES_SMTP_USER","SES_SMTP_PASS","SES_SNS_TOPIC_ARN"] | map({name:., valueFrom:($a+":"+.+"::")})))
     | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy,.deregisteredAt)')
@@ -76,6 +83,8 @@ print(base64.b64encode(bytes([4])+k).decode())')
   aws ecs update-service --cluster "$APP" --service "$APP" --task-definition "$TD" --force-new-deployment >/dev/null
   echo "השרת עולה מחדש, ממתינים שיסיים..."
   aws ecs wait services-stable --cluster "$APP" --services "$APP"
+  NOW=$(aws ecs describe-services --cluster "$APP" --services "$APP" --query 'services[0].taskDefinition' --output text)
+  [ "$NOW" = "$TD" ] || { echo "השרת חזר לגרסה הקודמת ($NOW). עוצרים כאן."; exit 1; }
   aws sns subscribe --topic-arn "$TOPIC" --protocol https --notification-endpoint "$SITE/api/webhooks/ses-events" --return-subscription-arn >/dev/null
   sleep 15; aws sns list-subscriptions-by-topic --topic-arn "$TOPIC" --query 'Subscriptions[].[Endpoint,SubscriptionArn]' --output text
   echo "אם מופיע PendingConfirmation, האתר עוד לא אישר את המנוי."
