@@ -85,11 +85,13 @@ export default function ShasClient({ canEdit }: { canEdit: boolean }) {
   const done = overview.coverage.filter((c) => tractateState(c) === 'done').length
   const empty = overview.coverage.filter((c) => tractateState(c) === 'empty').length
   const todayStr = new Date(now).toDateString()
-  const regToday = learners.filter((l) => new Date(l.created_at).toDateString() === todayStr).length
+  // 🔴 נרשם = מי שבחר דפים. מי שרק מילא פרטים מופיע בסינון "לא השלימו רישום" בלבד
+  const registered = learners.filter((l) => l.complete)
+  const regToday = registered.filter((l) => new Date(l.created_at).toDateString() === todayStr).length
   const daysLeft = Math.max(0, Math.ceil((new Date(cycle.yahrzeit_date).getTime() - now) / 86_400_000))
 
   const facts: { n: number; label: string; gold?: boolean }[] = [
-    { n: learners.length, label: 'נרשמים' },
+    { n: registered.length, label: 'נרשמים' },
     { n: done, label: 'מסכתות הושלמו' },
     { n: empty, label: 'מסכתות עדיין פנויות כולן' },
     { n: regToday, label: 'נרשמו היום' },
@@ -122,7 +124,7 @@ export default function ShasClient({ canEdit }: { canEdit: boolean }) {
           content: <ShasBoard overview={overview} learners={learners} canEdit={canEdit} locked={!!cancelId} onOpenLearner={openCard} onCancel={setCancelId} />,
         },
         {
-          key: 'learners', label: `נרשמים (${learners.length.toLocaleString('he-IL')})`,
+          key: 'learners', label: `נרשמים (${registered.length.toLocaleString('he-IL')})`,
           content: <ShasLearners learners={rows} onOpenLearner={openCard} />,
         },
         {

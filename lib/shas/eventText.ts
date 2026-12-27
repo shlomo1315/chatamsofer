@@ -8,7 +8,7 @@ export const EVENT_SOURCE_LABEL: Record<ShasEventSource, string> = { phone: 'ט�
 
 /** הסינון בלשונית "פעילות": קבוצות של סוגים. */
 export const EVENT_GROUPS = [
-  { key: 'registered', label: 'נרשמו', kinds: ['registered'] },
+  { key: 'registered', label: 'מילאו פרטים', kinds: ['registered'] },
   { key: 'took', label: 'קיבלו על עצמם', kinds: ['took'] },
   { key: 'cancelled', label: 'ביטולים', kinds: ['cancelled'] },
   { key: 'changed', label: 'שינוי פרטים', kinds: ['details_changed'] },
@@ -45,7 +45,7 @@ export function eventText(e: EventLike): { title: string; sub: string } {
   const by = e.actor && e.source === 'admin' ? `על ידי ${e.actor}` : ''
   switch (e.kind) {
     case 'registered':
-      return { title: `נרשם ב${EVENT_SOURCE_LABEL[e.source] ?? 'מערכת'}`, sub: d.isTest ? 'בזמן מצב הניסיון' : '' }
+      return { title: `מילא פרטים ב${EVENT_SOURCE_LABEL[e.source] ?? 'מערכת'}`, sub: d.isTest ? 'בזמן מצב הניסיון' : '' }
     case 'took':
       return { title: `קיבל על עצמו ${eventRange(d)}`, sub: dafimText(dafCount(d)) }
     case 'cancelled': {
@@ -63,7 +63,7 @@ export function eventText(e: EventLike): { title: string; sub: string } {
       return { title: parts.length ? `שינוי פרטים — ${parts.join(' · ')}` : 'שינוי פרטים', sub: by }
     }
     case 'call':
-      return { title: 'התקשר לקו', sub: d.isNew ? 'שיחה ראשונה — נרשם בה' : typeof d.phone === 'string' ? `מהמספר ${d.phone}` : '' }
+      return { title: 'התקשר לקו', sub: d.isNew ? 'שיחה ראשונה' : typeof d.phone === 'string' ? `מהמספר ${d.phone}` : '' }
     case 'login':
       return d.ok === true
         ? { title: 'נכנס לטופס נדרים', sub: '' }

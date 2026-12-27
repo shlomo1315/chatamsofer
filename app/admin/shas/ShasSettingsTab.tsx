@@ -98,7 +98,7 @@ export default function ShasSettingsTab({ settings, canEdit, onChanged, events, 
   const phoneTookToday = phoneEv.filter((e) => e.kind === 'took' && isToday(e)).length
   const loginsToday = nedEv.filter((e) => e.kind === 'login' && isToday(e))
   const loginFails = loginsToday.filter((e) => e.details?.ok !== true).length
-  const nedLearners = learners.filter((l) => l.source === 'nedarim').length
+  const nedLearners = learners.filter((l) => l.complete && l.source === 'nedarim').length
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -149,7 +149,7 @@ export default function ShasSettingsTab({ settings, canEdit, onChanged, events, 
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-ink-soft">מי שומע את מקש 2</dt><dd className="font-bold">{settings.open ? 'כל המתקשרים' : 'הבודקים בלבד'}</dd>
           <dt className="text-ink-soft">שיחה אחרונה</dt><dd className="font-bold">{lastCall ? timeAgo(lastCall.created_at) : 'אין שיחות ב-30 הימים האחרונים'}</dd>
-          <dt className="text-ink-soft">שיחות היום</dt><dd className="font-bold tabular-nums">{callsToday} · {phoneRegToday} נרשמו · {phoneTookToday} קיבלו דפים</dd>
+          <dt className="text-ink-soft">שיחות היום</dt><dd className="font-bold tabular-nums">{callsToday} · {phoneRegToday} מילאו פרטים · {phoneTookToday} קיבלו דפים</dd>
         </dl>
       </section>
 

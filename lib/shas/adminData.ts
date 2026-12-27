@@ -13,6 +13,8 @@ export type AdminLearner = Omit<ShasLearner, 'name_audio' | 'city_audio'> & {
   has_name_audio: boolean
   has_city_audio: boolean
   commitments: AdminCommitment[]
+  /** 27.12: הרישום הושלם = יש לו דפים במחזור הזה (בכל סבב). מי שרק מילא פרטים אינו נספר כנרשם. */
+  complete: boolean
 }
 
 export const toAdminCommitment = (c: ShasCommitment): AdminCommitment => ({
@@ -28,10 +30,19 @@ export async function allLearners(db: SupabaseClient): Promise<ShasLearner[]> {
   return rows
 }
 
+/** מי שיש לו דפים בסבב קודם של אותו מחזור. בסבב הראשון אין מה לשלוף. */
+async function earlierRoundLearners(db: SupabaseClient, cycle: ShasCycle): Promise<Set<string>> {
+  if (cycle.current_round <= 1) return new Set()
+  const { rows, error } = await fetchAllRows<{ learner_id: string }>((a, b) => db.from('shas_commitments').select('learner_id')
+    .eq('cycle_id', cycle.id).lt('round', cycle.current_round).is('cancelled_at', null).order('id').range(a, b))
+  if (error) throw new Error(`[shas] שליפת סבבים קודמים נכשלה: ${error}`)
+  return new Set(rows.map((r) => r.learner_id))
+}
+
 /** כל הלומדים עם ההתחייבויות הפעילות שלהם בסבב הנוכחי. מפתחות ההקלטה לא נשלחים לדפדפן — רק האם יש. */
 export async function learnersWithCommitments(db: SupabaseClient, cycle: ShasCycle):
   Promise<{ learners: AdminLearner[]; commitments: ShasCommitment[] }> {
-  const [learners, active] = await Promise.all([allLearners(db), activeCommitments(db, cycle)])
+  const [learners, active, earlier] = await Promise.all([allLearners(db), activeCommitments(db, cycle), earlierRoundLearners(db, cycle)])
   if (active.error) throw new Error(`[shas] שליפת התחייבויות נכשלה: ${active.error}`)
   const commitments = active.rows
   const by = new Map<string, ShasCommitment[]>()
@@ -43,6 +54,7 @@ export async function learnersWithCommitments(db: SupabaseClient, cycle: ShasCyc
       has_name_audio: !!name_audio,
       has_city_audio: !!city_audio,
       commitments: sortCommitments(by.get(l.id) ?? []).map(toAdminCommitment),
+      complete: by.has(l.id) || earlier.has(l.id),
     })),
   }
 }
