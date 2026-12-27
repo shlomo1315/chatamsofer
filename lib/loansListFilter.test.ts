@@ -120,3 +120,13 @@ describe('מונים', () => {
     })
   })
 })
+
+describe('הערה מפורטל הביצוע', () => {
+  it('הלוואה מאושרת עם הערה פתוחה חוזרת לממתינות ונשארת גם במאושרות', () => {
+    const l = { status: 'approved', portalNoteDue: true }
+    expect(matchesLoanFilter(l, 'todo')).toBe(true)
+    expect(matchesLoanFilter(l, 'approved')).toBe(true)
+    expect(matchesTodoSub(l, 'portal')).toBe(true)
+    expect(matchesLoanFilter({ status: 'approved' }, 'todo')).toBe(false)
+  })
+})

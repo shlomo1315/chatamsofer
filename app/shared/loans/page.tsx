@@ -41,6 +41,10 @@ interface PortalLoan {
   notes?: string
   /** הערת הפורטל — נערכת בתא ונשמרת ב-loans.portal_note. */
   portal_note?: string | null
+  portal_note_at?: string | null
+  /** תשובת המשרד להערה. */
+  portal_reply?: string | null
+  portal_reply_at?: string | null
   created_at: string
   /** שלב הביניים: השטר נשלח לחתימת המבקש, טרם הופקד. */
   note_sent_at?: string | null
@@ -109,6 +113,10 @@ const matchesSearch = (l: PortalLoan, q: string): boolean => {
   return term.split(/\s+/).every(w => hay.includes(w) || hay.includes(w.replace(/\D/g, '')))
 }
 
+/** המשרד השיב, ומאז לא נכתבה הערה חדשה: הכדור אצל הגורם המבצע. */
+const hasReply = (l: PortalLoan) => !!l.portal_reply && !!l.portal_note
+  && (!l.portal_note_at || !l.portal_reply_at || l.portal_reply_at >= l.portal_note_at)
+
 // ── הערת פורטל בתא: שמירה ביציאה מהשדה, רק אם הטקסט השתנה ──
 function PortalNoteCell({ loan, onSaved }: { loan: PortalLoan; onSaved: (id: string, note: string | null) => void }) {
   const [value, setValue] = useState(loan.portal_note ?? '')
@@ -152,6 +160,14 @@ function PortalNoteCell({ loan, onSaved }: { loan: PortalLoan; onSaved: (id: str
         aria-label="הערה להלוואה"
         className="w-full min-w-[140px] resize-y rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
       />
+      {loan.portal_reply && loan.portal_note && (
+        <div className={`rounded-lg border px-2 py-1.5 text-xs ${hasReply(loan) ? 'border-emerald-300 bg-emerald-50 text-emerald-950' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+          <span className="block text-[11px] font-bold">
+            {hasReply(loan) ? 'תשובת המשרד' : 'תשובה להערה קודמת'}{loan.portal_reply_at ? ` · ${fmtDate(loan.portal_reply_at)}` : ''}
+          </span>
+          <span className="whitespace-pre-wrap">{loan.portal_reply}</span>
+        </div>
+      )}
       {saving && <span className="text-[10px] text-slate-400">שומר…</span>}
       {error && <span className="text-[10px] font-medium text-red-600">{error}</span>}
     </div>
@@ -421,6 +437,7 @@ function PortalScreen({ onLogout }: { onLogout: () => void }) {
   const [activeModal, setActiveModal] = useState<PortalLoan | null>(null)
   const [filter, setFilter] = useState<FilterMode>('pending')
   const [search, setSearch] = useState('')
+  const [repliesOnly, setRepliesOnly] = useState(false)
   const [noteSaving, setNoteSaving] = useState<string | null>(null)
   const [undoing, setUndoing] = useState<string | null>(null)
   const [showImport, setShowImport] = useState(false)
@@ -441,7 +458,7 @@ function PortalScreen({ onLogout }: { onLogout: () => void }) {
   useEffect(() => { void loadLoans() }, [loadLoans])
 
   const handleNoteSaved = (loanId: string, note: string | null) => {
-    setLoans(prev => prev.map(l => l.id === loanId ? { ...l, portal_note: note } : l))
+    setLoans(prev => prev.map(l => l.id === loanId ? { ...l, portal_note: note, portal_note_at: new Date().toISOString() } : l))
   }
 
   const handleDone = (loanId: string, disbursedAt: string, disbursedBy: string) => {
@@ -518,7 +535,8 @@ function PortalScreen({ onLogout }: { onLogout: () => void }) {
   const done = loans.filter(l => matchesLoanStage(l, 'done'))
   const noNote = loans.filter(l => matchesLoanStage(l, 'no_note'))
   const noteSent = loans.filter(l => matchesLoanStage(l, 'note_sent'))
-  const byFilter = loans.filter(l => matchesLoanStage(l, filter))
+  const replied = pending.filter(hasReply)
+  const byFilter = repliesOnly && replied.length ? replied : loans.filter(l => matchesLoanStage(l, filter))
   const visibleLoans = byFilter.filter(l => matchesSearch(l, search))
 
   const filterLabel = Object.fromEntries(
@@ -648,11 +666,11 @@ function PortalScreen({ onLogout }: { onLogout: () => void }) {
             קבוע היה משאיר שני כרטיסים בודדים בשורה שנייה. */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {statCards.map(s => {
-            const isActive = filter === s.key
+            const isActive = !(repliesOnly && replied.length) && filter === s.key
             return (
               <button
                 key={s.key}
-                onClick={() => setFilter(s.key)}
+                onClick={() => { setRepliesOnly(false); setFilter(s.key) }}
                 className={`rounded-2xl border p-4 text-center transition-all cursor-pointer ${
                   isActive
                     ? `${s.activeCls} shadow-sm`
@@ -668,6 +686,14 @@ function PortalScreen({ onLogout }: { onLogout: () => void }) {
             )
           })}
         </div>
+
+        {/* תשובות שהמשרד כתב להערות, על הלוואות שעוד לא בוצעו */}
+        {replied.length > 0 && (
+          <button type="button" aria-pressed={repliesOnly} onClick={() => setRepliesOnly(v => !v)}
+            className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900 hover:bg-emerald-100">
+            {replied.length === 1 ? 'המשרד השיב להערה אחת' : `המשרד השיב ל-${replied.length} הערות`} · {repliesOnly ? 'חזרה לכל הרשימה' : 'להצגת התשובות'}
+          </button>
+        )}
 
         {/* חיפוש חופשי — שם, ת"ז, טלפון, כתובת, מטרה או סכום.
             ⚠️ בצד ימין ומעל הרשימה, כמו בשאר המחלקות. */}

@@ -2,7 +2,8 @@
 //
 // ת"ז → לומד חדש: במאגר הצאצאים? "לרשום את הרב...?" (1 כן / 2 שם אחר)
 //      → שם פרטי, ואחריו שם משפחה (כל אחד: הקלטה + תמלול שמושמע מיד + אישור, עד 5 הקלטות)
-//      → טלפון → עיר (רק מרשימת היישובים, עד 5 הקלטות) → רישום
+//      → טלפון → עיר (תמיד מרשימת היישובים: אישור, בחירה מהקרובות או מרשימת ערים) → רישום
+//      → 27.12: אין לו עדיין דפים? ישר לבחירת לימוד, בלי אפשרות לסיים. הרישום הושלם רק כשנבחרו דפים
 //      → לומד מוכר: "קיבלתם על עצמכם..." → 1 הוספה / 2 ביטול / 3 שמיעה חוזרת / 9 סיום
 // הוספה: סדר → מסכת → כל המסכת או טווח דפים (רק דפים שקיימים במסכת ופנויים) → אישור → שמירה.
 //
@@ -15,11 +16,12 @@ import { cleanIdNumber, cleanPhone, isAllowed, isValidPhone, type LearnerInput, 
   type ShasLearner, type ShasSettings, type TakeResult } from '@/lib/shas/data'
 import { digits as digitsFile, hangup, say } from '../modules'
 import type { TlFile, TlParams, TlResponse, TlResult } from '../types'
+import { spokenCity } from '@/lib/shas/cities'
 import { T, spokenFree, spokenRange } from './texts'
 
 export type ShasStep =
   | 'id' | 'known_ok' | 'first_rec' | 'first_ok' | 'last_rec' | 'last_ok'
-  | 'phone_ok' | 'phone_dial' | 'city_rec' | 'city_ok'
+  | 'phone_ok' | 'phone_dial' | 'city_rec' | 'city_ok' | 'city_pick' | 'city_list'
   | 'home' | 'seder' | 'tractate' | 'mode' | 'from' | 'to' | 'confirm' | 'after'
   | 'cancel_pick' | 'cancel_ok'
 
@@ -38,6 +40,8 @@ export interface ShasState {
   to?: number
   cancelIds?: string[]
   cancelId?: string
+  /** עדיין לא בחר דפים — הרישום לא הושלם, ואין "חזרה" או "סיום" */
+  incomplete?: boolean
   /** השיחה כבר נרשמה ביומן של הלומד */
   callLogged?: boolean
 }
@@ -52,8 +56,10 @@ export interface ShasReg {
   last?: string; lastAudio?: string; lastTakes?: number
   phone?: string
   cityAudio?: string; cityText?: string; city?: string; cityTakes?: number
-  /** מה שלא אושר בטלפון ונשאר למזכירות */
-  forOffice?: ('name' | 'city')[]
+  /** ערים מהרשימה שמוצעות כרגע לבחירה (1 = הראשונה), ומה שהמתקשר כבר דחה */
+  cityOptions?: string[]; cityNo?: string[]; cityPage?: number
+  /** מה שלא אושר בטלפון ונשאר למזכירות (העיר לעולם לא: היא נבחרת בשיחה) */
+  forOffice?: 'name'[]
 }
 
 export type NameKind = 'first' | 'last'
@@ -73,8 +79,10 @@ export interface ShasDeps {
   findDescendant?(idNumber: string): Promise<{ who: string; name: string } | null>
   /** הקלטת השם הפרטי + הקלטת שם המשפחה → קובץ אחד לכרטיס הלומד. */
   joinAudio?(paths: string[]): Promise<string | null>
-  /** היישוב הרשמי הקרוב לתמלול, או ריק. */
-  matchCity(text: string): Promise<string>
+  /** היישובים הקרובים לתמלול, רק מהרשימה. sure = התאמה ברורה. */
+  matchCities(text: string): Promise<{ names: string[]; sure: boolean }>
+  /** ערים מהרשימה לבחירה בהקשה. */
+  cityMenu(): Promise<string[]>
   /** רישום השיחה ביומן של הלומד (פעם אחת בשיחה). */
   logCall?(learnerId: string, info: { isNew: boolean }): Promise<void>
   /** ניסה לבחור דפים שכבר תפוסים (ביומן — עוזר להבין ביקוש). */
@@ -86,9 +94,11 @@ export type ShasOut = { state: ShasState; result: TlResult }
 
 const MAX_TRIES = 3
 const MAX_SEQ = 120
-/** 22.12 (שמרלר): 3 הקלטות לא הספיקו — 5 לכל שדה (שם פרטי, שם משפחה, עיר). */
+/** 22.12 (שמרלר): 3 הקלטות לא הספיקו — 5 לכל שדה (שם פרטי, שם משפחה). */
 export const MAX_TAKES = 5
 const MAX_SPOKEN = 6
+const CITY_PICKS = 4
+const CITY_PAGE = 8
 
 const v = (n: number) => `q${n}`
 const bye = (...texts: string[]): TlResponse[] => [{ type: 'simpleMessage', files: say(...texts) }, hangup()]
@@ -114,7 +124,7 @@ const record = (files: TlFile[]) => (name: string): TlResponse => ({
 
 /** אותה שאלה שוב אחרי תשובה שגויה; אחרי 3 ניסיונות — סיום. */
 function retry(s: ShasState, lead: string[], d: ShasDeps, ctx: ShasCtx): Promise<ShasOut> | ShasOut {
-  if (s.tries + 1 >= MAX_TRIES) return { state: s, result: bye(T.noAnswer) }
+  if (s.tries + 1 >= MAX_TRIES) return { state: s, result: bye(s.incomplete ? T.notDone : T.noAnswer) }
   return enter(s, s.step!, lead, d, ctx, true)
 }
 
@@ -143,21 +153,37 @@ async function enter(s: ShasState, step: ShasStep, lead: string[], d: ShasDeps, 
       return ask(s, step, record(say(...lead, T.askCity)), isRetry)
     // רק עיר מהרשימה הרשמית מגיעה לכאן (city_rec)
     case 'city_ok':
-      return ask(s, step, menu(['1', '2'], say(...lead, T.cityIs, s.reg?.city ?? '', T.confirmOrRedo)), isRetry)
+      return ask(s, step, menu(['1', '2'], say(...lead, T.cityIs, spokenCity(s.reg?.city ?? ''), T.cityOkMenu)), isRetry)
+    case 'city_pick': {
+      const names = s.reg?.cityOptions ?? []
+      return ask(s, step, menu([...names.map((_, i) => String(i + 1)), '9', '0'],
+        say(...lead, T.cityPick, ...names.map((c, i) => `${spokenCity(c)} ${i + 1}.`), T.cityPickMenu)), isRetry)
+    }
+    case 'city_list': {
+      const all = await d.cityMenu()
+      if (!all.length) return { state: s, result: bye(T.error) }
+      const page = (s.reg?.cityPage ?? 0) % Math.ceil(all.length / CITY_PAGE)
+      const names = all.slice(page * CITY_PAGE, (page + 1) * CITY_PAGE)
+      return ask({ ...s, reg: { ...s.reg, cityPage: page, cityOptions: names } }, step,
+        menu([...names.map((_, i) => String(i + 1)), '9', '0'],
+          say(...lead, T.cityListIntro, ...names.map((c, i) => `${spokenCity(c)} ${i + 1}.`), T.cityListMenu)), isRetry)
+    }
     case 'home': {
       const cycle = await d.cycle()
       if (!cycle || !s.learnerId) return { state: s, result: bye(T.error) }
       const list = await d.commitments(s.learnerId, cycle.id)
+      // 🔴 בלי דפים אין אזור אישי: ממשיכים ישר לבחירה
+      if (!list.length) return enter({ ...s, incomplete: true }, 'seder', [...lead, T.mustChoose], d, ctx)
       const spoken = list.slice(0, MAX_SPOKEN).map((c) => `${spokenRange(c.tractate, c.from_daf, c.to_daf)}.`)
-      const keys = list.length ? ['1', '2', '3', '9'] : ['1', '3', '9']
-      return ask(s, step, menu(keys, say(
+      return ask({ ...s, incomplete: false }, step, menu(['1', '2', '3', '9'], say(
         ...lead,
-        ...(list.length ? [T.yourList, ...spoken, list.length > MAX_SPOKEN ? T.andMore(list.length - MAX_SPOKEN) : ''] : [T.nothingYet]),
-        T.homeAdd, list.length ? T.homeCancel : '', T.homeRepeat,
+        T.yourList, ...spoken, list.length > MAX_SPOKEN ? T.andMore(list.length - MAX_SPOKEN) : '',
+        T.homeAdd, T.homeCancel, T.homeRepeat,
       )), isRetry)
     }
     case 'seder':
-      return ask(s, step, menu(['0', ...SEDARIM.map((x) => String(x.digit))], say(...lead, T.sederMenu)), isRetry)
+      return ask(s, step, menu([...(s.incomplete ? [] : ['0']), ...SEDARIM.map((x) => String(x.digit))],
+        say(...lead, s.incomplete ? T.sederMenuFirst : T.sederMenu)), isRetry)
     case 'tractate': {
       const list = tractatesOf(s.seder!)
       // סדר עם מסכת אחת (זרעים, טהרות) — בלי שאלה
@@ -225,23 +251,28 @@ function afterName(s: ShasState, lead: string[], d: ShasDeps, ctx: ShasCtx): Pro
   return enter(s, isValidPhone(ctx.callerPhone) ? 'phone_ok' : 'phone_dial', lead, d, ctx)
 }
 
-const withOffice = (s: ShasState, k: 'name' | 'city'): ShasReg =>
-  ({ ...s.reg, forOffice: [...new Set([...(s.reg?.forOffice ?? []), k])] })
+const withOffice = (s: ShasState): ShasReg => ({ ...s.reg, forOffice: ['name'] })
 
 /** נגמרו ההקלטות לשם — ההקלטה נשמרת, אומרים זאת במפורש וממשיכים. */
 function nameForOffice(s: ShasState, kind: NameKind, d: ShasDeps, ctx: ShasCtx): Promise<ShasOut> {
-  const next = { ...s, reg: withOffice(s, 'name') }
+  const next = { ...s, reg: withOffice(s) }
   return kind === 'first' ? enter(next, 'last_rec', [T.nameForOffice], d, ctx) : afterName(next, [T.nameForOffice], d, ctx)
 }
 
-/** נגמרו ההקלטות לעיר בלי עיר מהרשימה — נרשם בלי עיר, וההקלטה למזכירות. */
-function cityForOffice(s: ShasState, d: ShasDeps, ctx: ShasCtx): Promise<ShasOut> {
-  return saveRegistration({ ...s, reg: { ...withOffice(s, 'city'), city: '' } }, d, ctx, [T.cityForOffice])
+/** מה שנאמר לא זוהה בוודאות, או שהמתקשר דחה — בחירה בהקשה מהקרובות שעוד לא נדחו, ואם אין מרשימת הערים. */
+async function cityChoice(s: ShasState, d: ShasDeps, ctx: ShasCtx): Promise<ShasOut> {
+  const { names } = s.reg?.cityText ? await d.matchCities(s.reg.cityText) : { names: [] }
+  const left = names.filter((c) => !s.reg?.cityNo?.includes(c)).slice(0, CITY_PICKS)
+  return left.length
+    ? enter({ ...s, reg: { ...s.reg, cityOptions: left } }, 'city_pick', [], d, ctx)
+    : enter({ ...s, reg: { ...s.reg, cityPage: 0 } }, 'city_list', [], d, ctx)
 }
 
 async function saveRegistration(s: ShasState, d: ShasDeps, ctx: ShasCtx, lead: string[] = []): Promise<ShasOut> {
   const settings = await d.settings()
   const r = s.reg ?? {}
+  // 🔴 27.12: אין רישום בלי עיר מהרשימה
+  if (!r.city) return enter(s, 'city_rec', lead, d, ctx)
   const spoken = [r.first, r.last].filter(Boolean).join(' ')
   const audios = [r.firstAudio, r.lastAudio].filter((x): x is string => !!x)
   const nameAudio = audios.length > 1 && d.joinAudio ? (await d.joinAudio(audios)) ?? audios[0] : audios[0] ?? null
@@ -250,15 +281,14 @@ async function saveRegistration(s: ShasState, d: ShasDeps, ctx: ShasCtx, lead: s
     idNumber: s.idNumber!, source: 'phone',
     fullName: r.known || spoken || null, nameTranscript: r.known ? null : spoken || null, nameAudio,
     phone: r.phone || null,
-    // 🔴 22.12: רק עיר מהרשימה הרשמית נשמרת כעיר; תמלול שלא נמצא ברשימה נשאר בתמלול בלבד
-    city: r.city || null, cityTranscript: r.cityText || null, cityAudio: r.cityAudio || null,
+    city: r.city, cityTranscript: r.cityText || null, cityAudio: r.cityAudio || null,
     notes: office.length
-      ? `לא אושר בטלפון, להשלמה: ${office.map((k) => (k === 'name' ? 'השם' : 'העיר')).join(' ו')} (יש הקלטה).`
+      ? 'לא אושר בטלפון, להשלמה: השם (יש הקלטה).'
       : r.known ? 'השם אושר בטלפון מתוך מאגר הצאצאים.' : null,
     isTest: !settings.open,
   })
   if (!res.ok) return { state: s, result: bye(T.error) }
-  return toHome(s, res.learner, [...lead, T.registered], d, ctx, true)
+  return toHome(s, res.learner, [...lead, T.detailsSaved], d, ctx, true)
 }
 
 // ── קריאת התשובה ──
@@ -351,18 +381,26 @@ export async function shasTurn(state: ShasState, params: TlParams, ctx: ShasCtx,
     case 'city_rec': {
       const take = (s.reg?.cityTakes ?? 0) + 1
       const heard = await d.hear(rec!, 'city', take)
-      const city = heard.text ? await d.matchCity(heard.text) : ''
-      s.reg = { ...s.reg, cityTakes: take, cityText: heard.text, city, cityAudio: heard.audio ?? rec!.fileId ?? rec!.path }
-      if (city) return enter(s, 'city_ok', [], d, ctx)
-      // 🔴 22.12 (שמרלר): עיר רק מתוך רשימת היישובים — בלי "המשך בכל זאת"
-      if (take < MAX_TAKES) return enter(s, 'city_rec', [T.cityNotFound], d, ctx)
-      return cityForOffice(s, d, ctx)
+      const found = heard.text ? await d.matchCities(heard.text) : { names: [], sure: false }
+      s.reg = { ...s.reg, cityTakes: take, cityText: heard.text, city: '', cityNo: [], cityAudio: heard.audio ?? rec!.fileId ?? rec!.path }
+      if (found.sure) return enter({ ...s, reg: { ...s.reg, city: found.names[0] } }, 'city_ok', [], d, ctx)
+      // לא נשמע כלום: פעם אחת מבקשים שוב, ואחר כך בוחרים מהרשימה בהקשה
+      if (!found.names.length && take < 2) return enter(s, 'city_rec', [T.cityUnclear], d, ctx)
+      return cityChoice(s, d, ctx)
     }
     case 'city_ok': {
       if (a === '1') return saveRegistration(s, d, ctx)
       if (a !== '2') return retry(s, timedOut ? [] : [T.badChoice], d, ctx)
-      if ((s.reg?.cityTakes ?? 0) < MAX_TAKES) return enter(s, 'city_rec', [], d, ctx)
-      return cityForOffice(s, d, ctx)
+      return cityChoice({ ...s, reg: { ...s.reg, city: '', cityNo: [...(s.reg?.cityNo ?? []), s.reg?.city ?? ''] } }, d, ctx)
+    }
+    case 'city_pick':
+    case 'city_list': {
+      if (a === '0') return enter(s, 'city_rec', [], d, ctx)
+      if (a === '9') return enter({ ...s, reg: { ...s.reg, cityPage: step === 'city_list' ? (s.reg?.cityPage ?? 0) + 1 : 0 } }, 'city_list', [], d, ctx)
+      const city = /^[1-8]$/.test(a ?? '') ? s.reg?.cityOptions?.[Number(a) - 1] : undefined
+      if (!city) return retry(s, timedOut ? [] : [T.badChoice], d, ctx)
+      // הבחירה בהקשה היא האישור
+      return saveRegistration({ ...s, reg: { ...s.reg, city } }, d, ctx, [T.cityIs, `${spokenCity(city)}.`])
     }
 
     case 'home': {
@@ -379,7 +417,7 @@ export async function shasTurn(state: ShasState, params: TlParams, ctx: ShasCtx,
     }
 
     case 'seder': {
-      if (a === '0') return enter(s, 'home', [], d, ctx)
+      if (a === '0' && !s.incomplete) return enter(s, 'home', [], d, ctx)
       const seder = sederByDigit(Number(a))
       if (!seder) return retry(s, timedOut ? [] : [T.badChoice], d, ctx)
       return enter({ ...s, seder: seder.key, tractate: undefined }, 'tractate', [], d, ctx)
@@ -423,7 +461,7 @@ export async function shasTurn(state: ShasState, params: TlParams, ctx: ShasCtx,
       const res = await d.take({ learner: { id: s.learnerId }, cycle, tractate: s.tractate!, from: s.from!, to: s.to! })
       // סיכום במילים: "קיבלתם על עצמכם מסכת שבת מדף 10 עד דף 20. סך הכל 11 דפים."
       if (res.ok) {
-        return enter({ ...s, from: undefined, to: undefined }, 'after',
+        return enter({ ...s, from: undefined, to: undefined, incomplete: false }, 'after',
           [T.took, T.youTook, `${spokenRange(s.tractate!, s.from!, s.to!)}.`, T.dafCount(s.to! - s.from! + 1)], d, ctx)
       }
       if (res.reason === 'taken') {

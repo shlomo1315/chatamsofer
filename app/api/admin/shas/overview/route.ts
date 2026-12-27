@@ -34,7 +34,7 @@ export async function GET() {
     cycle,
     settings,
     coverage,
-    totals: { taken, total: TOTAL_DAFIM, learners: learners.length, commitments: commitments.length },
+    totals: { taken, total: TOTAL_DAFIM, learners: learners.filter((l) => l.complete).length, commitments: commitments.length },
     commitments: commitments.map((c) => {
       const l = byId.get(c.learner_id)
       return {

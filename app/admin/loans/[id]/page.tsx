@@ -246,7 +246,8 @@ export default async function LoanDetailPage({ params }: { params: Promise<{ id:
       {loan.portal_note && (
         <PortalNotePanel loanId={loan.id} note={loan.portal_note}
           noteAt={loan.portal_note_at ?? null} alert={loan.portal_note_alert ?? null}
-          remindAt={loan.portal_note_remind_at ?? null} handledAt={loan.portal_note_handled_at ?? null} />
+          remindAt={loan.portal_note_remind_at ?? null} handledAt={loan.portal_note_handled_at ?? null}
+          reply={loan.portal_reply ?? null} replyAt={loan.portal_reply_at ?? null} />
       )}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">

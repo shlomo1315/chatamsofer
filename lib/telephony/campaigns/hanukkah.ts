@@ -89,7 +89,7 @@ export async function runCampaign(site: string, target: { phone: string } | { li
   }
   const body = campaignBody(site, t)
   if (!body) return { ok: false, error: 'חסר TECHNOLINE_MAIN_SECRET' }
-  const res = await campaignApi('main', 'campaignRun', body)
+  const res = await campaignApi('main', 'campaignRun', body, { kind: 'voice', body: AUDIO_TEXT })
   return res.ok ? { ok: true, data: res.data } : { ok: false, error: res.error }
 }
 

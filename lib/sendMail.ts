@@ -1,3 +1,4 @@
+import { logOutgoing } from './outgoingLog'
 import { safeError } from '@/lib/safeError'
 import { Resend } from 'resend'
 import { createClient } from '@supabase/supabase-js'
@@ -283,6 +284,15 @@ async function logSentEmail(
   }
 }
 
+// מייל שלא יצא אינו נכנס ל"דואר יוצא", ולכן נרשם בנפרד ומוצג בכרטיס המשפחה.
+function logFailedEmail(to: string, subject: string, opts: MailOptions | undefined, error: string) {
+  if (opts?.skipLog) return
+  void logOutgoing([{
+    channel: 'email', address: to.trim().toLowerCase(), kind: 'email', body: subject, ok: false, error,
+    source: opts?.department ?? departmentByEmail(opts?.replyTo)?.key ?? departmentByEmail(opts?.fromEmail)?.key ?? 'main',
+  }])
+}
+
 // 🔴 גרסת הטקסט של המייל.
 //
 // ⚠️ קישור נשמר ככתובת מלאה ("תווית: כתובת"). קודם כל התגיות נמחקו
@@ -448,6 +458,7 @@ export async function deliverMail(
     })
     if (error) {
       console.error('[mail] Resend error:', error)
+      logFailedEmail(to, subject, options, String(error.message ?? error))
       return { ok: false, error: String(error.message ?? error) }
     }
 
@@ -461,6 +472,7 @@ export async function deliverMail(
     return { ok: true, id: resendId ?? undefined }
   } catch (err) {
     console.error('[mail] Resend threw:', err)
+    logFailedEmail(to, subject, options, String(err))
     return { ok: false, error: String(err) }
   }
 }

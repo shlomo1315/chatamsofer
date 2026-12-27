@@ -37,7 +37,7 @@ export async function placeCodeCall(system: TelephonySystemId, phone: string, co
     audioText: `קוד האימות שלך הוא ${spoken}. אני חוזר. ${spoken}`,
     ...(cfg.callerId ? { callId: cfg.callerId } : {}),
     callLength: 30, dialRetries: 1, betweenRetries: 5,
-  })
+  }, { kind: 'code' })
   return res.ok ? { ok: true } : { ok: false, error: res.error }
 }
 
@@ -54,6 +54,6 @@ export async function placeTextCall(system: TelephonySystemId, phone: string, te
     audioText,
     ...(cfg.callerId ? { callId: cfg.callerId } : {}),
     callLength: 60, dialRetries: 1, betweenRetries: 5,
-  })
+  }, { kind: 'voice', body: audioText })
   return res.ok ? { ok: true } : { ok: false, error: res.error }
 }

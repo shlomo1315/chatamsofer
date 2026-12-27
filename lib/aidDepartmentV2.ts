@@ -401,6 +401,31 @@ export function newRepliesOf(msgs: AidReplyMsg[]): AidNewReply[] {
   return out.sort((a, b) => b.at.localeCompare(a.at))
 }
 
+/**
+ * 🔴 27.12.2026 (שמרלר): אחרי אישור המבקש מתבקש לאשר במייל חוזר שהכסף התקבל — ואיש לא ראה שהשיב.
+ * תשובה אחרי אישור = הודעה מהמבקש שהגיעה אחרי מייל האישור. תשובת בירור ישנה שלא נקראה לא נחשבת.
+ */
+export function isAfterApproval(r: { status?: string | null; final_message_sent_at?: string | null }, at: string): boolean {
+  // ⚠️ Date.parse ולא השוואת טקסט: התאריכים מגיעים בשני פורמטים (Z / ‎+00:00)
+  return r.status === 'approved' && !!r.final_message_sent_at && Date.parse(at) > Date.parse(r.final_message_sent_at)
+}
+export type ApprovedReply = 'new' | 'seen'
+/** לכל בקשה שאושרה והמבקש השיב אחרי האישור: יש תשובה שלא נקראה (new) או שהכל נקרא (seen). */
+export function approvedReplies(
+  reqs: { id: string; status?: string | null; final_message_sent_at?: string | null }[],
+  msgs: { request_id: string; direction: string; created_at: string; is_read?: boolean | null }[],
+): Map<string, ApprovedReply> {
+  const by = new Map(reqs.map(r => [r.id, r]))
+  const out = new Map<string, ApprovedReply>()
+  for (const m of msgs) {
+    const r = by.get(m.request_id)
+    if (m.direction !== 'applicant' || !r || !isAfterApproval(r, m.created_at)) continue
+    if (!m.is_read) out.set(r.id, 'new')
+    else if (!out.has(r.id)) out.set(r.id, 'seen')
+  }
+  return out
+}
+
 /** המסמך שהטופס שומר מחתימת המגיש (app/api/medical/submit). */
 export const AID_SIGNATURE_DOC = 'חתימת המגיש'
 

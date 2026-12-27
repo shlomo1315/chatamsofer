@@ -5,6 +5,7 @@ import { CornerDownLeft, MessagesSquare, IdCard, X, Minus } from 'lucide-react'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 🔴 16.12.2026 (שלמה): חלונית צפה בצד — מבקש סיוע שחזר מבירור (שלחנו לו הודעה והוא השיב).
+// 🔴 27.12.2026 (שמרלר): וגם מבקש שאושר והשיב אחרי מייל האישור ("הכסף התקבל").
 // לכל תשובה: קישור ישיר להתכתבות (נפתחת לשונית המבקש) ולכרטסת הצאצא.
 //
 // נעלמת מעצמה כשפותחים את ההתכתבות (ההודעה מסומנת כנקראה בשרת, לכל הצוות).
@@ -14,6 +15,8 @@ import { CornerDownLeft, MessagesSquare, IdCard, X, Minus } from 'lucide-react'
 
 export interface AidReplyItem {
   request_id: string; msg_id: string; body: string; at: string; count: number
+  /** השיב אחרי מייל האישור (ולא בבירור) */
+  approved?: boolean
   name: string; request_no: number | null; reason: string; beneficiary_id: string | null
 }
 
@@ -94,7 +97,12 @@ export default function AidReplyAlert({ enabled }: { enabled: boolean }) {
     if (v) setFresh(new Set())
     try { if (v) sessionStorage.setItem(MIN_KEY, '1'); else sessionStorage.removeItem(MIN_KEY) } catch { /* ignore */ }
   }
-  const title = shown.length === 1 ? 'חזר מבירור — תשובה חדשה' : `${shown.length} חזרו מבירור — תשובות חדשות`
+  const approvedCount = shown.filter(x => x.approved).length
+  const title = shown.length === 1
+    ? (approvedCount ? 'תשובה חדשה אחרי אישור' : 'חזר מבירור — תשובה חדשה')
+    : approvedCount === 0 ? `${shown.length} חזרו מבירור — תשובות חדשות`
+      : approvedCount === shown.length ? `${shown.length} תשובות חדשות אחרי אישור`
+        : `${shown.length} תשובות חדשות ממבקשים`
 
   if (min) {
     return (
@@ -131,7 +139,7 @@ export default function AidReplyAlert({ enabled }: { enabled: boolean }) {
                 <p className="truncate text-[13px] font-bold text-slate-800">{x.name}</p>
                 <p className="mt-0.5 text-[11px] text-slate-500">
                   {x.request_no ? <><span className="tabular-nums">{x.request_no}</span> · </> : null}
-                  {x.reason} · {ago(x.at)}
+                  {x.approved && <><span className="font-semibold text-emerald-700">אושר</span> · </>}{x.reason} · {ago(x.at)}
                   {x.count > 1 && <> · <span className="font-semibold text-amber-800">{x.count} הודעות</span></>}
                 </p>
               </div>

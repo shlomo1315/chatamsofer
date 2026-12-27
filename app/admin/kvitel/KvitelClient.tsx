@@ -45,7 +45,8 @@ function RecordingBadge({ r }: { r: KvitelRequestRow }) {
   return <span data-recording-badge className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#F7F0E3] px-2 py-0.5 text-xs font-semibold text-navy"><Mic className="h-3 w-3" aria-hidden />הקלטה</span>
 }
 const personOf = (l: KvitelLineRow) => `${l.name} ${l.relation === 'bat' ? 'בת' : 'בן'} ${l.parent_name}`.trim()
-const requestsOf = (r: KvitelRequestRow) => [...new Set(r.kvitel_request_lines.map(l => (l.request_type === 'other' ? l.request_note || 'אחר' : requestTypeLabel(l.request_type))))].join(', ')
+const lineRequest = (l: KvitelLineRow) => l.request_type === 'other' ? l.request_note || 'אחר' : requestTypeLabel(l.request_type)
+const requestsOf = (r: KvitelRequestRow) => [...new Set(r.kvitel_request_lines.map(lineRequest))].join(', ')
 const COLUMNS: ColDef<ColKey, KvitelRequestRow>[] = [
   { key: 'names', label: 'שמות', def: true, weight: 2.4, value: r => r.kvitel_request_lines.map(personOf).join(' · ') || null },
   { key: 'request', label: 'בקשה', def: true, weight: 1, value: r => requestsOf(r) || null },
@@ -175,6 +176,17 @@ function NamesCell({ r, save }: { r: KvitelRequestRow; save?: Save }) {
 }
 
 function RequestCell({ r, save }: { r: KvitelRequestRow; save: Save | null }) {
+  // שמרלר (10.12): בקשות שונות באותה הגשה, כל אחת בשורה של השם שלה ולא מחוברות יחד.
+  // ⚠️ בלי עריכה בתא: היא משנה את הבקשה של כל השמות. העריכה לכל שם בכפתור "תיקון".
+  if (new Set(r.kvitel_request_lines.map(lineRequest)).size > 1) {
+    return (
+      <ul className="min-w-40 space-y-1 text-xs text-navy">
+        {r.kvitel_request_lines.map(l => (
+          <li key={l.id} className="break-words"><span className="font-semibold">{l.name}:</span> {lineRequest(l) || 'ללא בקשה'}</li>
+        ))}
+      </ul>
+    )
+  }
   const text = requestsOf(r)
   const view = text ? <span className="inline-block rounded-full bg-sand px-2.5 py-0.5 text-xs text-navy">{text}</span> : null
   if (!save || !r.kvitel_request_lines.length) return view

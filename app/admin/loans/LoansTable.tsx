@@ -119,6 +119,8 @@ export default function LoansTable({ data, repliedIds = [] }: { data: Loan[]; re
   const dueNotes = noteAlerts.filter(a => a.due).length
 
   const replied = useMemo(() => new Set(repliedIds), [repliedIds])
+  // הערה מהפורטל מחזירה את ההלוואה לממתינות, ובראש הרשימה, עד תשובה / "טופל" / דחייה.
+  const hasDueNote = (l: Loan) => !!noteAlertById.get(String(l.id))?.due
   const hasReplied = (l: Loan) => replied.has(String(l.id))
 
   // ── שתי הקטגוריות שהלשוניות נשענות עליהן ──
@@ -130,7 +132,7 @@ export default function LoansTable({ data, repliedIds = [] }: { data: Loan[]; re
   // ⚠️ הכללים עצמם ב-lib/loansListFilter (מקור אמת יחיד, משוכפל ל-SQL עם
   // טסט שנועל). כאן רק הגישור: repliedIds → lastDir, כי בצד הלקוח "מי השיב"
   // מגיע כרשימת מזהים ולא ככיוון ההודעה האחרונה.
-  const asCat = (l: Loan) => ({ status: l.status, lastDir: hasReplied(l) ? 'applicant' : 'staff' })
+  const asCat = (l: Loan) => ({ status: l.status, lastDir: hasReplied(l) ? 'applicant' : 'staff', portalNoteDue: hasDueNote(l) })
   const isFreshTodo = (l: Loan) => isFreshTodoCat(asCat(l))
   const isReturned = (l: Loan) => isReturnedCat(asCat(l))
   const isTodo = (l: Loan) => isTodoCat(asCat(l))
@@ -154,14 +156,15 @@ export default function LoansTable({ data, repliedIds = [] }: { data: Loan[]; re
     approved: data.filter(isApproved).length,
     rejected: data.filter(isRejected).length,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [data, replied])
+  }), [data, replied, noteAlertById])
 
   const todoCounts = useMemo(() => ({
     all: data.filter(isTodo).length,
     fresh: data.filter(isFreshTodo).length,
     returned: data.filter(isReturned).length,
+    portal: data.filter(hasDueNote).length,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [data, replied])
+  }), [data, replied, noteAlertById])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -169,16 +172,20 @@ export default function LoansTable({ data, repliedIds = [] }: { data: Loan[]; re
       if (!matchesFilter(l, filter)) return false
       if (filter === 'todo' && sub === 'fresh' && !isFreshTodo(l)) return false
       if (filter === 'todo' && sub === 'returned' && !isReturned(l)) return false
+      if (filter === 'todo' && sub === 'portal' && !hasDueNote(l)) return false
       return q === '' || haystack(l).includes(q)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, filter, sub, query, replied])
+  }, [data, filter, sub, query, replied, noteAlertById])
 
-  const visible = useMemo(() =>
-    applySortMode(filtered, sort,
+  const visible = useMemo(() => {
+    const rows = applySortMode(filtered, sort,
       l => borrowerName(l.beneficiary as BenRef | undefined),
       l => l.created_at,
-    ), [filtered, sort])
+    )
+    return [...rows.filter(hasDueNote), ...rows.filter(l => !hasDueNote(l))]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtered, sort, noteAlertById])
 
   // ⚡ גלילה אינסופית — הטבלה רינדרה את *כל* ההלוואות המסוננות בבת אחת (10
   // עמודות לשורה, כולל LoanStatusControl שהוא קומפוננטת state מלאה לכל שורה),
@@ -358,6 +365,7 @@ export default function LoansTable({ data, repliedIds = [] }: { data: Loan[]; re
                 {([
                   { key: 'fresh', label: 'ממתין לטיפול ראשוני', n: todoCounts.fresh },
                   { key: 'returned', label: 'חזר מבירור', n: todoCounts.returned },
+                  { key: 'portal', label: 'הערה מהפורטל', n: todoCounts.portal },
                 ] as { key: TodoSub; label: string; n: number }[]).map(o => {
                   const active = sub === o.key
                   return (

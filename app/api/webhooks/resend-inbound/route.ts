@@ -381,7 +381,7 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
   })()
 
   // כל כללי הניתוב מרוכזים ב-lib/mailRouting (ונבדקים שם).
-  const resolvedToEmail = resolveMailbox({
+  let resolvedToEmail = resolveMailbox({
     direct: directRecipients,
     cc: ccRecipients,
     isRequest: isRequestMail,
@@ -500,6 +500,13 @@ async function handleInbound(request: NextRequest, state: { kvitelRetry: boolean
         attCount: Array.isArray(gd?.attachments) ? gd.attachments.length : 0,
       }
       const e = got.data
+      // 🔴 26.12 — מייל קוויטל שהגיע רק עם copy@ (למשל בהעברה אוטומטית מהתיבה הישנה, שבה ה-To
+      // נשאר הכתובת הישנה) נשמר במשרד ראשי ולא נקלט. הנמען המקורי קיים רק בשליפה המלאה.
+      if (e && candidates.every(a => a.startsWith('copy@'))) {
+        const { recipientsFromReceivingGet } = await import('@/lib/kvitelResendAudit')
+        const { isKvitelMailbox, KVITEL_MAILBOX } = await import('@/lib/kvitelEmail')
+        if (isKvitelMailbox(recipientsFromReceivingGet(got))) resolvedToEmail = KVITEL_MAILBOX
+      }
       if (e) {
         fetchedHtml = e.html ?? null
         fetchedText = e.text ?? null

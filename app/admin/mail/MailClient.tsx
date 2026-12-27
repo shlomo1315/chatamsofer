@@ -1530,9 +1530,10 @@ export default function MailClient({ lockDepartment }: { lockDepartment?: string
 
   // המחלקה הפעילה להצגה בכותרת: למנהל — לפי הבחירה (activeDepartment),
   // למשתמש רגיל — המחלקה שלו. כש"כל המחלקות" נבחר אצל מנהל — תצוגה מאוחדת.
-  const headerDeptKey = myProfile?.role === 'admin'
+  // ⚠️ תיבה נעולה (מסך הקוויטלאך): תמיד התיבה שמוצגת. קודם איש צוות ראה שם office@.
+  const headerDeptKey = lockDepartment ?? (myProfile?.role === 'admin'
     ? activeDepartment
-    : (myProfile?.department ?? null)
+    : (myProfile?.department ?? null))
   const headerDept = headerDeptKey ? DEPARTMENTS[headerDeptKey as DepartmentKey] : null
   const headerLabel = headerDept ? headerDept.label : (myProfile?.role === 'admin' ? 'כל המחלקות' : 'משרד ראשי')
   const headerEmail = headerDept ? headerDept.email : (myProfile?.role === 'admin' ? 'כל הכתובות' : 'office@chasamsofer.info')

@@ -292,6 +292,9 @@ export interface Loan {
   /** "לטיפול בהמשך" — ההתראה שקטה עד המועד הזה. */
   portal_note_remind_at?: string | null
   portal_note_handled_at?: string | null
+  /** תשובת המשרד להערה. גלויה לגורם המבצע בפורטל. */
+  portal_reply?: string | null
+  portal_reply_at?: string | null
   /** טופס אישור הרב החתום, כפי שצורף בהגשה. */
   rabbi_form_url?: string | null
   /** מועד ההכרעה. null בבקשות שהוכרעו לפני הוספת התיעוד. */

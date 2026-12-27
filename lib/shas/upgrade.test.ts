@@ -166,7 +166,7 @@ describe('ניסוח היומן', () => {
     expect(eventText({ kind: 'details_changed', source: 'admin', actor: 'a@b', details: { changes: [{ field: 'full_name', before: 'א', after: 'ב' }] } }).title)
       .toBe('שינוי פרטים — השם: "א" ← "ב"')
     expect(eventText({ kind: 'login', source: 'nedarim', actor: null, details: { ok: false } }).title).toBe('ניסיון כניסה כושל לטופס נדרים')
-    expect(eventText({ kind: 'registered', source: 'nedarim', actor: null, details: {} }).title).toBe('נרשם בנדרים')
+    expect(eventText({ kind: 'registered', source: 'nedarim', actor: null, details: {} }).title).toBe('מילא פרטים בנדרים')
   })
 })
 

@@ -1,7 +1,8 @@
 'use client'
 import { useCallback, useEffect, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Trash2 } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import AudioFromData from '@/components/ui/AudioFromData'
 import { useToast } from '@/components/ui/Toast'
 import { tractateByKey, dafCount } from '@/lib/shas/catalog'
@@ -35,8 +36,11 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
   const [fullName, setFullName] = useState(l.full_name ?? '')
   const [phone, setPhone] = useState(l.phone ?? '')
   const [city, setCity] = useState(l.city ?? '')
+  const [cities, setCities] = useState<string[]>([])
   const [notes, setNotes] = useState(l.notes ?? '')
   const [saving, setSaving] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const loadEvents = useCallback(async () => {
     try {
@@ -49,6 +53,10 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
   // טעינת ההיסטוריה מה-API (אסינכרונית), גם אחרי כל שינוי במסך
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void loadEvents() }, [loadEvents, refreshKey])
+  useEffect(() => {
+    if (!canEdit) return
+    api<{ cities: string[] }>('/api/admin/shas/cities').then((r) => setCities(r.cities)).catch(() => {})
+  }, [canEdit])
 
   const dafim = l.commitments.reduce((n, c) => n + c.to_daf - c.from_daf + 1, 0)
   const calls = (events ?? []).filter((e) => e.kind === 'call' || e.kind === 'login')
@@ -72,6 +80,22 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
     }
   }
 
+  // מחיקה מלאה: הדפים מתפנים והת"ז יכולה להירשם מחדש (גם לבדיקות חוזרות)
+  async function remove() {
+    if (deleting) return
+    setDeleting(true)
+    try {
+      await api(`/api/admin/shas/learners?id=${encodeURIComponent(l.id)}`, { method: 'DELETE' })
+      toast.success('הנרשם נמחק, ואפשר לרשום את תעודת הזהות מחדש')
+      onClose()
+      await onChanged()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'המחיקה נכשלה')
+      setDeleting(false)
+      setConfirmDelete(false)
+    }
+  }
+
   const tabs: { key: LearnerTab; label: string; count?: number }[] = [
     { key: 'commit', label: 'לימודים', count: l.commitments.length },
     { key: 'hist', label: 'היסטוריה', count: events?.length },
@@ -80,14 +104,34 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
   ]
 
   return (
-    <Modal open onClose={onClose} title={l.full_name ?? 'ללא שם'} size="xl">
+    <>
+    <Modal open onClose={() => { if (!confirmDelete) onClose() }} title={l.full_name ?? 'ללא שם'} size="xl">
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-soft">
         {l.is_test && <span className="rounded-full border border-[#EED9A8] bg-[#FBF0D6] px-2.5 py-0.5 text-xs font-bold text-[#8A5A00]">ניסיון</span>}
+        {!l.complete && <span className="rounded-full border border-[#EBC7C7] bg-[#FBEAEA] px-2.5 py-0.5 text-xs font-bold text-[#9B2C2C]">לא השלים רישום</span>}
         <span className="tabular-nums">ת״ז <span className="ltr-num">{l.id_number}</span></span>
         {l.phone && <span className="ltr-num tabular-nums">{l.phone}</span>}
         {l.city && <span>{l.city}</span>}
         <SourceChip source={l.source} prefix="נרשם ב" />
+        {canEdit && (
+          <button type="button" onClick={() => setConfirmDelete(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#EBC7C7] bg-white px-2.5 py-1 text-xs font-bold text-[#9B2C2C] hover:bg-[#FBEAEA] sm:ms-auto">
+            <Trash2 className="h-3.5 w-3.5" aria-hidden /> מחיקת הנרשם
+          </button>
+        )}
       </div>
+
+      {(l.has_name_audio || l.has_city_audio || l.name_transcript || l.city_transcript) && (
+        <section aria-label="הקלטות מהטלפון" className="mb-4 grid gap-3 sm:grid-cols-2">
+          {([['name', 'השם', l.has_name_audio, l.name_transcript], ['city', 'העיר', l.has_city_audio, l.city_transcript]] as const).map(([kind, label, has, transcript]) =>
+            (has || transcript) && (
+              <div key={kind} className="space-y-1.5 rounded-lg border border-line bg-white p-3">
+                <p className="text-sm text-ink">הקלטת {label} · {transcript ? <>תמלול: <b>{transcript}</b></> : <span className="text-ink-soft">אין תמלול</span>}</p>
+                {has && <AudioFromData url={rec(kind)} />}
+              </div>
+            ))}
+        </section>
+      )}
 
       <div className="mb-4 flex flex-wrap gap-x-7 gap-y-2">
         <CardStat value={dafim.toLocaleString('he-IL')} label="דפים" />
@@ -134,7 +178,7 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
             )
           })}
         </ul>
-      ) : <Empty text="נרשם ועדיין לא קיבל על עצמו לימוד" />)}
+      ) : <Empty text={l.complete ? 'אין לימודים בסבב הנוכחי' : 'הרישום לא הושלם: מילא פרטים ולא בחר דפים'} />)}
 
       {tab === 'hist' && (events === null ? <Loading /> : events.length ? (
         <ul className="relative pe-0 ps-0">
@@ -166,7 +210,9 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
             </div>
             <div>
               <label className={LABEL} htmlFor="shas-l-city">עיר</label>
-              <input id="shas-l-city" className={INPUT} value={city} onChange={(e) => setCity(e.target.value)} maxLength={80} disabled={!canEdit} />
+              <input id="shas-l-city" className={INPUT} list="shas-cities" autoComplete="off" placeholder="הקלידו ובחרו מהרשימה"
+                value={city} onChange={(e) => setCity(e.target.value)} maxLength={80} disabled={!canEdit} />
+              <datalist id="shas-cities">{cities.map((c) => <option key={c} value={c} />)}</datalist>
             </div>
             <div>
               <label className={LABEL} htmlFor="shas-l-phone">טלפון</label>
@@ -181,21 +227,6 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
             <label className={LABEL} htmlFor="shas-l-notes">הערות</label>
             <textarea id="shas-l-notes" className={INPUT} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} disabled={!canEdit} />
           </div>
-
-          {(l.has_name_audio || l.has_city_audio || l.name_transcript || l.city_transcript) && (
-            <>
-              <h4 className="mb-2 mt-5 text-sm font-extrabold text-navy">הקלטות מהטלפון</h4>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {([['name', 'השם', l.has_name_audio, l.name_transcript], ['city', 'העיר', l.has_city_audio, l.city_transcript]] as const).map(([kind, label, has, transcript]) =>
-                  (has || transcript) && (
-                    <div key={kind} className="space-y-1.5 rounded-lg border border-line bg-white p-3">
-                      <p className="text-sm text-ink">{label} · {transcript ? <>תמלול: <b>{transcript}</b></> : <span className="text-ink-soft">אין תמלול</span>}</p>
-                      {has && <AudioFromData url={rec(kind)} />}
-                    </div>
-                  ))}
-              </div>
-            </>
-          )}
 
           {canEdit && (
             <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -226,6 +257,10 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
         </ul>
       ) : <Empty text="אין שיחות מתועדות" />)}
     </Modal>
+    <ConfirmDialog open={confirmDelete} danger title="מחיקת נרשם" confirmLabel={deleting ? 'מוחק…' : 'מחיקה'} cancelLabel="חזרה"
+      message={<><b>{l.full_name ?? 'ללא שם'}</b> · ת״ז {l.id_number}<br />יימחקו הפרטים, ההיסטוריה, ההקלטות ו-{dafimText(dafim)} שקיבל על עצמו. הדפים יחזרו להיות פנויים, ואפשר יהיה להירשם מחדש עם אותה ת״ז. אי אפשר לשחזר.</>}
+      onConfirm={() => void remove()} onCancel={() => { if (!deleting) setConfirmDelete(false) }} />
+    </>
   )
 }
 

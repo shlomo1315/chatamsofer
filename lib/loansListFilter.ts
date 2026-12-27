@@ -14,7 +14,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type LoanFilter = 'all' | 'todo' | 'sent' | 'approved' | 'rejected'
-export type LoanTodoSub = 'all' | 'fresh' | 'returned'
+export type LoanTodoSub = 'all' | 'fresh' | 'returned' | 'portal'
 
 /** המידע המינימלי שהקטגוריה נגזרת ממנו. */
 export interface LoanCategoryInput {
@@ -24,6 +24,8 @@ export interface LoanCategoryInput {
    * ריק/undefined כשאין הודעות כלל.
    */
   lastDir?: string | null
+  /** הערה מפורטל הביצוע שממתינה לתשובה או לטיפול. במסך בלבד, אינו קיים ב-SQL. */
+  portalNoteDue?: boolean
 }
 
 /** הוגש וטרם טופל. */
@@ -40,8 +42,8 @@ export const isReturned = (l: LoanCategoryInput) =>
 export const isSentPending = (l: LoanCategoryInput) =>
   l.status === 'inquiry' && l.lastDir !== 'applicant'
 
-/** ממתין לטיפולנו = ראשוני או חזר מבירור. */
-export const isTodo = (l: LoanCategoryInput) => isFreshTodo(l) || isReturned(l)
+/** ממתין לטיפולנו = ראשוני, חזר מבירור, או הערה פתוחה מפורטל הביצוע (גם כשההלוואה כבר אושרה). */
+export const isTodo = (l: LoanCategoryInput) => isFreshTodo(l) || isReturned(l) || !!l.portalNoteDue
 
 /**
  * ⚠️ "אושר" כולל גם active/completed — הלוואה שכבר בביצוע או שהסתיימה
@@ -68,6 +70,7 @@ export function matchesLoanFilter(l: LoanCategoryInput, f: LoanFilter): boolean 
 export function matchesTodoSub(l: LoanCategoryInput, sub: LoanTodoSub): boolean {
   if (sub === 'fresh') return isFreshTodo(l)
   if (sub === 'returned') return isReturned(l)
+  if (sub === 'portal') return !!l.portalNoteDue
   return true
 }
 
