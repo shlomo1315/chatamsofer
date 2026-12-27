@@ -50,7 +50,7 @@ export default function ShasLearners({ learners, onOpenLearner }: {
   const filtered = useMemo(() => learners.filter((l) =>
     (!source || l.source === source) &&
     (!test || (test === 'only' ? l.is_test : !l.is_test)) &&
-    (!onlyNone || l.commitments.length === 0) &&
+    l.complete !== onlyNone &&
     matchesLearner(l, q)), [learners, source, test, onlyNone, q])
 
   const tc = useTableColumns<ColKey, LearnerRow>('shas-learners', COLUMNS, { sortFilter: { mode: 'client', rows: filtered } })
@@ -90,7 +90,7 @@ export default function ShasLearners({ learners, onOpenLearner }: {
         l.full_name ?? '', l.id_number, l.phone ?? '', l.city ?? '', sourceLabel(l.source), l.is_test ? 'כן' : '',
         commitText(l), dafSum(l) || '', l.last_at, l.created_at, l.notes ?? '',
       ])
-      await downloadXlsx({ filename: `חלוקת הש"ס - נרשמים ${todayStamp()}`, sheetName: 'נרשמים', columns, rows })
+      await downloadXlsx({ filename: `חלוקת הש"ס - ${onlyNone ? 'לא השלימו רישום' : 'נרשמים'} ${todayStamp()}`, sheetName: onlyNone ? 'לא השלימו רישום' : 'נרשמים', columns, rows })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'הייצוא נכשל')
     } finally {
@@ -114,7 +114,7 @@ export default function ShasLearners({ learners, onOpenLearner }: {
           <option value="admin">ידני</option>
         </select>
         <label className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink">
-          <input type="checkbox" checked={onlyNone} onChange={(e) => setOnlyNone(e.target.checked)} /> עוד לא בחרו
+          <input type="checkbox" checked={onlyNone} onChange={(e) => setOnlyNone(e.target.checked)} /> לא השלימו רישום ({learners.filter((l) => !l.complete).length.toLocaleString('he-IL')})
         </label>
         <select aria-label="ניסיון" className={SELECT} value={test} onChange={(e) => setTest(e.target.value as typeof test)}>
           <option value="">כולל ניסיון</option>
@@ -166,7 +166,7 @@ export default function ShasLearners({ learners, onOpenLearner }: {
             ))}
             {tc.rows.length === 0 && (
               <tr><td colSpan={tc.shown.length} className="px-3 py-10 text-center text-ink-soft">
-                {learners.length === 0 ? 'עדיין אין נרשמים' : 'לא נמצאו נרשמים התואמים לחיפוש'}
+                {!onlyNone && !learners.some((l) => l.complete) ? 'עדיין אין נרשמים' : 'לא נמצאו נרשמים התואמים לחיפוש'}
               </td></tr>
             )}
           </tbody>

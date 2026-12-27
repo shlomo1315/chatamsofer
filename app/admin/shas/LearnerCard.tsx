@@ -108,6 +108,7 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
     <Modal open onClose={() => { if (!confirmDelete) onClose() }} title={l.full_name ?? 'ללא שם'} size="xl">
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-soft">
         {l.is_test && <span className="rounded-full border border-[#EED9A8] bg-[#FBF0D6] px-2.5 py-0.5 text-xs font-bold text-[#8A5A00]">ניסיון</span>}
+        {!l.complete && <span className="rounded-full border border-[#EBC7C7] bg-[#FBEAEA] px-2.5 py-0.5 text-xs font-bold text-[#9B2C2C]">לא השלים רישום</span>}
         <span className="tabular-nums">ת״ז <span className="ltr-num">{l.id_number}</span></span>
         {l.phone && <span className="ltr-num tabular-nums">{l.phone}</span>}
         {l.city && <span>{l.city}</span>}
@@ -177,7 +178,7 @@ export default function LearnerCard({ learner: l, canEdit, initialTab = 'commit'
             )
           })}
         </ul>
-      ) : <Empty text="נרשם ועדיין לא קיבל על עצמו לימוד" />)}
+      ) : <Empty text={l.complete ? 'אין לימודים בסבב הנוכחי' : 'הרישום לא הושלם: מילא פרטים ולא בחר דפים'} />)}
 
       {tab === 'hist' && (events === null ? <Loading /> : events.length ? (
         <ul className="relative pe-0 ps-0">

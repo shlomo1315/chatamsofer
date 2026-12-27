@@ -3,6 +3,7 @@
 // ת"ז → לומד חדש: במאגר הצאצאים? "לרשום את הרב...?" (1 כן / 2 שם אחר)
 //      → שם פרטי, ואחריו שם משפחה (כל אחד: הקלטה + תמלול שמושמע מיד + אישור, עד 5 הקלטות)
 //      → טלפון → עיר (תמיד מרשימת היישובים: אישור, בחירה מהקרובות או מרשימת ערים) → רישום
+//      → 27.12: אין לו עדיין דפים? ישר לבחירת לימוד, בלי אפשרות לסיים. הרישום הושלם רק כשנבחרו דפים
 //      → לומד מוכר: "קיבלתם על עצמכם..." → 1 הוספה / 2 ביטול / 3 שמיעה חוזרת / 9 סיום
 // הוספה: סדר → מסכת → כל המסכת או טווח דפים (רק דפים שקיימים במסכת ופנויים) → אישור → שמירה.
 //
@@ -39,6 +40,8 @@ export interface ShasState {
   to?: number
   cancelIds?: string[]
   cancelId?: string
+  /** עדיין לא בחר דפים — הרישום לא הושלם, ואין "חזרה" או "סיום" */
+  incomplete?: boolean
   /** השיחה כבר נרשמה ביומן של הלומד */
   callLogged?: boolean
 }
@@ -121,7 +124,7 @@ const record = (files: TlFile[]) => (name: string): TlResponse => ({
 
 /** אותה שאלה שוב אחרי תשובה שגויה; אחרי 3 ניסיונות — סיום. */
 function retry(s: ShasState, lead: string[], d: ShasDeps, ctx: ShasCtx): Promise<ShasOut> | ShasOut {
-  if (s.tries + 1 >= MAX_TRIES) return { state: s, result: bye(T.noAnswer) }
+  if (s.tries + 1 >= MAX_TRIES) return { state: s, result: bye(s.incomplete ? T.notDone : T.noAnswer) }
   return enter(s, s.step!, lead, d, ctx, true)
 }
 
@@ -169,16 +172,18 @@ async function enter(s: ShasState, step: ShasStep, lead: string[], d: ShasDeps, 
       const cycle = await d.cycle()
       if (!cycle || !s.learnerId) return { state: s, result: bye(T.error) }
       const list = await d.commitments(s.learnerId, cycle.id)
+      // 🔴 בלי דפים אין אזור אישי: ממשיכים ישר לבחירה
+      if (!list.length) return enter({ ...s, incomplete: true }, 'seder', [...lead, T.mustChoose], d, ctx)
       const spoken = list.slice(0, MAX_SPOKEN).map((c) => `${spokenRange(c.tractate, c.from_daf, c.to_daf)}.`)
-      const keys = list.length ? ['1', '2', '3', '9'] : ['1', '3', '9']
-      return ask(s, step, menu(keys, say(
+      return ask({ ...s, incomplete: false }, step, menu(['1', '2', '3', '9'], say(
         ...lead,
-        ...(list.length ? [T.yourList, ...spoken, list.length > MAX_SPOKEN ? T.andMore(list.length - MAX_SPOKEN) : ''] : [T.nothingYet]),
-        T.homeAdd, list.length ? T.homeCancel : '', T.homeRepeat,
+        T.yourList, ...spoken, list.length > MAX_SPOKEN ? T.andMore(list.length - MAX_SPOKEN) : '',
+        T.homeAdd, T.homeCancel, T.homeRepeat,
       )), isRetry)
     }
     case 'seder':
-      return ask(s, step, menu(['0', ...SEDARIM.map((x) => String(x.digit))], say(...lead, T.sederMenu)), isRetry)
+      return ask(s, step, menu([...(s.incomplete ? [] : ['0']), ...SEDARIM.map((x) => String(x.digit))],
+        say(...lead, s.incomplete ? T.sederMenuFirst : T.sederMenu)), isRetry)
     case 'tractate': {
       const list = tractatesOf(s.seder!)
       // סדר עם מסכת אחת (זרעים, טהרות) — בלי שאלה
@@ -283,7 +288,7 @@ async function saveRegistration(s: ShasState, d: ShasDeps, ctx: ShasCtx, lead: s
     isTest: !settings.open,
   })
   if (!res.ok) return { state: s, result: bye(T.error) }
-  return toHome(s, res.learner, [...lead, T.registered], d, ctx, true)
+  return toHome(s, res.learner, [...lead, T.detailsSaved], d, ctx, true)
 }
 
 // ── קריאת התשובה ──
@@ -412,7 +417,7 @@ export async function shasTurn(state: ShasState, params: TlParams, ctx: ShasCtx,
     }
 
     case 'seder': {
-      if (a === '0') return enter(s, 'home', [], d, ctx)
+      if (a === '0' && !s.incomplete) return enter(s, 'home', [], d, ctx)
       const seder = sederByDigit(Number(a))
       if (!seder) return retry(s, timedOut ? [] : [T.badChoice], d, ctx)
       return enter({ ...s, seder: seder.key, tractate: undefined }, 'tractate', [], d, ctx)
@@ -456,7 +461,7 @@ export async function shasTurn(state: ShasState, params: TlParams, ctx: ShasCtx,
       const res = await d.take({ learner: { id: s.learnerId }, cycle, tractate: s.tractate!, from: s.from!, to: s.to! })
       // סיכום במילים: "קיבלתם על עצמכם מסכת שבת מדף 10 עד דף 20. סך הכל 11 דפים."
       if (res.ok) {
-        return enter({ ...s, from: undefined, to: undefined }, 'after',
+        return enter({ ...s, from: undefined, to: undefined, incomplete: false }, 'after',
           [T.took, T.youTook, `${spokenRange(s.tractate!, s.from!, s.to!)}.`, T.dafCount(s.to! - s.from! + 1)], d, ctx)
       }
       if (res.reason === 'taken') {
