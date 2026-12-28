@@ -214,3 +214,74 @@
 .lin .tag{font-size:11px;background:#f1ece0;color:var(--warn);border-radius:999px;padding:1px 8px;margin-inline-start:6px}
 .lin .wbody{padding:16px 20px}
 .lin .stage:fullscreen{overflow:auto;background:var(--bg)}
+
+/* ── לשונית "אימות מול הספרים" (VerifyTab) ── */
+.lin .vf{display:flex;flex-direction:column;gap:12px;font-size:16px}
+.lin .vf small{display:block;font-size:13px;color:var(--mute)}
+.lin .vf-msg{padding:24px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.lin .vf-mute{font-size:14px;color:var(--mute);margin:0 0 8px}
+.lin .vf-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.lin .vf-steps button{display:flex;align-items:center;gap:12px;text-align:start;border-radius:14px;padding:14px 16px;min-height:68px;border:2px solid var(--line);background:#fbfaf7;color:var(--ink)}
+.lin .vf-steps button.on{border-color:var(--brand);background:var(--card)}
+.lin .vf-steps .n{flex:0 0 34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:#ebe7de;color:var(--ink2)}
+.lin .vf-steps .on .n{background:var(--brand);color:#fff}
+.lin .vf-steps b{display:block;font-size:17px}
+.lin .vf-warn{background:var(--warnbg);color:#7a4508;border-radius:12px;padding:10px 14px;font-size:14px}
+.lin .vf-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.lin .vf-big{border-radius:16px;padding:18px 20px}
+.lin .vf-big span{font-size:14px;font-weight:700}
+.lin .vf-big b{display:block;font-size:40px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+.lin .vf-big p{margin:0;font-size:14px;color:var(--ink2)}
+.lin .vf-big.ok{background:var(--okbg)}.lin .vf-big.ok span{color:#24552d}
+.lin .vf-big.wait{background:var(--warnbg)}.lin .vf-big.wait span{color:#7a4508}
+.lin .vf-big.bad{background:var(--badbg)}.lin .vf-big.bad span{color:#7c2323}
+.lin .vf-sub{font-size:14px;color:var(--ink2)}
+.lin .vf-cta{background:var(--brand);color:#fff;border-radius:16px;padding:18px 20px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+.lin .vf-cta b{font-size:19px}.lin .vf-cta small{color:#d5e3e6;font-size:14px}
+.lin .vf-cta button{border:0;background:var(--goldbg);color:var(--ink);border-radius:12px;padding:0 22px;min-height:52px;font-size:16px;font-weight:800}
+.lin .vf-card{padding:18px 20px}
+.lin .vf-card h3{margin:0;font-size:19px;font-weight:800}
+.lin .vf-branch{display:grid;grid-template-columns:minmax(150px,1.3fr) minmax(120px,2fr) minmax(190px,1.2fr);gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.lin .vf-bar{display:flex;height:16px;border-radius:9px;overflow:hidden;background:#f4f1ea}
+.lin .vf-bar i{display:block;background:var(--ok)}.lin .vf-bar i.w{background:#d08a2c}
+.lin .vf .okc,.lin .vf .ok{color:#24552d}.lin .vf .wc{color:#7a4508}.lin .vf .bad{color:#7c2323}.lin .vf .gold{color:#6e5320}
+.lin .vf-head{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;font-size:15px}
+.lin .vf-nav{display:flex;gap:8px}
+.lin .vf-nav .btn{min-height:44px}.lin .vf .btn:disabled{opacity:.5;cursor:default}
+.lin .vf-q{padding:24px}
+.lin .vf-q h2{margin:12px 0 0;font-size:clamp(20px,2.4vw,26px);font-weight:800;line-height:1.3}
+.lin .vf-chips{display:flex;flex-wrap:wrap;gap:8px}
+.lin .vf .chip{font-size:13px;background:#f4f1ea;color:var(--ink2);border-radius:99px;padding:3px 12px}
+.lin .vf .chip.w{background:var(--warnbg);color:#7a4508;font-weight:700}
+.lin .vf .chip.ok{background:var(--okbg);font-weight:700}.lin .vf .chip.bad{background:var(--badbg);font-weight:700}.lin .vf .chip.gold{background:var(--goldbg);font-weight:700}
+.lin .vf-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:18px}
+.lin .vf-side{border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.lin .vf-side>span{font-size:13px;font-weight:700;color:var(--mute)}
+.lin .vf-side>b{font-size:19px;font-weight:800}
+.lin .vf-side p{margin:0;font-size:15px;color:var(--ink2)}
+.lin .vf-side .btn{margin-top:8px;min-height:44px}
+.lin .vf-side.book{border-color:#e2d2ad;background:#fffaf0}
+.lin .vf-side.book>span,.lin .vf-side.book .src{color:#6e5320;font-weight:700}
+.lin .vf-side ul{margin:0;padding-inline-start:18px;font-size:15px;max-height:260px;overflow:auto;align-self:stretch}
+.lin .vf-note{font-size:15px;background:#f4f1ea;border-radius:12px;padding:12px 14px;margin-top:14px}
+.lin .vf-lbl{display:block;font-size:14px;color:var(--ink2);margin-top:14px}
+.lin .vf-in{width:100%;font-family:inherit;font-size:15px;border:1px solid rgba(15,40,50,.25);border-radius:10px;padding:10px 12px;min-height:44px;margin-top:4px}
+.lin .vf-acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.lin .vf-acts button{border:0;border-radius:14px;padding:12px 14px;min-height:76px;text-align:start;color:#fff}
+.lin .vf-acts button:disabled{opacity:.5;cursor:default}
+.lin .vf-acts b{display:block;font-size:17px;font-weight:800}
+.lin .vf-acts .yes{background:var(--ok)}.lin .vf-acts .yes small{color:#dcebdf}
+.lin .vf-acts .no{background:var(--bad)}.lin .vf-acts .no small{color:#f3dcdc}
+.lin .vf-acts .later{background:var(--card);color:var(--ink);border:2px solid rgba(15,40,50,.22)}
+.lin .vf-err{color:var(--bad);font-weight:700;margin-top:10px}
+.lin .vf-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;text-align:start;border:0;border-top:1px solid var(--line);background:var(--card);padding:10px 8px;min-height:48px;font-size:15px;color:var(--ink)}
+.lin .vf-row.on{background:#f4f1ea}
+.lin .vf-row .n{font-weight:800;color:var(--mute)}
+.lin .vf-row span:last-child{font-size:13px;font-weight:700}
+.lin .vf-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.lin .vf-log{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
+.lin .vf-log small span{font-weight:700}
+.lin .vf-log .btn{min-height:44px}
+.lin .vf-stat{display:grid;grid-template-columns:56px minmax(0,1fr);gap:10px;border-top:1px solid var(--line);padding:10px 0;font-size:15px}
+.lin .vf-stat b{font-variant-numeric:tabular-nums}
+@media (max-width:760px){.lin .vf-steps,.lin .vf-three,.lin .vf-two,.lin .vf-acts,.lin .vf-cols,.lin .vf-branch{grid-template-columns:minmax(0,1fr)}}

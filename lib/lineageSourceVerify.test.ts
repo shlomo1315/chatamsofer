@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildSourceVerify, SOURCE_TREE, type SourceTree, type VerifyNode } from './lineageSourceVerify'
+import { buildSourceVerify, decisionKey, SOURCE_TREE, type SourceTree, type VerifyNode } from './lineageSourceVerify'
 
 // אימות מול הספרים: זיהוי מלמעלה למטה, וקביעה לכל משפחה לפי נקודת השבירה.
 
@@ -41,6 +41,9 @@ describe('buildSourceVerify', () => {
     expect(rep.exceptions).toHaveLength(1)
     expect(rep.exceptions[0]).toMatchObject({ label: 'רבי אליעזר קליין', families: 2, nodeIds: ['x'], listedKids: ['מרת שרל', 'מרת רחל'] })
     expect(rep.exceptions[0].parent.source).toBe("פליטת בית סופריהם עמ' 71")
+    expect(rep.exceptions[0]).toMatchObject({ key: decisionKey('1.1', 'רבי אליעזר קליין'), branchId: '1.1', path: ['הכתב סופר'] })
+    expect(rep.partial[0].path).toEqual(['הכתב סופר', 'מרת רחל'])
+    expect(rep.branches).toEqual([expect.objectContaining({ families: 5 })])
     expect(rep.partial.map(p => p.label)).toEqual(['רבי שמעון דויטש'])
     expect(rep.gen2.map(p => p.label)).toEqual(['רבי פלוני גינס'])
   })

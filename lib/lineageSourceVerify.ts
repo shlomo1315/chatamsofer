@@ -55,6 +55,12 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
 export interface PersonBrief { id: string; gen: number; name: string; spouse: string; source: string }
 /** שם שנרשם תחת אדם מתועד ואינו בין ילדיו שבספר. */
 export interface BreakItem {
+  /** מפתח ההכרעה: ההורה שבספר + השם שנרשם (מנורמל). יציב בין ריצות. */
+  key: string
+  /** הילד של החתם סופר שבראש הענף (מזהה בעץ המקור), או null לדור 2. */
+  branchId: string | null
+  /** המסלול בעץ המקור, מדור 2 עד ההורה. */
+  path: string[]
   label: string
   gen: number
   parent: PersonBrief
@@ -68,7 +74,11 @@ export interface AddItem { person: PersonBrief; parent: PersonBrief | null; labe
 export interface RejectedItem { nodeId: string; label: string; gen: number; person: PersonBrief; level: MatchLevel; verifiedTwin: boolean; families: number }
 export interface WeakItem { label: string; gen: number; person: PersonBrief; level: MatchLevel; families: number; nodeIds: string[] }
 
+export interface BranchStat { person: PersonBrief; families: number }
+
 export interface SourceVerifyReport {
+  /** משפחות לפי ענף (ילד החתם סופר שאליו השרשרת מתחברת). */
+  branches: BranchStat[]
   sourceVersion: string
   sourcePersons: number
   nodes: { total: number; matched: number; verified: number; rejected: number; pending: number }
@@ -89,6 +99,9 @@ const keyOf = (name: string) => normalizeName(String(name ?? '').replace(REL_SUF
 export function sourceLine(p: Pick<SourcePerson, 'sources'>): string {
   return p.sources.map(s => (s.page ? `${s.book} עמ' ${s.page}` : s.book)).join(' · ') || 'אין מקור'
 }
+
+/** מפתח הכרעה לשם שנרשם תחת אדם מתועד. */
+export const decisionKey = (parentPersonId: string, label: string) => `${parentPersonId}|${keyOf(label)}`
 
 const brief = (p: SourcePerson): PersonBrief => ({ id: p.id, gen: p.gen, name: p.name, spouse: p.spouse, source: sourceLine(p) })
 
@@ -193,6 +206,18 @@ export function buildSourceVerify(
     }
   }
 
+  const branchOf = (p: SourcePerson): SourcePerson | null => {
+    let x: SourcePerson | undefined = p
+    while (x && x.gen > 2) x = x.parent ? persons.get(x.parent) : undefined
+    return x && x.gen === 2 ? x : null
+  }
+  const pathOf = (p: SourcePerson): string[] => {
+    const out: string[] = []
+    for (let x: SourcePerson | undefined = p; x && x.gen >= 2; x = x.parent ? persons.get(x.parent) : undefined) out.unshift(x.name)
+    return out
+  }
+  const branchFam = new Map<string, number>()
+
   // ── קביעה לכל משפחה ──
   const byVerdict: Record<Verdict, number> = { full: 0, anchored: 0, partial: 0, exception: 0, gen2: 0, detached: 0, none: 0 }
   const byAnchorGen: Record<number, number> = {}
@@ -203,6 +228,8 @@ export function buildSourceVerify(
     else if (!a) v = 'detached'
     else {
       byAnchorGen[a.person.gen] = (byAnchorGen[a.person.gen] ?? 0) + 1
+      const br = branchOf(a.person)
+      if (br) branchFam.set(br.id, (branchFam.get(br.id) ?? 0) + 1)
       if (!a.breakId) v = 'full'
       else if (a.person.gen <= 1) v = 'gen2'
       else v = a.person.kidsListed === 2 ? 'exception' : a.person.kidsListed === 1 ? 'partial' : 'anchored'
@@ -214,10 +241,11 @@ export function buildSourceVerify(
   const groupBreaks = (rows: { node: VerifyNode; parent: SourcePerson }[]): BreakItem[] => {
     const g = new Map<string, BreakItem>()
     for (const { node, parent } of rows) {
-      const k = `${parent.id}|${keyOf(node.name)}`
+      const k = decisionKey(parent.id, node.name)
       let it = g.get(k)
       if (!it) {
         it = {
+          key: k, branchId: branchOf(parent)?.id ?? null, path: pathOf(parent),
           label: node.name, gen: node.generation, parent: brief(parent),
           listedKids: (pKids.get(parent.id) ?? []).map(x => (x.spouse ? `${x.name} + ${x.spouse}` : x.name)),
           families: 0, nodeIds: [], statuses: [],
@@ -279,7 +307,11 @@ export function buildSourceVerify(
   const weak = [...weakMap.values()].sort((x, y) => y.families - x.families || x.label.localeCompare(y.label, 'he'))
 
   const count = (s: string) => nodesIn.filter(n => (n.status ?? 'pending') === s).length
+  const branches: BranchStat[] = (pKids.get(rootPerson?.id ?? '') ?? [])
+    .map(p => ({ person: brief(p), families: branchFam.get(p.id) ?? 0 }))
+    .sort((x, y) => y.families - x.families)
   return {
+    branches,
     sourceVersion: tree.version,
     sourcePersons: tree.persons.length,
     nodes: { total: nodesIn.length, matched: match.size, verified: count('verified'), rejected: count('rejected'), pending: count('pending') },

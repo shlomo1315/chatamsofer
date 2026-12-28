@@ -1,6 +1,6 @@
 import type { ControlSummary, ParallelGroup } from '@/lib/lineageControlCenter'
 
-export type ShellTab = 'tree' | 'fan' | 'work' | 'set'
+export type ShellTab = 'tree' | 'fan' | 'work' | 'verify' | 'set'
 
 export type QueueId =
   | 'generation' | 'safe' | 'likely' | 'parallel' | 'self' | 'kids'
