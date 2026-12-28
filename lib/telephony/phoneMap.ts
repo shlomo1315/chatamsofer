@@ -79,6 +79,9 @@ export const PHONE_MAP: MapExt[] = [
     id: 'main/maternity', press: '2', name: 'יולדות', how: 'תפריט ראשי · 2', source: 'maternity',
     stages: [
       { title: 'זיהוי לפי הטלפון', when: 'ברכה אישית לפי הטלפון, או הסבר למה אי אפשר להמשיך', keys: ['identify', 'welcome', 'welcome_card_exists', 'not_found', 'no_birth', 'pending_approval', 'card_not_allocated', 'card_already_linked'] },
+      { title: 'תפריט השוברים', when: 'רק כשיש שובר זמין: 1 חיבור כרטיס, 2 שוברים במייל, 3 שוברים בפקס', keys: ['service_menu', 'voucher_none', 'voucher_failed'] },
+      { title: 'שוברים במייל (מקש 2)', when: 'שליחה לכתובת הרשומה', keys: ['voucher_email_sent', 'voucher_no_email'] },
+      { title: 'שוברים בפקס (מקש 3)', when: 'תעודת זהות, מספר פקס ושליחה', keys: ['voucher_ask_id', 'voucher_id_mismatch', 'voucher_ask_fax', 'voucher_fax_invalid', 'voucher_fax_sent', 'voucher_fax_queued', 'voucher_fax_already_today'] },
       { title: 'מספר כרטיס', when: 'הקשת 16 ספרות, הקראה ואישור (1 אישור, 2 תיקון)', keys: ['ask_card', 'invalid_card', 'card_length', 'card_readback', 'no_card_found'] },
       { title: 'בחירת מוקד', when: 'רשימת המוקדים והקשת קוד', keys: ['center_intro', 'center_item', 'invalid_center'] },
       { title: 'תוצאה', when: 'חיבור הכרטיס, כשלים ושגיאות', keys: ['link_success', 'link_fail', 'not_in_nedarim', 'card_saved_no_center', 'system_error'] },

@@ -53,6 +53,31 @@ export function updatedVouchersEmail(opts: {
   return { subject: UPDATED_VOUCHERS_SUBJECT, html }
 }
 
+// ── שוברים שהתבקשו בשלוחת היולדות (lib/maternityVouchersFor) ─────────────────
+export function requestedVouchersEmail(opts: {
+  motherName: string
+  kinds: VoucherKind[]
+  validity: { card: string | null; recovery: string | null }
+  /** לידה שקטה — ⚠️ בלי המילה "יולדת" ובלי ברכות. */
+  silent?: boolean
+}): StaticEmail {
+  const items = opts.kinds.map(k => {
+    const until = opts.validity[k]
+    return `<li style="margin:4px 0;"><b>${voucherLabel(k)}</b>${until ? ` — בתוקף עד ${esc(until)}` : ''}</li>`
+  }).join('')
+  const body = `
+    <p style="margin:0 0 14px;color:#0f172a;font-size:18px;font-weight:800;">שלום ${esc(opts.motherName)},</p>
+    <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.8;">לבקשתכם במערכת הטלפונית, מצורפים השוברים שלכם:</p>
+    <ul style="margin:0 0 16px;padding-inline-start:20px;color:#334155;font-size:15px;">${items}</ul>
+    <p style="margin:0;color:#64748b;font-size:13px;">יש להדפיס את השוברים ולהציגם בעת ההגעה. לבירורים ניתן לפנות למזכירות היכל החתם סופר.</p>
+  `
+  const html = shell({
+    preheader: 'השוברים שביקשתם מצורפים', accent: '#4f46e5', title: 'השוברים שלכם',
+    subtitle: opts.silent ? 'היכל החתם סופר' : 'אגף עזר ליולדות · היכל החתם סופר', body,
+  })
+  return { subject: 'השוברים שביקשתם — היכל החתם סופר', html }
+}
+
 // ── תאריך התוקף של השוברים (app/api/cron/resend-validity-vouchers) ───────────
 export const VALIDITY_VOUCHERS_SUBJECT = 'תאריך התוקף של השוברים שלכם — היכל החתם סופר'
 

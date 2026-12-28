@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation'
 import {
   LayoutDashboard, Users, Baby, CreditCard, Gift,
   BarChart3, Settings, Menu, X, Building2, Trees, HeartHandshake,
-  Mail, ChevronDown, ChevronUp, UtensilsCrossed, HandCoins, Heart, Send, Star, ShieldAlert, PhoneCall, BookOpen, ScrollText, Newspaper, Images, Handshake, Library,
+  Mail, ChevronDown, ChevronUp, UtensilsCrossed, HandCoins, Heart, Send, Star, ShieldAlert, PhoneCall, BookOpen, ScrollText, Newspaper, Images, Handshake, Library, Printer,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import type { UserPermissions, SectionKey, UserRole } from '@/types'
@@ -46,6 +46,7 @@ const maternityChildren: { href: string; label: string; section: SectionKey }[] 
   { href: '/admin/maternity/cards',     label: 'כרטיסי מזון יולדות', section: 'maternity_cards' },
   { href: '/admin/maternity/gratitude', label: 'מכתבי ברכה',        section: 'maternity' },
   { href: '/admin/maternity/feedback',  label: 'משוב בתי החלמה',    section: 'maternity' },
+  { href: '/admin/maternity/fax',       label: 'שוברים בפקס',       section: 'maternity' },
   { href: '/admin/maternity/emails',    label: 'מיילים אוטומטיים',  section: 'maternity' },
 ]
 
@@ -55,6 +56,7 @@ const MATERNITY_CHILD_ICONS: Record<string, React.ElementType> = {
   '/admin/maternity/cards':     UtensilsCrossed,
   '/admin/maternity/gratitude': Gift,
   '/admin/maternity/feedback':  Star,
+  '/admin/maternity/fax':       Printer,
   '/admin/maternity/emails':    Mail,
 }
 
