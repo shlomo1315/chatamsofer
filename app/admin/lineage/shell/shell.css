@@ -285,3 +285,45 @@
 .lin .vf-stat{display:grid;grid-template-columns:56px minmax(0,1fr);gap:10px;border-top:1px solid var(--line);padding:10px 0;font-size:15px}
 .lin .vf-stat b{font-variant-numeric:tabular-nums}
 @media (max-width:760px){.lin .vf-steps,.lin .vf-three,.lin .vf-two,.lin .vf-acts,.lin .vf-cols,.lin .vf-branch{grid-template-columns:minmax(0,1fr)}}
+
+/* ── "בדיקת משפחה" (FamilyLookup) ── */
+.lin .vf-steps{grid-template-columns:repeat(4,minmax(0,1fr))}
+.lin .fl-search{padding:18px 20px;display:flex;flex-direction:column;gap:6px}
+.lin .fl-search label{font-weight:800;font-size:17px}
+.lin .fl-search>div{display:flex;gap:10px;flex-wrap:wrap}
+.lin .fl-search input{flex:1 1 260px;font-family:inherit;font-size:18px;border:2px solid rgba(15,40,50,.25);border-radius:12px;padding:0 14px;min-height:52px}
+.lin .fl-search input:focus{outline:0;border-color:var(--brand)}
+.lin .fl-search button{border:0;background:var(--brand);color:#fff;border-radius:12px;padding:0 26px;min-height:52px;font-size:17px;font-weight:800}
+.lin .fl-search button:disabled{opacity:.6}
+.lin .fl-hit{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;text-align:start;border:0;border-top:1px solid var(--line);background:var(--card);padding:10px 8px;min-height:56px;font-size:15px;color:var(--ink)}
+.lin .fl-hit.on,.lin .fl-hit:hover{background:#f4f1ea}
+.lin .fl-tag{font-size:13px;font-weight:700;border-radius:99px;padding:3px 12px;max-width:260px}
+.lin .fl-tag.ok{background:var(--okbg);color:#24552d}.lin .fl-tag.wait{background:var(--warnbg);color:#7a4508}.lin .fl-tag.bad{background:var(--badbg);color:#7c2323}
+.lin .fl-fam{padding:20px}
+.lin .fl-answer{border-radius:14px;padding:16px 18px}
+.lin .fl-answer span{font-size:13px;font-weight:700;color:var(--ink2)}
+.lin .fl-answer b{display:block;font-size:clamp(20px,2.4vw,26px);font-weight:800;line-height:1.3}
+.lin .fl-answer p{margin:6px 0 0;font-size:15px}
+.lin .fl-answer.ok{background:var(--okbg)}.lin .fl-answer.ok b{color:#24552d}
+.lin .fl-answer.wait{background:var(--warnbg)}.lin .fl-answer.wait b{color:#7a4508}
+.lin .fl-answer.bad{background:var(--badbg)}.lin .fl-answer.bad b{color:#7c2323}
+.lin .fl-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:18px}
+.lin .fl-head h3{margin:0;font-size:22px;font-weight:800}
+.lin .fl-head .btn,.lin .fl-fam>.btn{min-height:44px;display:inline-flex;align-items:center;text-decoration:none}
+.lin .fl-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 16px;margin:12px 0 0}
+.lin .fl-facts dt{font-size:13px;color:var(--mute)}
+.lin .fl-facts dd{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.lin .fl-fam h4{margin:20px 0 8px;font-size:17px;font-weight:800}
+.lin .fl-ladder{list-style:none;margin:0 0 12px;padding:0}
+.lin .fl-rung{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;padding:10px 12px;border-inline-start:5px solid var(--line);border-top:1px solid var(--line);font-size:15px}
+.lin .fl-rung .g{font-size:13px;font-weight:700;color:var(--mute);padding-top:2px}
+.lin .fl-rung.ok{border-inline-start-color:var(--ok)}.lin .fl-rung.ok .rs{color:#24552d;font-weight:700}
+.lin .fl-rung.wait{border-inline-start-color:#d08a2c;background:#fffaf0}.lin .fl-rung.wait .rs{color:#7a4508;font-weight:700}
+.lin .fl-rung.bad{border-inline-start-color:var(--bad);background:#fdf6f5}.lin .fl-rung.bad .rs{color:#7c2323;font-weight:700}
+.lin .fl-rung.mute .rs{font-weight:700}
+.lin .fl-rung small span{display:inline}
+.lin .fl-rung details{margin-top:6px;font-size:14px}
+.lin .fl-rung summary{cursor:pointer;color:var(--brand);min-height:32px}
+.lin .fl-rung details ul{margin:4px 0 0;padding-inline-start:18px}
+@media (max-width:900px){.lin .vf-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.lin .fl-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.lin .vf-steps{grid-template-columns:minmax(0,1fr)}.lin .fl-hit{grid-template-columns:minmax(0,1fr)}}

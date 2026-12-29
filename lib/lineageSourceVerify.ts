@@ -107,14 +107,18 @@ const brief = (p: SourcePerson): PersonBrief => ({ id: p.id, gen: p.gen, name: p
 
 export const SOURCE_TREE = rawTree as unknown as SourceTree
 
-interface Anchor { person: SourcePerson; breakId: string | null }
+export interface SourceIndex {
+  persons: Map<string, SourcePerson>
+  pKids: Map<string, SourcePerson[]>
+  rootPerson: SourcePerson | null
+  /** ילד של parent ששמו מתאים, או null. אותו כלל לדוח הכולל ולבדיקת משפחה בודדת. */
+  findKid: (name: string, parent: SourcePerson) => { person: SourcePerson; level: MatchLevel } | null
+}
 
-export function buildSourceVerify(
-  nodesIn: VerifyNode[],
-  bens: VerifyBen[],
-  tree: SourceTree = SOURCE_TREE,
-): SourceVerifyReport {
-  // ── עץ המקור ──
+const indexCache = new WeakMap<SourceTree, SourceIndex>()
+export function sourceIndex(tree: SourceTree = SOURCE_TREE): SourceIndex {
+  const cached = indexCache.get(tree)
+  if (cached) return cached
   const persons = new Map(tree.persons.map(p => [p.id, p]))
   const pKids = new Map<string, SourcePerson[]>()
   let rootPerson: SourcePerson | null = null
@@ -124,6 +128,43 @@ export function buildSourceVerify(
   }
   const aliasOf = new Map<string, Map<string, MatchLevel>>()
   for (const p of tree.persons) aliasOf.set(p.id, new Map(p.aliases.map(([l, lv]) => [keyOf(l), lv])))
+  const rank: Record<MatchLevel, number> = { sure: 0, likely: 1, weak: 2 }
+  const findKid: SourceIndex['findKid'] = (name, parent) => {
+    const k = keyOf(name)
+    const sibs = pKids.get(parent.id) ?? []
+    let best: { person: SourcePerson; level: MatchLevel } | null = null
+    for (const s of sibs) {
+      const lv = aliasOf.get(s.id)?.get(k)
+      if (lv && (!best || rank[lv] < rank[best.level])) best = { person: s, level: lv }
+    }
+    if (best) return best
+    // כתיב שלא נראה בהצלבה: sameName מול הכינויים הוודאיים, ורק כשהוא חד-משמעי בין האחים.
+    const hits = sibs.filter(s => s.aliases.some(([l, lv]) => lv === 'sure' && sameName(name, l)))
+    return hits.length === 1 ? { person: hits[0], level: 'likely' } : null
+  }
+  const idx = { persons, pKids, rootPerson, findKid }
+  indexCache.set(tree, idx)
+  return idx
+}
+
+/** 🔴 שורש = דור 1 בלי הורה. אם יש כמה, זה שיש לו הכי הרבה ילדים (lineage_restore_from_approved). */
+export function findRootNode<T extends VerifyNode>(nodes: T[]): T | null {
+  const kidCount = new Map<string, number>()
+  for (const n of nodes) if (n.parent_id) kidCount.set(n.parent_id, (kidCount.get(n.parent_id) ?? 0) + 1)
+  return nodes.filter(n => !n.parent_id && n.generation === 1)
+    .sort((a, b) => (kidCount.get(b.id) ?? 0) - (kidCount.get(a.id) ?? 0))[0] ?? null
+}
+
+export const personBrief = (p: SourcePerson): PersonBrief => brief(p)
+
+interface Anchor { person: SourcePerson; breakId: string | null }
+
+export function buildSourceVerify(
+  nodesIn: VerifyNode[],
+  bens: VerifyBen[],
+  tree: SourceTree = SOURCE_TREE,
+): SourceVerifyReport {
+  const { persons, pKids, rootPerson, findKid } = sourceIndex(tree)
 
   // ── העץ החי ──
   const byId = new Map(nodesIn.map(n => [n.id, n]))
@@ -132,10 +173,7 @@ export function buildSourceVerify(
     if (!n.parent_id) continue
     const arr = kids.get(n.parent_id); if (arr) arr.push(n); else kids.set(n.parent_id, [n])
   }
-  // 🔴 שורש = דור 1 בלי הורה. אם יש כמה, זה שיש לו הכי הרבה ילדים (lineage_restore_from_approved).
-  const roots = nodesIn.filter(n => !n.parent_id && n.generation === 1)
-    .sort((a, b) => (kids.get(b.id)?.length ?? 0) - (kids.get(a.id)?.length ?? 0))
-  const rootNode = roots[0] ?? null
+  const rootNode = findRootNode(nodesIn)
 
   // משפחות לכל צומת, כולל כל מה שמתחתיו.
   const direct = new Map<string, number>()
@@ -163,21 +201,6 @@ export function buildSourceVerify(
   const match = new Map<string, { person: SourcePerson; level: MatchLevel }>()
   const anchor = new Map<string, Anchor>()
   const breaks: { node: VerifyNode; parent: SourcePerson }[] = []
-
-  const findKid = (name: string, parent: SourcePerson): { person: SourcePerson; level: MatchLevel } | null => {
-    const k = keyOf(name)
-    const sibs = pKids.get(parent.id) ?? []
-    let best: { person: SourcePerson; level: MatchLevel } | null = null
-    const rank: Record<MatchLevel, number> = { sure: 0, likely: 1, weak: 2 }
-    for (const s of sibs) {
-      const lv = aliasOf.get(s.id)?.get(k)
-      if (lv && (!best || rank[lv] < rank[best.level])) best = { person: s, level: lv }
-    }
-    if (best) return best
-    // כתיב שלא נראה בהצלבה: sameName מול הכינויים הוודאיים, ורק כשהוא חד-משמעי בין האחים.
-    const hits = sibs.filter(s => s.aliases.some(([l, lv]) => lv === 'sure' && sameName(name, l)))
-    return hits.length === 1 ? { person: hits[0], level: 'likely' } : null
-  }
 
   if (rootNode && rootPerson) {
     match.set(rootNode.id, { person: rootPerson, level: 'sure' })

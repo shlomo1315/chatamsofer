@@ -10,12 +10,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { fmt } from '@/lib/lineageShell'
 import type { SourceVerifyReport } from '@/lib/lineageSourceVerify'
+import FamilyLookup from './FamilyLookup'
 import { buildVerifyView, DECISION_LABEL, type Decision, type DecisionRow, type QueueItem } from '@/lib/lineageSourceDecisions'
 
-type Step = 'overview' | 'decide' | 'log'
+type Step = 'family' | 'overview' | 'decide' | 'log'
 interface Payload { report: SourceVerifyReport; decisions: DecisionRow[]; decisionsReady: boolean }
 
 const STEPS: { v: Step; t: string; d: string }[] = [
+  { v: 'family', t: 'בדיקת משפחה', d: 'לפי ת"ז או שם' },
   { v: 'overview', t: 'תמונת מצב', d: 'מה תקין ומה מחכה' },
   { v: 'decide', t: 'הכרעות', d: 'שאלה אחת בכל פעם' },
   { v: 'log', t: 'יומן ותחזוקה', d: 'מה הוכרע, ומה נשאר' },
@@ -27,7 +29,7 @@ const DEC_CLASS: Record<Decision, string> = { yes: 'ok', no: 'bad', later: 'gold
 export default function VerifyTab({ onLocate }: { onLocate: (id: string) => void }) {
   const [data, setData] = useState<Payload | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [step, setStep] = useState<Step>('overview')
+  const [step, setStep] = useState<Step>('family')
   const [curKey, setCurKey] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -50,8 +52,19 @@ export default function VerifyTab({ onLocate }: { onLocate: (id: string) => void
 
   const view = useMemo(() => (data ? buildVerifyView(data.report, data.decisions) : null), [data])
 
-  if (error) return <div className="card vf-msg" role="alert">{error} <button className="btn" onClick={() => { setError(null); setReload(n => n + 1) }}>לנסות שוב</button></div>
-  if (!data || !view) return <div className="card vf-msg" aria-busy="true">בודק את העץ מול הספרים…</div>
+  const stepsNav = (
+    <nav className="vf-steps" aria-label="שלבי האימות">
+      {STEPS.map((s, i) => (
+        <button key={s.v} className={step === s.v ? 'on' : ''} aria-pressed={step === s.v} onClick={() => setStep(s.v)}>
+          <span className="n" aria-hidden="true">{i + 1}</span>
+          <span><b>{s.t}</b><small>{s.d}</small></span>
+        </button>
+      ))}
+    </nav>
+  )
+  if (step === 'family') return <div className="vf">{stepsNav}<FamilyLookup onLocate={onLocate} /></div>
+  if (error) return <div className="vf">{stepsNav}<div className="card vf-msg" role="alert">{error} <button className="btn" onClick={() => { setError(null); setReload(n => n + 1) }}>לנסות שוב</button></div></div>
+  if (!data || !view) return <div className="vf">{stepsNav}<div className="card vf-msg" aria-busy="true">בודק את העץ מול הספרים…</div></div>
 
   const { report } = data
   const { items, open, totals } = view
@@ -90,14 +103,7 @@ export default function VerifyTab({ onLocate }: { onLocate: (id: string) => void
 
   return (
     <div className="vf">
-      <nav className="vf-steps" aria-label="שלבי האימות">
-        {STEPS.map((s, i) => (
-          <button key={s.v} className={step === s.v ? 'on' : ''} aria-pressed={step === s.v} onClick={() => setStep(s.v)}>
-            <span className="n" aria-hidden="true">{i + 1}</span>
-            <span><b>{s.t}</b><small>{s.d}</small></span>
-          </button>
-        ))}
-      </nav>
+      {stepsNav}
 
       {!data.decisionsReady && (
         <div className="vf-warn" role="status">טבלת ההכרעות עוד לא הוקמה במסד, ולכן אפשר לצפות אך לא לשמור הכרעות.</div>
