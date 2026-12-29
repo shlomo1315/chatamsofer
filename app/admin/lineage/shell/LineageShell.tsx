@@ -8,6 +8,7 @@ import SettingsTab from './SettingsTab'
 import TopBar from './TopBar'
 import TreatTab from './TreatTab'
 import TreeTab, { type TreeActions } from './TreeTab'
+import VerifyTab from './VerifyTab'
 import type { QueueId, ShellCounts, ShellSettings, ShellTab } from './types'
 import './shell.css'
 
@@ -58,7 +59,7 @@ export default function LineageShell(p: Props) {
   }
   const pendingBadge = data.pending + (counts.requests ?? 0)
   const tabs: { v: ShellTab; l: string }[] = [
-    { v: 'tree', l: 'העץ' }, { v: 'fan', l: 'מניפת הדורות' }, { v: 'work', l: 'טיפול' }, { v: 'set', l: 'הגדרות' },
+    { v: 'tree', l: 'העץ' }, { v: 'fan', l: 'מניפת הדורות' }, { v: 'work', l: 'טיפול' }, { v: 'verify', l: 'אימות מול הספרים' }, { v: 'set', l: 'הגדרות' },
   ]
 
   return (
@@ -107,6 +108,7 @@ export default function LineageShell(p: Props) {
             {p.renderQueue(queue, { onLocate: locate, onQueue: setQueue })}
           </TreatTab>
         )}
+        {tab === 'verify' && <VerifyTab onLocate={locate} />}
         {tab === 'set' && (
           <SettingsTab settings={settings} onChange={p.onSettings} canEdit={p.can.edit} canAdd={p.can.add}
             permissions={p.permissions} onShare={() => setTab('tree')} onQueue={openQueue}
