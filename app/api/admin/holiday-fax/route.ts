@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { unauthorized, getServiceClient, requirePermission } from '@/lib/apiAuth'
 import { holidayVoucherFor } from '@/lib/holidayVoucherFor'
+import { loadVoucherSet, maternityFaxPdf, MATERNITY_FAX_SCOPE } from '@/lib/maternityVouchersFor'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sendFax } from '@/lib/telephony/interaction'
 import { myfaxConfigured } from '@/lib/fax/myfax'
@@ -20,8 +21,20 @@ export const runtime = 'nodejs'
 // 🔴 הרשאת distributions: צפייה ל-GET, עריכה לשינויים. ת"ז לא נשמרת ולא מוחזרת.
 // ─────────────────────────────────────────────────────────────────────────────
 
+// 🔴 בקשות היולדות (distribution_id="maternity") — הרשאת maternity, ולא distributions.
+const sectionOf = (distId: string | null | undefined) => (distId === MATERNITY_FAX_SCOPE ? 'maternity' : 'distributions')
+
+/** השובר בגרסת פקס: של החלוקה, או השוברים הזמינים ליולדת. */
+async function faxVoucherFor(
+  db: SupabaseClient, distId: string, benId: string,
+): Promise<{ ok: true; pdf: Uint8Array; recipientId: string } | { ok: false }> {
+  if (distId !== MATERNITY_FAX_SCOPE) return holidayVoucherFor(db, distId, benId, { fax: true })
+  const set = await loadVoucherSet(db, benId)
+  return set ? { ok: true, pdf: await maternityFaxPdf(db, set), recipientId: set.aid.id } : { ok: false }
+}
+
 export async function GET(request: NextRequest) {
-  const staff = await requirePermission('distributions', 'view')
+  const staff = await requirePermission(sectionOf(request.nextUrl.searchParams.get('distribution_id')), 'view')
   if (!staff) return unauthorized()
   const db = getServiceClient()
   if (!db) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
@@ -34,7 +47,7 @@ export async function GET(request: NextRequest) {
   const benId = sp.get('beneficiary_id')
   if (sp.get('pdf') && benId) {
     if (!await getFaxRequest(db, distId, benId)) return NextResponse.json({ error: 'אין בקשה כזו' }, { status: 404 })
-    const v = await holidayVoucherFor(db, distId, benId, { fax: true })
+    const v = await faxVoucherFor(db, distId, benId)
     if (!v.ok) return NextResponse.json({ error: 'לא ניתן להפיק שובר' }, { status: 409 })
     return new NextResponse(Buffer.from(v.pdf), {
       headers: {
@@ -50,14 +63,14 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const staff = await requirePermission('distributions', 'edit')
+  const body = await request.json().catch(() => ({})) as {
+    distribution_id?: string; action?: string; mode?: string; beneficiary_id?: string
+  }
+  const staff = await requirePermission(sectionOf(body.distribution_id), 'edit')
   if (!staff) return unauthorized()
   const db = getServiceClient()
   if (!db) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500 })
 
-  const body = await request.json().catch(() => ({})) as {
-    distribution_id?: string; action?: string; mode?: string; beneficiary_id?: string
-  }
   const distId = body.distribution_id
   if (!distId) return NextResponse.json({ error: 'חסר distribution_id' }, { status: 400 })
 
@@ -115,6 +128,7 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ error: 'פעולה לא מוכרת' }, { status: 400 })
 }
 
+const NO_VOUCHER = 'לא ניתן להפיק שובר (אין רישום, מוקד או שובר בתוקף)'
 const MAX_ATTEMPTS = 3
 const BATCH = 15
 const TIME_BUDGET_MS = 25_000
@@ -124,10 +138,10 @@ const RETRY_AFTER_MS = 10 * 60_000
 async function sendOne(
   db: SupabaseClient, distId: string, benId: string, fax: string,
 ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
-  const v = await holidayVoucherFor(db, distId, benId, { fax: true })
+  const v = await faxVoucherFor(db, distId, benId)
   if (!v.ok) {
-    await markFaxRequestFailed(db, distId, benId, 'לא ניתן להפיק שובר (אין רישום או מוקד)', true)
-    return { ok: false, error: 'לא ניתן להפיק שובר (אין רישום או מוקד)', status: 409 }
+    await markFaxRequestFailed(db, distId, benId, NO_VOUCHER, true)
+    return { ok: false, error: NO_VOUCHER, status: 409 }
   }
   const res = await sendFax({
     to: fax, pdfBase64: Buffer.from(v.pdf).toString('base64'), fileName: 'voucher.pdf', ref: v.recipientId,

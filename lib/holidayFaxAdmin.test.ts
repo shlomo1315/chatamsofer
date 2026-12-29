@@ -16,12 +16,12 @@ const m = vi.hoisted(() => {
       }),
     }),
   }
-  return { db, staff: true as boolean, sendFax: vi.fn(), voucherFor: vi.fn() }
+  return { db, staff: true as boolean, section: '', sendFax: vi.fn(), voucherFor: vi.fn() }
 })
 vi.mock('@/lib/apiAuth', () => ({
   unauthorized: () => new Response('no', { status: 401 }),
   getServiceClient: () => m.db,
-  requirePermission: async () => (m.staff ? { email: 'admin@test' } : null),
+  requirePermission: async (section: string) => { m.section = section; return m.staff ? { email: 'admin@test' } : null },
 }))
 vi.mock('@/lib/telephony/interaction', () => ({ sendFax: m.sendFax }))
 vi.mock('@/lib/holidayVoucherFor', () => ({ holidayVoucherFor: m.voucherFor }))
@@ -46,6 +46,13 @@ beforeEach(() => {
 })
 
 describe('ניהול בקשות פקס', () => {
+  it('בקשות היולדות — הרשאת יולדות; חלוקות — הרשאת חלוקות', async () => {
+    await get('distribution_id=maternity'); expect(m.section).toBe('maternity')
+    await post({ distribution_id: 'maternity', action: 'x' }); expect(m.section).toBe('maternity')
+    await get('distribution_id=d1'); expect(m.section).toBe('distributions')
+    await post({ distribution_id: 'd1', action: 'x' }); expect(m.section).toBe('distributions')
+  })
+
   it('בלי הרשאה → 401, בכל הפעולות', async () => {
     m.staff = false
     expect((await get('distribution_id=d1')).status).toBe(401)

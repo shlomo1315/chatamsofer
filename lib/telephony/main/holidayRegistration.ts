@@ -102,7 +102,7 @@ async function lookupTyped(typed: string): Promise<Registrant | null | 'invalid'
  * את מה שמתנגן. זו לא תשובה: אם עוד לא הוקש ערך — שואלים שוב עם ה-intro; אם הוקש —
  * מחזירים אותו לבדיקה חוזרת, וכך הודעת השגיאה ("אינו תואם") מושמעת שוב ולא נבלעת.
  */
-function stage(
+export function stage(
   k: RegKit, vars: readonly string[], ask: (name: string, lead: TlFile[]) => TlResponse, intro: TlFile[] = [],
 ): { value: string; attempt: number; retry: (key: string) => TlResult } | { reply: TlResult } {
   const { params } = k.ctx

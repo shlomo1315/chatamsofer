@@ -13,6 +13,7 @@ import { canLinkMaternityCard } from '@/lib/maternityCardGate'
 import { askDigits, digits, fill, goodbye, hangup, menu } from '../modules'
 import { nameFile } from '../voiceFiles'
 import { normalizePhone } from '../shared/phone'
+import { voucherByEmail, voucherByFax, vouchersOf } from './maternityVouchers'
 import type { TlFile, TlHandler, TlResponse, TlResult } from '../types'
 import {
   findActiveAid, isCardRegistered, logActivity, markPickedUp, saveLinkError, saveNedarimId, setCardNumber,
@@ -23,6 +24,9 @@ const CARD_DIGITS = 16
 const MAX_ATTEMPTS = 5
 const cardVar = (n: number) => `card${n}`
 const okVar = (n: number) => `ok${n}`
+
+/** תפריט השירות: 1 חיבור כרטיס · 2 שובר למייל · 3 שובר לפקס. */
+const SERVICE_VAR = 'mat_svc'
 
 const CHANNEL = 'technoline'
 
@@ -47,7 +51,8 @@ function lastAttempt(params: Record<string, string>): number {
 /** מספר כרטיס לרישום — 4 ספרות אחרונות בלבד. */
 const last4 = (card: string) => (card ? '****' + card.slice(-4) : '')
 
-export const maternity: TlHandler = async ({ phone, callId, params }) => {
+export const maternity: TlHandler = async (ctx) => {
+  const { phone, callId, params } = ctx
   if (!phone) return goodbye('שגיאה במספר המתקשר')
   const caller = normalizePhone(phone)
   const [M, found] = await Promise.all([messages(), findActiveAid(caller)])
@@ -108,6 +113,21 @@ export const maternity: TlHandler = async ({ phone, callId, params }) => {
     await logActivity('phone_pending_approval', 'maternity_aid', aid.id, { caller, callId, channel: CHANNEL, family_name: familyName, status: aid.status })
     return end('pending_approval')
   }
+
+  // ── שוברים לפי דרישה ── רק כשיש שובר זמין; אחרת ישר לחיבור הכרטיס, כמו תמיד.
+  // ⚠️ בלי בחירה (ERROR) ממשיכים לחיבור הכרטיס, כמו מי שהקישה 1.
+  const service = String(params[SERVICE_VAR] ?? '').trim()
+  if (!service || service === '2' || service === '3') {
+    const set = await vouchersOf(found.family.id)
+    if (set) {
+      const k = { ctx, files, end }
+      if (service === '2') return voucherByEmail(k, set)
+      if (service === '3') return voucherByFax(k, set, found.family.id)
+      return menu(SERVICE_VAR, ['1', '2', '3'], [...files('identify', { name: nameFile(familyName) }), ...files('service_menu')])
+    }
+    if (service) return end('voucher_none')
+  }
+
   // לא נוכה לה כרטיס מהמלאי — כרטיס שקיבלה בלי שובר אינו שלה (ראו lib/maternityCardGate).
   if (!canLinkMaternityCard(aid)) {
     await logActivity('phone_card_not_allocated', 'maternity_aid', aid.id, {
@@ -126,7 +146,8 @@ export const maternity: TlHandler = async ({ phone, callId, params }) => {
     await setCardNumber(aid.id, null)
   }
 
-  return askCard(1, [...files('identify', { name: nameFile(familyName) }), ...files('welcome')])
+  // אחרי התפריט השם כבר הוקרא.
+  return askCard(1, service ? [] : [...files('identify', { name: nameFile(familyName) }), ...files('welcome')])
 }
 
 type LinkArgs = {

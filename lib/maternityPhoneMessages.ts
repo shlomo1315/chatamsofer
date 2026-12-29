@@ -40,6 +40,19 @@ export const MATERNITY_MESSAGE_META: MsgMeta[] = [
   { key: 'not_in_nedarim', label: 'המשפחה אינה רשומה בנדרים', defaultText: 'לא ניתן לחבר את הכרטיס מאחר שהמשפחה אינה רשומה במערכת נדרים אנא פני למשרד', allowAudio: true },
   { key: 'card_saved_no_center', label: 'מספר נשמר (ללא שלב מוקד)', defaultText: 'מספר הכרטיס נשמר בהצלחה שיהיה בריאות ומזל טוב', allowAudio: true },
   { key: 'system_error', label: 'שגיאת מערכת כללית', defaultText: 'שגיאת מערכת אנא נסי שוב מאוחר יותר', allowAudio: true },
+  // ── שוברים לפי דרישה (מקשים 2 ו-3) ──
+  { key: 'service_menu', label: 'תפריט: חיבור כרטיס או קבלת שובר', defaultText: 'לחיבור כרטיס המזון הקישו 1 לקבלת השוברים שלכם במייל הקישו 2 לקבלת השוברים בפקס הקישו 3', allowAudio: true, hint: 'מושמעת רק כשיש שובר זמין לשליחה. אחרת השיחה עוברת ישר לחיבור הכרטיס.' },
+  { key: 'voucher_email_sent', label: 'שובר במייל: נשלח', defaultText: 'השוברים נשלחו למייל שלכם שמעודכן במערכת ויגיעו בדקות הקרובות אם לא קיבלתם בדקו גם בתיבת הספאם תודה ולהתראות', allowAudio: true },
+  { key: 'voucher_no_email', label: 'שובר במייל: אין מייל רשום', defaultText: 'לא מעודכנת אצלנו כתובת מייל ניתן לחייג שוב ולבקש את השוברים בפקס או לפנות למשרד', allowAudio: true },
+  { key: 'voucher_ask_id', label: 'שובר בפקס: הקשת תעודת זהות', defaultText: 'לאימות הקישו את מספר תעודת הזהות שלכם כולל ספרת ביקורת ולסיום הקישו סולמית', allowAudio: true },
+  { key: 'voucher_id_mismatch', label: 'שובר בפקס: תעודת הזהות לא תואמת', defaultText: 'מספר הזהות שהוקש אינו תואם למספר שמעודכן במערכת', allowAudio: true },
+  { key: 'voucher_ask_fax', label: 'שובר בפקס: הקשת מספר הפקס', defaultText: 'הקישו את מספר הפקס שאליו יישלחו השוברים ולסיום הקישו סולמית', allowAudio: true },
+  { key: 'voucher_fax_invalid', label: 'שובר בפקס: מספר פקס לא תקין', defaultText: 'מספר הפקס שהוקש אינו תקין', allowAudio: true },
+  { key: 'voucher_fax_sent', label: 'שובר בפקס: נשלח', defaultText: 'השוברים נשלחו לפקס שהקשתם ויגיעו בדקות הקרובות תודה ולהתראות', allowAudio: true },
+  { key: 'voucher_fax_queued', label: 'שובר בפקס: הבקשה נרשמה', defaultText: 'בקשתכם לקבלת השוברים בפקס התקבלה ייתכן שיחלפו מספר שעות עד לקבלתם תודה ולהתראות', allowAudio: true },
+  { key: 'voucher_fax_already_today', label: 'שובר בפקס: כבר נשלח היום', defaultText: 'השוברים כבר נשלחו אליכם בפקס היום ניתן לבקש שוב מחר או לקבל אותם במייל', allowAudio: true },
+  { key: 'voucher_none', label: 'אין שובר זמין', defaultText: 'אין כרגע שובר זמין לשליחה לבירורים אנא פנו למשרד', allowAudio: true },
+  { key: 'voucher_failed', label: 'שליחת השובר נכשלה', defaultText: 'מצטערים שליחת השוברים לא הצליחה כעת אנא נסו שוב מאוחר יותר', allowAudio: true },
   { key: 'no_card_found', label: 'לא נמצא מספר כרטיס', defaultText: 'לא נמצא מספר כרטיס אנא חייגי שוב', allowAudio: true },
 ]
 

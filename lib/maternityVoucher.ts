@@ -125,6 +125,30 @@ export function logoBox(logo: { width: number; height: number }, targetH: number
   return { width: targetH * ratio, height: targetH }
 }
 
+// 🔴 פקס הוא שחור-לבן: פסים כהים יוצאים כתמים וטקסט אפור נעלם. בגרסת הפקס כל
+// הרקעים לבנים (מלבן כהה מקבל מסגרת), וכל הטקסט, הקווים והפסים הדקים שחורים.
+function faxPage(page: PDFPage): PDFPage {
+  const BLACK = rgb(0, 0, 0), WHITE = rgb(1, 1, 1)
+  type RectOpts = NonNullable<Parameters<PDFPage['drawRectangle']>[0]>
+  return new Proxy(page, {
+    get(target, prop) {
+      if (prop === 'drawRectangle') return (o: RectOpts) => {
+        const strip = Math.min(o.width ?? 0, o.height ?? 0) <= 5
+        const dark = o.color === NAVY
+        target.drawRectangle({
+          ...o, color: strip ? BLACK : WHITE,
+          ...(o.borderColor || (dark && !strip) ? { borderColor: BLACK, borderWidth: o.borderWidth ?? 1.2 } : {}),
+        })
+      }
+      if (prop === 'drawText') return (t: string, o: Parameters<PDFPage['drawText']>[1]) => target.drawText(t, { ...o, color: BLACK })
+      if (prop === 'drawLine') return (o: Parameters<PDFPage['drawLine']>[0]) => target.drawLine({ ...o, color: BLACK })
+      if (prop === 'drawSvgPath') return (p: string, o: Parameters<PDFPage['drawSvgPath']>[1]) => target.drawSvgPath(p, { ...o, color: BLACK })
+      const v = Reflect.get(target, prop, target)
+      return typeof v === 'function' ? v.bind(target) : v
+    },
+  })
+}
+
 export type Ctx = { page: PDFPage; font: PDFFont; logo: PDFImage | null }
 
 // עיבוד bidi אמיתי (bidi-js): ממיר טקסט לוגי → visual — מספרים/שעות/מייל LTR מבודדים
@@ -328,6 +352,8 @@ type VoucherInput = {
   centers?: { name: string; city?: string | null; address?: string | null; pickup_days?: string | null; pickup_hours?: string | null }[]
   /** לידה שקטה — ⚠️ בלי ברכות "מזל טוב"/"לרגל השמחה" בשום מקום בשובר. */
   silent?: boolean
+  /** גרסת פקס: שחור-לבן, בלי רקעים מלאים. */
+  fax?: boolean
   /** six_weeks_end מהמסד — סוף תוקף הכרטיס (גם הארכה ידנית). חסר = לידה+42. */
   sixWeeksEnd?: string | null
   /** האם six_weeks_end הוא הארכה ידנית (ראו recoveryWindowEnd). */
@@ -384,7 +410,7 @@ async function drawFoodCard(input: VoucherInput, rowH: number, split: boolean): 
   const font = await doc.embedFont(Buffer.from(HEEBO_TTF_B64, 'base64'), { subset: true })
   const logoBytes = loadLogo()
   const logo = logoBytes ? await doc.embedPng(logoBytes) : null
-  const page = doc.addPage([W, H])
+  const page = input.fax ? faxPage(doc.addPage([W, H])) : doc.addPage([W, H])
   const c: Ctx = { page, font, logo }
 
   // ⚠️ בלידה שקטה לא מופיעה המילה "יולדות/יולדת" בשום מקום בשובר.
@@ -452,7 +478,7 @@ async function drawFoodCard(input: VoucherInput, rowH: number, split: boolean): 
   // ── הפעלת הכרטיס — תיבת הדגשה (חובה לפני השימוש) ──
   if (split) {
     // עמוד שני: אותה מסגרת וכותרת, והבלוקים המעוגנים לתחתית (חנויות, הערות, ברכה) נצבעים עליו.
-    c.page = doc.addPage([W, H])
+    c.page = input.fax ? faxPage(doc.addPage([W, H])) : doc.addPage([W, H])
     y = drawHeader(c, input.silent ? 'היכל החתם סופר' : 'אגף עזר ליולדות')
     centerText(c, 'המשך השובר', W / 2, y, 14, NAVY)
     y -= 26
@@ -572,7 +598,7 @@ async function renderRecovery(input: VoucherInput): Promise<string> {
   const font = await doc.embedFont(Buffer.from(HEEBO_TTF_B64, 'base64'), { subset: true })
   const logoBytes = loadLogo()
   const logo = logoBytes ? await doc.embedPng(logoBytes) : null
-  const page = doc.addPage([W, H])
+  const page = input.fax ? faxPage(doc.addPage([W, H])) : doc.addPage([W, H])
   const c: Ctx = { page, font, logo }
 
   // ⚠️ בלידה שקטה לא מופיעה המילה "יולדות/יולדת" בשום מקום בשובר.
