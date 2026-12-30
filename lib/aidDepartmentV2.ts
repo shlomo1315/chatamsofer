@@ -113,7 +113,7 @@ export const ST: Record<DisplayStatus, string> = {
   back: 'חזר מהמנהל', approved: 'מאושר', rejected: 'לא מאושר',
 }
 export const STH: Record<DisplayStatus, string> = {
-  pending: 'בקשות חדשות', deep: 'עוברות בדיקה מעמיקה', inquiry: 'חסר מסמך או פרט', manager: 'נשלח במייל או חזר עם תשובה',
+  pending: 'בקשות חדשות', deep: 'אלמנות ויתומים, או הועבר ידנית', inquiry: 'חסר מסמך או פרט', manager: 'נשלח במייל או חזר עם תשובה',
   back: 'יש תשובה, צריך לעדכן', approved: 'החודש', rejected: 'החודש',
 }
 

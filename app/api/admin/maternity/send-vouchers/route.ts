@@ -6,6 +6,7 @@ import { recoveryDaysOf } from '@/lib/maternity'
 import { deliverMail } from '@/lib/sendMail'
 import { mailFor } from '@/lib/departments'
 import { updatedVouchersEmail } from '@/lib/maternityStaticEmails'
+import { notifyVouchersByPhone } from '@/lib/maternityVoucherCall'
 import type { VoucherKind } from '@/lib/maternityVoucherPrompt'
 
 export const dynamic = 'force-dynamic'
@@ -96,6 +97,8 @@ export async function POST(request: NextRequest) {
   if (!res.ok) {
     return NextResponse.json({ error: res.error || 'השליחה נכשלה' }, { status: 502 })
   }
+
+  void notifyVouchersByPhone(admin, aidId, kinds, ben.email)
 
   await logActivity(admin, {
     userId: staff.userId,

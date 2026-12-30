@@ -137,10 +137,12 @@ async function upsertRows(
 async function applyLabelChanges(db: SupabaseClient, changes: MessageChange[]): Promise<number> {
   let touched = 0
   for (const c of changes) {
-    const unread = readStateAfter(c)
-    if (unread === null) continue
+    // 🔴 readStateAfter מחזירה true = נקראה. קודם הערך נכתב ישירות ל-is_unread,
+    // כלומר הפוך: מה שסומן "לא נקרא" בגמייל נהיה כאן "נקרא", ולהפך.
+    const read = readStateAfter(c)
+    if (read === null) continue
     const { error } = await db.from('gmail_messages')
-      .update({ is_unread: unread, synced_at: new Date().toISOString() })
+      .update({ is_unread: !read, synced_at: new Date().toISOString() })
       .eq('gmail_message_id', c.messageId)
     if (!error) touched++
   }

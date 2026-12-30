@@ -95,10 +95,15 @@ export function addDays(d: Date, n: number): Date {
   return out
 }
 
+/** השעה (0-23) לפי שעון ישראל. */
+export function israelHour(d: Date): number {
+  return israelParts(d).hour
+}
+
 // קובע את השעה לפי שעון ישראל, תוך שמירה על היום הקלנדרי הישראלי.
 // מחשבים את הפער מול השעה הנוכחית ומתקנים — נכון גם בשעון קיץ.
 // לולאת התיקון מטפלת במעבר DST שעלול להזיז את השעה בשעה אחת.
-function atIsraelHour(d: Date, hour: number): Date {
+export function atIsraelHour(d: Date, hour: number): Date {
   let out = new Date(d.getTime())
   for (let i = 0; i < 3; i++) {
     const cur = israelParts(out)

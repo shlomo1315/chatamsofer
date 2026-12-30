@@ -9,6 +9,7 @@ import { loadMaternityCardOnApproval } from '@/lib/maternityCards'
 import { buildMaternityVouchers, voucherValidity } from '@/lib/maternityVoucher'
 import { buildInstructionsSheet } from '@/lib/instructionsSheet'
 import { recoveryDaysOf } from '@/lib/maternity'
+import { notifyVouchersByPhone, type VoucherName } from '@/lib/maternityVoucherCall'
 
 export const dynamic = 'force-dynamic'
 
@@ -147,6 +148,7 @@ export async function POST(request: NextRequest) {
 
         // אישור לידה → תמיד שובר כרטיס מזון (גם בלידה שקטה). שובר הבראה — רק בלידה רגילה.
         let attachments: MailAttachment[] | undefined
+        let vouchers: VoucherName[] = []
         if (type === 'maternity') {
           try {
             const motherName = [ben.family_name, ben.spouse_name || ben.full_name].filter(Boolean).join(' ') || (ben.full_name ?? '')
@@ -175,6 +177,7 @@ export async function POST(request: NextRequest) {
               includeCard: wantsCard && cardInStock,
               includeRecovery: wantsRecovery,
             })
+            vouchers = [...(wantsRecovery ? ['recovery' as const] : []), ...(wantsCard && cardInStock ? ['card' as const] : [])]
             // דף הנחיות — שייך לחבילת כרטיס המזון, ולכן רק אם ביקשה כרטיס.
             // ורק בלידה רגילה (הטקסט מברך על הולדת התינוק ומדבר על ימי הבראה).
             if (wantsCard && (birth.birth_type ?? 'live') !== 'silent') {
@@ -191,7 +194,9 @@ export async function POST(request: NextRequest) {
           } catch (e) { console.error('[request-approved] voucher build failed:', e) }
         }
 
-        await deliverMail(ben.email, mail.subject, mail.html, attachments, mailFor(type === 'loan' ? 'gemach' : 'maternity'))
+        const res = await deliverMail(ben.email, mail.subject, mail.html, attachments, mailFor(type === 'loan' ? 'gemach' : 'maternity'))
+        if (!res.ok) console.error('[request-approved] mail failed:', res.error)
+        else if (type === 'maternity') void notifyVouchersByPhone(admin, id, vouchers, ben.email)
       } catch (e) { console.error('[request-approved] mail failed:', e) }
     }
 

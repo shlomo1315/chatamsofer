@@ -1,6 +1,6 @@
 ﻿import { NextResponse, type NextRequest } from 'next/server'
 import { requireMailAccess, unauthorized, getServiceClient, allowedMailboxKeys } from '@/lib/apiAuth'
-import { canAccessGmailMessage, allowedMailboxEmails } from '@/lib/mailAccess'
+import { canAccessGmailMessage, allowedMailboxEmails, opensOwnMailbox } from '@/lib/mailAccess'
 import { scopeInboxToDepartment } from '@/lib/mailboxScope'
 import { getGmailClientForToken, parseMessage, getBody } from '@/lib/gmail'
 import { fetchAllRows } from '@/lib/fetchAllRows'
@@ -57,8 +57,9 @@ export async function GET(request: NextRequest) {
 
     const row = data as unknown as Record<string, unknown>
     const { data: acc } = await db.from('gmail_accounts')
-      .select('refresh_token').eq('id', String(row.account_id ?? '')).maybeSingle()
-    const token = (acc as { refresh_token?: string } | null)?.refresh_token
+      .select('refresh_token, email').eq('id', String(row.account_id ?? '')).maybeSingle()
+    const account = acc as { refresh_token?: string; email?: string | null } | null
+    const token = account?.refresh_token
 
     let body = ''
     let attachments: unknown[] = []
@@ -80,8 +81,12 @@ export async function GET(request: NextRequest) {
 
     // ⚠️ סימון כנקרא מתבצע ב-Gmail *וגם* באינדקס. עדכון האינדקס בלבד היה
     // מתנגש עם הסנכרון הבא, שמושך את מצב האמת מ-Gmail ומחזיר אותו ללא-נקרא.
+    //
+    // 🔴 רק כשבעל התיבה פותח. קודם כל פתיחה הורידה את UNREAD בגמייל עצמו, ולכן
+    // הצצה של מנהל בתיבת המזכירות סימנה לה את המייל כנקרא בלי שראתה אותו.
+    // מי שאינו בעל התיבה יכול עדיין לסמן בכפתור "סמן כנקרא".
     let markReadApplied = false
-    if (unreadInGmail && token) {
+    if (unreadInGmail && token && opensOwnMailbox(staff, account?.email)) {
       try {
         await getGmailClientForToken(token).users.messages.modify({
           userId: 'me', id: messageId, requestBody: { removeLabelIds: [UNREAD_LABEL] },

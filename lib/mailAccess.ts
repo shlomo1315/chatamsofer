@@ -18,6 +18,17 @@ export function allowedMailboxEmails(staff: StaffContext): string[] | null {
 }
 
 /**
+ * האם מי שפותח הודעה הוא בעל התיבה, ולכן הפתיחה מסמנת אותה כנקראה בגמייל.
+ * בעל התיבה = המייל שלו הוא כתובת התיבה, או משתמש שהוגבל לתיבות שהוקצו לו.
+ * מנהל או משתמש ללא הגבלה שמעיין בתיבה של אחרים אינו בעל התיבה.
+ */
+export function opensOwnMailbox(staff: StaffContext, mailbox: string | null | undefined): boolean {
+  const own = staff.email?.trim().toLowerCase()
+  if (own && own === mailbox?.trim().toLowerCase()) return true
+  return allowedMailboxKeys(staff) !== null
+}
+
+/**
  * האם המשתמש רשאי לגעת במייל נכנס מסוים? בודק מול ה-DB את to_email/department
  * של המייל ומשווה לתיבות המורשות.
  *   null   → מנהל / ללא הגבלה (תמיד מותר)

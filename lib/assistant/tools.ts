@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { UserPermissions, SectionKey } from '@/types'
 import { TABLES, tableByName, schemaFor, type TableSpec } from './schema'
 import { assessLineageReliability } from '../lineageReliability'
+import { clampMonths, loadMonthlySummary, type MonthFigures } from '@/lib/maternityMonthly'
 import { fetchAllRows } from '../fetchAllRows'
 import { escapeOr } from '../escapeOr'
 
@@ -107,6 +108,8 @@ export function activityLabel(name: string, input: Record<string, unknown>): str
       if (input.search) return `עוזר מחפש "${String(input.search)}"…`
       if (input.status) return `עוזר בודק את ${what}…`
       return `עוזר שולף את ${what}…`
+    case 'maternity_monthly':
+      return 'עוזר מחשב פילוח חודשי של היולדות…'
     case 'lineage_tree':
       return input.name ? `עוזר בודק בעץ הדורות את "${String(input.name)}"…` : 'עוזר בודק את עץ הדורות…'
     case 'lineage_reliability':
@@ -284,6 +287,18 @@ export const TOOL_DEFS = [
       'לאחרונה, דואר שלא נקרא. השתמש בזה לשאלות כמו "מה המצב?", "מה ממתין לי?", ' +
       '"תן לי סיכום". מהיר — עדיף על מספר קריאות ל-count_data.',
     input_schema: { type: 'object' as const, properties: {}, required: [] },
+  },
+  {
+    name: 'maternity_monthly',
+    description:
+      'פילוח חודשי וממוצע חודשי ליולדות: כמה ביקשו בית החלמה, כמה ביקשו כרטיס מזון, כמה כרטיסים נטענו בפועל ובאיזה סכום, ' +
+      'וכמה חויב לבתי ההחלמה. חובה להשתמש בו לכל שאלה על ממוצע או כמות חודשית של יולדות, כרטיסי מזון או בתי החלמה ' +
+      '(ולא ב-count_data, שסופר את כל הבקשות יחד). הממוצע על חודשים מלאים בלבד; החודש הנוכחי מוחזר בנפרד.',
+    input_schema: {
+      type: 'object' as const,
+      properties: { months: { type: 'number', description: 'כמה חודשים מלאים אחרונים (ברירת מחדל 4)' } },
+      required: [],
+    },
   },
   {
     name: 'lineage_tree',
@@ -485,6 +500,26 @@ export async function runTool(ctx: ToolCtx, name: string, input: Record<string, 
         טבלה: spec.label,
         נמצאו: data.length,
         רשומות: withLinks(data as unknown as Record<string, unknown>[]),
+      }
+    }
+
+    case 'maternity_monthly': {
+      if (!canView(ctx, 'maternity')) return { error: 'אין לך הרשאה לצפות ביולדות.' }
+      try {
+        const s = await loadMonthlySummary(db, clampMonths(input.months))
+        const he = (f: MonthFigures) => ({
+          בקשות: f.requests, 'ביקשו בית החלמה': f.askedRecovery, 'ביקשו כרטיס מזון': f.askedCard,
+          'כרטיסים שנטענו': f.cardsLoaded, 'סכום הטעינות בש"ח': f.cardsAmount,
+          'חיובי בתי החלמה': f.recoveryBilled, 'סכום החיובים בש"ח': f.recoveryAmount,
+        })
+        return {
+          'חודשים מלאים': s.months.map(m => ({ חודש: m.month, ...he(m) })),
+          'ממוצע לחודש': he(s.average), 'סה"כ': he(s.total),
+          'החודש הנוכחי (חלקי, לא בממוצע)': { חודש: s.current.month, ...he(s.current) },
+        }
+      } catch (e) {
+        console.error('[assistant] maternity_monthly:', e instanceof Error ? e.message : e)
+        return { error: 'שגיאה בשליפת הנתונים' }
       }
     }
 

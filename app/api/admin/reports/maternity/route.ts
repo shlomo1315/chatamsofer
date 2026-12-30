@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/apiAuth'
+import { fetchAllRows } from '@/lib/fetchAllRows'
 
 export const dynamic = 'force-dynamic'
 const NO_STORE = { 'Cache-Control': 'no-store' }
@@ -18,15 +19,19 @@ export async function GET() {
   const admin = getAdminClient()
   if (!admin) return NextResponse.json({ error: 'שגיאת שרת' }, { status: 500, headers: NO_STORE })
 
-  const { data, error } = await admin
+  // 🔴 בדפים: השרת חותך כל תשובה ל-1000 שורות, והדוח הציג מספר חלקי כאילו הוא מלא.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { rows: data, error } = await fetchAllRows<any>((from, to) => admin
     .from('maternity_aids')
     .select('id, birth_date, baby_name, status, card_status, card_balance, recovery_home, recovery_arrived, recovery_amount, recovery_amount_status, recovery_amount_at, recovery_nights, created_at, beneficiary:beneficiaries(full_name, family_name, spouse_name, spouse_id_number, id_number, city, address)')
     .order('birth_date', { ascending: false })
+    .order('id', { ascending: true })
+    .range(from, to))
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: NO_STORE })
+  if (error) return NextResponse.json({ error }, { status: 500, headers: NO_STORE })
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rows = (data ?? []).map((a: any) => ({
+  const rows = data.map((a: any) => ({
     id: a.id,
     motherName: [a.beneficiary?.family_name, a.beneficiary?.spouse_name || a.beneficiary?.full_name].filter(Boolean).join(' ') || '—',
     motherId: a.beneficiary?.spouse_id_number ?? a.beneficiary?.id_number ?? '',

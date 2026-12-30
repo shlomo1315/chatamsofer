@@ -94,8 +94,10 @@ export const TABLES: TableSpec[] = [
     table: 'maternity_aids',
     label: 'יולדות',
     perm: 'maternity',
-    about: 'בקשות הבראה ליולדות: תאריך לידה, בית החלמה, כרטיס מזון, מוקד חלוקה, האם הגיעה לבית ההחלמה.',
-    columns: ['id', 'birth_date', 'baby_name', 'baby_gender', 'recovery_home', 'recovery_arrived', 'recovery_nights', 'card_number', 'card_voucher_status', 'six_weeks_end', 'status', 'created_at'],
+    about: 'בקשות של יולדות לבית החלמה ו/או לכרטיס מזון: תאריך לידה, בית החלמה, כרטיס מזון, מוקד חלוקה, האם הגיעה לבית ההחלמה. ' +
+      'wants_recovery / wants_food_card = מה ביקשה (false = לא ביקשה; ריק = ביקשה). card_load_status = loaded רק כשהכרטיס נטען בפועל. ' +
+      '⚠️ ספירת כל הבקשות אינה ספירת כרטיסי מזון. לפילוח או ממוצע חודשי של בתי החלמה וכרטיסי מזון — רק הכלי maternity_monthly.',
+    columns: ['id', 'birth_date', 'baby_name', 'baby_gender', 'recovery_home', 'recovery_arrived', 'recovery_nights', 'wants_recovery', 'wants_food_card', 'card_number', 'card_voucher_status', 'card_load_status', 'card_loaded_at', 'card_load_amount', 'six_weeks_end', 'status', 'created_at'],
     dateCol: 'created_at',
     statusCol: 'status',
     joinBeneficiary: true,

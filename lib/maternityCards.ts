@@ -469,6 +469,10 @@ export async function sendCardVoucher(
       console.error('[maternityCards] voucher mail failed:', sent.error)
       return { ok: false, error: sent.error || 'שליחת השובר נכשלה' }
     }
+    if (attachments?.length) {
+      const { notifyVouchersByPhone } = await import('@/lib/maternityVoucherCall')
+      await notifyVouchersByPhone(admin, aidId, ['card'], ben.email)
+    }
     return { ok: true }
   } catch (e) {
     console.error('[maternityCards] voucher mail failed:', e)
