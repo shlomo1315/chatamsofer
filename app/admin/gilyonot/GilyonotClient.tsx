@@ -858,7 +858,7 @@ function IssueDetail({ issue, lists, canEdit, canDelete, onClose }: { issue: Iss
                   <div className="flex gap-2"><dt className="text-slate-500">קבצים מצורפים:</dt><dd className="min-w-0 font-medium text-slate-900">{[gilyonFileName(issue, issue.file_name), issue.file2_name].filter(Boolean).join(' · ')}</dd></div>
                 </dl>
                 {!tested && <p className="mt-2 text-xs font-medium text-amber-700">עוד לא שלחתם מייל ניסיון. מומלץ לעבור קודם לשלב 2.</p>}
-                <p className="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-slate-600"><ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden />אחרי שליחה אי אפשר לבטל. כל נמען מקבל כפתור להורדת הגיליון. המיילים יוצאים לאט, לא בשבת ובחג.</p>
+                <p className="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-slate-600"><ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden />אחרי שליחה אי אפשר לבטל. הגיליון מצורף למייל של כל נמען. המיילים יוצאים לאט, לא בשבת ובחג.</p>
                 <button type="button" disabled={busy || !count?.total} className={`${btnPrimary} mt-3 w-full py-2.5`} onClick={sendAll}>
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}שליחה ל-{num(count?.total ?? 0)} נמענים
                 </button>

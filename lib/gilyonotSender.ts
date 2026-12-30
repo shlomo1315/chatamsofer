@@ -5,13 +5,12 @@ import { getServiceClient } from './apiAuth'
 import { isBlockedForMail } from './jewishCalendar'
 import { GILYONOT_FROM_EMAIL, GILYONOT_FROM_NAME } from './gilyonot'
 import { buildGilyonHtml, gilyonotUrls } from './gilyonotMail'
-import { normalizeDesign } from './gilyonotDesign'
 import { sanitizeMailHtml } from './gilyonotRichHtml'
 import { bodyFiles, syncBodyFileLinks } from './gilyonotBodyFiles'
 import { cleanOutgoingHtml, stripInvisibleChars } from './emailSanitize'
 import { advanceIssueCounter, heichalotMissingError } from './gilyonotHeichalot'
 import { loadLists, resolveRecipients, type Recipient, type FixedEmail } from './gilyonotLists'
-import { testDownloadUrl, wrapGilyonLinks } from './gilyonotTracking'
+import { wrapGilyonLinks } from './gilyonotTracking'
 import { reportGilyonotError, sendGilyonotSummary } from './gilyonotWatchdog'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -219,8 +218,8 @@ export function issueEmail(issue: MailFields, r: { deliveryToken: string; subscr
       unsubscribeUrl, senderEmail: GILYONOT_FROM_EMAIL, senderName: GILYONOT_FROM_NAME,
       pixelUrl: gilyonotUrls.pixel(r.deliveryToken),
       logoUrl: gilyonotUrls.logo(r.deliveryToken),
-      // כפתור הורדה בנוסף לקובץ המצורף: כל לחיצה נרשמת כהורדה וכפתיחה
-      downloadUrl: normalizeDesign(issue.design).showButton ? gilyonotUrls.download(r.deliveryToken) : null,
+      // בלי כפתור הורדה, גם אם הוא מסומן בעיצוב שמור: הגיליון תמיד מצורף למייל (31.12.2026)
+      downloadUrl: null,
     }),
     unsubscribeUrl,
   }
@@ -235,9 +234,9 @@ export async function sendGilyonTest(db: SupabaseClient, issue: IssueRow, to: st
   const html = cleanOutgoingHtml(buildGilyonHtml({
     title: issue.title, parasha: issue.parasha, intro: issue.intro, bodyHtml: cleanBody(issue.body_html), design: issue.design,
     unsubscribeUrl: await testUnsubscribeUrl(db, to), senderEmail: GILYONOT_FROM_EMAIL, senderName: GILYONOT_FROM_NAME,
-    // אותו מראה כמו אצל הנמענים: הלוגו (טוקן לדוגמה, לא נספר) וכפתור ההורדה (קישור ניסיון חתום לגיליון הזה: מוריד את הקובץ ולא נספר)
+    // אותו מראה כמו אצל הנמענים: הלוגו (טוקן לדוגמה, לא נספר), ובלי כפתור הורדה
     logoUrl: gilyonotUrls.logo('test'),
-    downloadUrl: normalizeDesign(issue.design).showButton ? testDownloadUrl(issue.id) : null,
+    downloadUrl: null,
   }))
   // באותה שיטה כמו השליחה האמיתית, כדי שמייל הניסיון יראה בדיוק מה הנמענים יקבלו
   const resend = new Resend(apiKey)
