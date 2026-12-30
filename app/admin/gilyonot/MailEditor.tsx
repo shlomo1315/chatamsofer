@@ -91,8 +91,6 @@ export interface MailEditorOptions {
   uploadUrl?: string
   /** טעינה אוטומטית של תבנית ברירת המחדל לעורך ריק */
   autoTemplate?: boolean
-  /** האפשרות "כפתור להורדת הגיליון" (רק לגיליון השבועי) */
-  showDownloadOption?: boolean
   /** האלמנט "קובץ מצורף" (לניוזלטר יש כרטיס קבצים משלו) */
   showFileElement?: boolean
   titleHint?: string
@@ -100,7 +98,7 @@ export interface MailEditorOptions {
 }
 
 export default function MailEditor({ base, issue, saveRef, options = {} }: { base: string; issue: IssueView; saveRef: MutableRefObject<(() => Promise<void>) | null>; options?: MailEditorOptions }) {
-  const { uploadUrl = '/api/admin/gilyonot/upload', autoTemplate = true, showDownloadOption = true, showFileElement = true, titleHint = 'ריק = שם הגיליון', subHint = 'ריק = הפרשה' } = options
+  const { uploadUrl = '/api/admin/gilyonot/upload', autoTemplate = true, showFileElement = true, titleHint = 'ריק = שם הגיליון', subHint = 'ריק = הפרשה' } = options
   const router = useRouter()
   const ed = useRef<HTMLDivElement>(null)
   const range = useRef<Range | null>(null)
@@ -724,7 +722,7 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
                     className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${tab === k ? 'border-[#2563eb] text-[#2563eb]' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{l}</button>
                 ))}
               </div>
-              <button type="button" onClick={() => { if (confirm('להחזיר את הכותרת, הכפתור והפוטר לברירת המחדל?')) setDesign(DEFAULT_DESIGN) }} className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+              <button type="button" onClick={() => { if (confirm('להחזיר את הכותרת והפוטר לברירת המחדל?')) setDesign(DEFAULT_DESIGN) }} className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800">
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden />איפוס
               </button>
             </div>
@@ -745,16 +743,6 @@ export default function MailEditor({ base, issue, saveRef, options = {} }: { bas
                 </>}
               </>}
               {tab === 'footer' && <>
-                {showDownloadOption && <div>
-                  <Toggle label="כפתור להורדת הגיליון (בנוסף לקובץ המצורף)" checked={design.showButton} onChange={v => set('showButton', v)} />
-                  <p className="mt-1 text-xs text-slate-500">כל לחיצה נספרת כהורדה וכפתיחה.</p>
-                </div>}
-                {showDownloadOption && design.showButton && (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="טקסט הכפתור"><input className={input} value={design.buttonLabel} maxLength={60} onChange={e => set('buttonLabel', e.target.value)} /></Field>
-                    <ColorField label="צבע הכפתור" value={design.buttonColor} onChange={v => set('buttonColor', v)} />
-                  </div>
-                )}
                 <Field label="טקסט הפוטר" hint="קישור הסרה מהרשימה מתווסף תמיד בסוף.">
                   <textarea className={`${input} h-20`} value={design.footerText} maxLength={600} onChange={e => set('footerText', e.target.value)} />
                 </Field>
