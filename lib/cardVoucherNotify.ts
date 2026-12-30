@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { deliverMail } from './sendMail'
 import { mailFor } from './departments'
 import { cardStockReplenishedEmail } from './emailTemplates'
+import { notifyVouchersByPhone } from './maternityVoucherCall'
 import { buildCardVoucherOnly } from './maternityVoucher'
 
 type Ben = {
@@ -52,10 +53,13 @@ export async function notifyCenterStockReplenished(admin: SupabaseClient, center
           sixWeeksEnd: aid.six_weeks_end, eligibilityExtended: aid.eligibility_extended, recoveryEndOverride: aid.recovery_end_override,
         })
         const mail = cardStockReplenishedEmail(motherName, center.name, [ben.phone, ben.spouse_phone])
-        await deliverMail(ben.email, mail.subject, mail.html, att, mailFor('maternity'))
+        const res = await deliverMail(ben.email, mail.subject, mail.html, att, mailFor('maternity'))
+        // 🔴 מייל שלא יצא: נשארת בתור. קודם סומנה "הונפק" ולא קיבלה דבר.
+        if (!res.ok) throw new Error(res.error || 'שליחת השובר נכשלה')
         await admin.from('maternity_aids').update({ card_voucher_status: 'issued' }).eq('id', aid.id)
         await admin.rpc('bump_center_pending_pickups', { p_center_id: centerId, p_delta: 1 })
         sent++
+        await notifyVouchersByPhone(admin, aid.id, ['card'], ben.email)
       } catch (e) {
         console.error('[cardVoucherNotify] failed for aid', aid.id, e instanceof Error ? e.message : String(e))
       }

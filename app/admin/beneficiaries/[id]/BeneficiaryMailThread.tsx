@@ -117,16 +117,12 @@ export default function BeneficiaryMailThread({ email, name }: Props) {
     return () => { if (pollRef.current) clearInterval(pollRef.current) }
   }, [load])
 
-  const openMessage = async (msg: ParsedMessage) => {
+  // 🔴 פתיחה בכרטסת אינה מסמנת כנקרא: הסימון היה יורד בתיבת המשרד עצמה, ומייל
+  // שהמזכירות עוד לא טיפלה בו נעלם לה מהלא-נקראים.
+  const openMessage = (msg: ParsedMessage) => {
     setSelected(msg)
     setComposing(false)
     setReplyTo(undefined)
-    if (!msg.isRead) {
-      await fetch('/api/admin/gmail/mark-read', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: msg.id }),
-      })
-      setMessages(ms => ms.map(m => m.id === msg.id ? { ...m, isRead: true } : m))
-    }
   }
 
   if (notConnected) {

@@ -205,9 +205,21 @@ describe('סנכרון מצטבר', () => {
 
     expect(res.touched).toBe(1)
     const patch = db.updates.find(u => 'is_unread' in u.patch)?.patch
-    expect(patch?.is_unread).toBe(true)
+    expect(patch?.is_unread).toBe(false)
     // שינוי תווית בלבד אינו מושך את ההודעה מחדש מ-Gmail.
     expect(gmailMock.usersMessagesGet).not.toHaveBeenCalled()
+  })
+
+  it('🔴 הוספת UNREAD (סומן "לא נקרא" בגמייל) נשארת לא-נקראה גם כאן', async () => {
+    gmailMock.usersHistoryList.mockResolvedValue({
+      data: {
+        history: [{ labelsAdded: [{ message: { id: 'm1' }, labelIds: ['UNREAD'] }] }],
+        historyId: '5300',
+      },
+    })
+    const db = fakeDb()
+    await syncAccount(db as never, account({ last_history_id: '5000' }))
+    expect(db.updates.find(u => 'is_unread' in u.patch)?.patch.is_unread).toBe(true)
   })
 
   it('שינוי תוויות שאינו נוגע ב-UNREAD אינו נחשב שינוי מצב', async () => {

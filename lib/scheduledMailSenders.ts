@@ -4,6 +4,7 @@ import { mailFor } from './departments'
 import { gratitudeRequestEmail, recoveryFeedbackEmail } from './emailTemplates'
 import { signPublicToken, getOrCreateReplyToken } from './publicToken'
 import { buildGratitudeVoucher } from './gratitudeVoucher'
+import { VOUCHER_CALL_KIND, runQueuedVoucherCall } from './maternityVoucherCall'
 import type { ScheduledJob } from './scheduledMail'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -16,8 +17,10 @@ const SITE = (process.env.NEXT_PUBLIC_SITE_URL || 'https://chasamsofer.co.il').r
 const REPLY_DOMAIN = 'chasamsofer.info'
 
 export interface SendOutcome {
-  outcome: 'sent' | 'cancelled' | 'failed'
+  outcome: 'sent' | 'cancelled' | 'failed' | 'deferred'
   reason?: string
+  /** המועד החדש, כש-outcome הוא 'deferred' */
+  until?: Date
 }
 
 interface BenRow {
@@ -29,6 +32,8 @@ interface BenRow {
 }
 
 export async function sendScheduled(db: SupabaseClient, job: ScheduledJob): Promise<SendOutcome> {
+  if (job.kind === VOUCHER_CALL_KIND) return runQueuedVoucherCall(db, job)
+
   const { data: aid } = await db
     .from('maternity_aids')
     .select('id, status, birth_type, recovery_home, recovery_arrived, card_status, card_loaded_at, card_picked_up_at, beneficiary:beneficiaries(family_name, full_name, spouse_name, city, email)')

@@ -53,6 +53,8 @@ export const MATERNITY_MESSAGE_META: MsgMeta[] = [
   { key: 'voucher_fax_already_today', label: 'שובר בפקס: כבר נשלח היום', defaultText: 'השוברים כבר נשלחו אליכם בפקס היום ניתן לבקש שוב מחר או לקבל אותם במייל', allowAudio: true },
   { key: 'voucher_none', label: 'אין שובר זמין', defaultText: 'אין כרגע שובר זמין לשליחה לבירורים אנא פנו למשרד', allowAudio: true },
   { key: 'voucher_failed', label: 'שליחת השובר נכשלה', defaultText: 'מצטערים שליחת השוברים לא הצליחה כעת אנא נסו שוב מאוחר יותר', allowAudio: true },
+  // ── שיחה יוצאת אחרי שליחת שוברים במייל (lib/maternityVoucherCall.ts) ──
+  { key: 'voucher_call', label: 'שיחה יוצאת: השוברים נשלחו למייל', defaultText: 'שלום וברכה מזל טוב {vouchers} לתיבת המייל שלכם אם לא קיבלתם תוכלו לקבל שוב בשיחה למוקד איגוד הצאצאים במספר 0; 2; 3; 7; 6; 6; 3; 6; 3 שלוחה 2', allowAudio: false, placeholders: ['vouchers'], hint: 'שיחה אוטומטית למשפחה אחרי ששוברים נשלחו במייל. {vouchers} מתחלף לפי מה שנשלח, למשל "השוברים לבית ההחלמה ולכרטיס המזון נשלחו". ספרות הטלפון מופרדות ב-; כדי שיוקראו אחת אחת.' },
   { key: 'no_card_found', label: 'לא נמצא מספר כרטיס', defaultText: 'לא נמצא מספר כרטיס אנא חייגי שוב', allowAudio: true },
 ]
 

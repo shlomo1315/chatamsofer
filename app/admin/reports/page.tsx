@@ -4,6 +4,7 @@ import PageHeader from '@/components/ui/PageHeader'
 import { unstable_cache } from 'next/cache'
 import ReportsCharts from './ReportsChartsLazy'
 import ReportBuilder from './ReportBuilder'
+import MaternityMonthly from './MaternityMonthly'
 import BeneficiaryReport from './BeneficiaryReport'
 import StaffActivityReport from './StaffActivityReport'
 import { requireStaff, getServiceClient } from '@/lib/apiAuth'
@@ -176,7 +177,7 @@ export default async function ReportsPage() {
       label: 'דוח יולדות',
       accent: 'rose' as const,
       icon: <Baby size={15} />,
-      content: <ReportBuilder />,
+      content: <div className="flex flex-col gap-5"><MaternityMonthly /><ReportBuilder /></div>,
     },
     // דוח המזכירים חושף מי טיפל במה — למנהל בלבד.
     ...(isAdmin ? [{

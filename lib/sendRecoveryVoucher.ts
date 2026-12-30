@@ -3,6 +3,7 @@ import { buildRecoveryVoucherOnly, voucherValidity } from './maternityVoucher'
 import { recoveryDaysOf } from './maternity'
 import { deliverMail } from './sendMail'
 import { mailFor } from './departments'
+import { notifyVouchersByPhone } from './maternityVoucherCall'
 import { recoveryVoucherUpdateEmail } from './maternityStaticEmails'
 
 // שליחה מחדש של שובר ההבראה המעודכן ליולדת — לאחר עדכון ידני של ימי הזכאות.
@@ -44,6 +45,11 @@ export async function sendRecoveryVoucherUpdate(
   })
 
   const mail = recoveryVoucherUpdateEmail({ motherName, days, recoveryHome: aid.recovery_home, recoveryUntil })
-  await deliverMail(ben.email, mail.subject, mail.html, attachments, mailFor('maternity'))
+  const res = await deliverMail(ben.email, mail.subject, mail.html, attachments, mailFor('maternity'))
+  if (!res.ok) {
+    console.error('[recovery-voucher] mail failed:', res.error)
+    return { sent: false, reason: 'mail-failed' }
+  }
+  await notifyVouchersByPhone(admin, aidId, ['recovery'], ben.email)
   return { sent: true }
 }

@@ -208,6 +208,12 @@ export async function runScheduledMail(): Promise<{ sent: number; failed: number
             updated_at: new Date().toISOString(),
           }).eq('id', job.id)
           skipped++
+        } else if (result.outcome === 'deferred' && result.until) {
+          await db.from('scheduled_emails').update({
+            send_after: result.until.toISOString(),
+            updated_at: new Date().toISOString(),
+          }).eq('id', job.id)
+          skipped++
         } else {
           throw new Error(result.reason ?? 'שליחה נכשלה')
         }

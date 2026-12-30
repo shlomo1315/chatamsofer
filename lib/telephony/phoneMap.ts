@@ -85,6 +85,7 @@ export const PHONE_MAP: MapExt[] = [
       { title: 'מספר כרטיס', when: 'הקשת 16 ספרות, הקראה ואישור (1 אישור, 2 תיקון)', keys: ['ask_card', 'invalid_card', 'card_length', 'card_readback', 'no_card_found'] },
       { title: 'בחירת מוקד', when: 'רשימת המוקדים והקשת קוד', keys: ['center_intro', 'center_item', 'invalid_center'] },
       { title: 'תוצאה', when: 'חיבור הכרטיס, כשלים ושגיאות', keys: ['link_success', 'link_fail', 'not_in_nedarim', 'card_saved_no_center', 'system_error'] },
+      { title: 'שיחה יוצאת: השוברים נשלחו למייל', when: 'יוצאת אוטומטית אחרי שליחת שוברים במייל, בין 9:00 ל-21:00. בלילה, בשבת ובחג נדחית לבוקר המותר הבא', keys: ['voucher_call'] },
     ],
   },
   {
