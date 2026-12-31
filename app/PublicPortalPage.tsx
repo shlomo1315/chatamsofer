@@ -1698,11 +1698,11 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
   const [extraDocs, setExtraDocs] = useState<Record<string, File[]>>({})
 
   // הקובץ נקרא לזיכרון כבר בבחירה, כדי שמחיקה או העברה שלו לא תפיל את השליחה (lib/fileSnapshot)
-  const takeFile = async (f: File | undefined, use: (f: File) => void) => {
+  const takeFile = async (f: File | undefined, onReady: (f: File) => void) => {
     if (!f) return
     const copy = await snapshotFile(f)
     setError(copy ? '' : unreadableFileMessage(f.name))
-    if (copy) use(copy)
+    if (copy) onReady(copy)
   }
 
   const addExtraDoc = (key: string, f: File) =>
