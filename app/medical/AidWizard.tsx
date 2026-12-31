@@ -17,6 +17,7 @@ import EmailInput from '@/components/ui/EmailInput'
 import type { StairGen } from '@/components/lineage/LineageStairs'
 import { LineageSection, type FamilyChain } from '@/components/lineage/LineageSection'
 import { docNumberError, type DocType } from '@/lib/idDocValidation'
+import { explainSendFailure, snapshotFile, unreadableFileMessage } from '@/lib/fileSnapshot'
 import { contactErrors, firstContactError, EMPTY_CONTACTS, referrerName, type AidContacts, type ContactField } from '@/lib/aidContacts'
 import BankAccountFields from '@/components/ui/BankAccountFields'
 import { BANK_REQUIRED_MSG, bankErrors, EMPTY_BANK, type AidBank, type BankField } from '@/lib/aidBank'
@@ -265,7 +266,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
     declaration: final ? (decl || !!office) : true,
   })
 
-  function pickFile(label: string, list: FileList | null) {
+  async function pickFile(label: string, list: FileList | null) {
     const picked = [...(list ?? [])]
     if (!picked.length) return
     for (const f of picked) {
@@ -277,7 +278,14 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
     const next = multi ? [...(files[label] ?? []), ...picked] : picked.slice(0, 1)
     if (next.length > MULTI_FILE_MAX) return setError(`אפשר לצרף עד ${MULTI_FILE_MAX} קבצים למסמך הזה.`)
     setError('')
-    setFiles(s => ({ ...s, [label]: next }))
+    // הקובץ נקרא לזיכרון כבר עכשיו: אם יימחק או יועבר עד השליחה, הבקשה עדיין תישלח
+    const ready: File[] = []
+    for (const f of multi ? picked : next) {
+      const copy = await snapshotFile(f)
+      if (!copy) return setError(unreadableFileMessage(f.name))
+      ready.push(copy)
+    }
+    setFiles(s => ({ ...s, [label]: multi ? [...(s[label] ?? []), ...ready].slice(0, MULTI_FILE_MAX) : ready }))
   }
 
   // בדיקה לפני מעבר שלב. השרת בודק שוב את הכול.
@@ -412,8 +420,8 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
       setDone({ no: j.requestNo ?? null })
       setThanksOpen(true)
       window.scrollTo({ top: 0 })
-    } catch {
-      setError('אין חיבור לשרת. נסו שוב.')
+    } catch (e) {
+      setError(await explainSendFailure('aid', e, Object.values(files).flat()))
     } finally {
       setBusy(false)
     }
@@ -786,7 +794,7 @@ export default function AidWizard({ who, prefill, variant, skipLogin, office }: 
                                   {!(multi && fs.length >= MULTI_FILE_MAX) && (
                                     <label className="upbtn" style={{ cursor: 'pointer' }}>
                                       {multi ? (has ? 'הוספת קובץ' : 'העלאה') : has ? 'החלפה' : 'העלאה'}
-                                      <input type="file" accept={ACCEPT} multiple={multi} hidden onChange={e => { pickFile(d, e.target.files); e.target.value = '' }} />
+                                      <input type="file" accept={ACCEPT} multiple={multi} hidden onChange={e => { void pickFile(d, e.target.files); e.target.value = '' }} />
                                     </label>
                                   )}
                                 </div>

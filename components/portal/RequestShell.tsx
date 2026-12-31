@@ -10,8 +10,9 @@
 // ⚠️ הרכיב תצוגתי בלבד. כל הלוגיקה (אימות, העלאה, שליחה) נשארת בדף —
 // הכפתור כאן הוא submit של הטופס העוטף, או onClick שהדף מעביר.
 // ─────────────────────────────────────────────────────────────────────────────
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ArrowRight, Check, Loader2, Upload, X, CheckCircle2 } from 'lucide-react'
+import { snapshotFile, unreadableFileMessage } from '@/lib/fileSnapshot'
 
 export type FamilyInfo = {
   familyName: string
@@ -172,6 +173,14 @@ export function RequestSection({ n, title, done, children }: { n: number; title:
 export function UploadBox({ file, onFile, onClear, accept, hint }: {
   file: File | null; onFile: (f: File | null) => void; onClear: () => void; accept: string; hint?: string
 }) {
+  const [unreadable, setUnreadable] = useState('')
+  // הקובץ נקרא לזיכרון כבר בבחירה, כדי שמחיקה או העברה שלו לא תפיל את השליחה (lib/fileSnapshot)
+  const pick = async (f: File | undefined) => {
+    if (!f) return
+    const copy = await snapshotFile(f)
+    setUnreadable(copy ? '' : unreadableFileMessage(f.name))
+    if (copy) onFile(copy)
+  }
   if (file) {
     return (
       <div className="flex items-center gap-3 px-4 py-3 border border-[#2c6a4e] bg-[#e3efe8] rounded-md">
@@ -190,8 +199,9 @@ export function UploadBox({ file, onFile, onClear, accept, hint }: {
       <span className="min-w-0">
         <b className="block font-semibold text-[#16213a]">לחצו להעלאה</b>
         {hint && <small className="text-[13px] text-[#6f6a5e]">{hint}</small>}
+        {unreadable && <small role="alert" className="block text-[13px] font-semibold text-[#9b2c2c]">{unreadable}</small>}
       </span>
-      <input type="file" accept={accept} className="hidden" onChange={e => { onFile(e.target.files?.[0] ?? null); e.target.value = '' }} />
+      <input type="file" accept={accept} className="hidden" onChange={e => { void pick(e.target.files?.[0]); e.target.value = '' }} />
     </label>
   )
 }
