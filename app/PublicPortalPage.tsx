@@ -9,7 +9,8 @@ import { toSafeDateValue } from '@/lib/safeDateValue'
 import { shouldShowIdDocsSection } from '@/lib/portalIdDocsSection'
 import { PHONE_LOGIN_OFF_MESSAGE, phoneConfirmError, phoneConfirmMismatch } from '@/lib/registrationGate'
 import EmailVerifyModal from '@/components/EmailVerifyModal'
-import { fetchWithRetry, CONNECTION_LOST_MESSAGE } from '@/lib/fetchRetry'
+import { fetchWithRetry } from '@/lib/fetchRetry'
+import { explainSendFailure, snapshotFile, unreadableFileMessage } from '@/lib/fileSnapshot'
 
 // רכיבים כבדים המופיעים רק עמוק בזרימת הרישום (לא במסך הפתיחה id-lookup) — נטענים עצלה
 // כדי לא להיכנס לבאנדל הראשוני של הדף הציבורי. HebrewDatePicker טוען את @hebcal/core הכבד.
@@ -1696,6 +1697,14 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
   // הנוספים תמיד מצטרפים. ערבובם היה מחייב לדעת מי מהם "הראשון".
   const [extraDocs, setExtraDocs] = useState<Record<string, File[]>>({})
 
+  // הקובץ נקרא לזיכרון כבר בבחירה, כדי שמחיקה או העברה שלו לא תפיל את השליחה (lib/fileSnapshot)
+  const takeFile = async (f: File | undefined, onReady: (f: File) => void) => {
+    if (!f) return
+    const copy = await snapshotFile(f)
+    setError(copy ? '' : unreadableFileMessage(f.name))
+    if (copy) onReady(copy)
+  }
+
   const addExtraDoc = (key: string, f: File) =>
     setExtraDocs(prev => ({ ...prev, [key]: [...(prev[key] ?? []), f] }))
 
@@ -2776,8 +2785,8 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
       if (!res.ok) { setError(data.error || `שגיאה בשליחת הבקשה (קוד ${res.status}). אנא נסה שוב או פנה למשרד.`); setLoading(false); return }
       setRequestType('birth')
       setStep('request-sent')
-    } catch {
-      setError(CONNECTION_LOST_MESSAGE)
+    } catch (err) {
+      setError(await explainSendFailure('birth', err, [birthCertFile, birthCertFile2, ...Object.values(docFiles)]))
     }
     setLoading(false)
   }
@@ -2845,8 +2854,8 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
       setLoanWeddingFile(null)
       setRequestType('loan')
       setStep('request-sent')
-    } catch {
-      setError('שגיאת רשת. אנא נסה שוב.')
+    } catch (err) {
+      setError(await explainSendFailure('loan', err, [loanWeddingFile, loanOtherFile, ...Object.values(docFiles)]))
     }
     setLoading(false)
   }
@@ -2884,7 +2893,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
       setAidModalOpen(false); setAidReason(''); setAidFile(null)
       setRequestType('financial_aid')
       setStep('request-sent')
-    } catch { setError('שגיאת רשת. אנא נסה שוב.') }
+    } catch (err) { setError(await explainSendFailure('portal-aid', err, [aidFile, ...Object.values(docFiles)])) }
     setLoading(false)
   }
 
@@ -3126,8 +3135,8 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
       if (!res.ok) { setError(data.error || `שגיאה בשליחת הבקשה (קוד ${res.status}). אנא נסה שוב או פנה למשרד.`); setLoading(false); return }
       setRequestType('birth')
       setStep('request-sent')
-    } catch {
-      setError(CONNECTION_LOST_MESSAGE)
+    } catch (err) {
+      setError(await explainSendFailure('silent-birth', err, [birthCertFile, ...Object.values(docFiles)]))
     }
     setLoading(false)
   }
@@ -3233,8 +3242,8 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
       setLoanModalOpen(false)
       setRequestType('loan')
       setStep('request-sent')
-    } catch {
-      setError('שגיאת רשת. אנא נסו שוב.')
+    } catch (err) {
+      setError(await explainSendFailure('loan-draft', err, [rabbiFormFile, ...Object.values(docFiles)]))
     } finally {
       setLoading(false)
     }
@@ -3531,7 +3540,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
         setBeneficiary(b => b ? { ...b, eligibility_status: 'docs_returned', required_docs: '' } : b)
       }
       if (!(beneficiary.lineage_fix_required && !beneficiary.lineage_fixed_at)) setStep('dashboard')
-    } catch { setError('שגיאת רשת. אנא נסה שוב.') }
+    } catch (err) { setError(await explainSendFailure('docs', err, Object.values(docFiles))) }
     setDocsUploading(false)
   }
 
@@ -3664,8 +3673,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
               <Plus size={13} /> הוספת קובץ נוסף לאותו מסמך
               <input type="file" accept={UPLOAD_ACCEPT} className="hidden"
                 onChange={e => {
-                  const f = e.target.files?.[0]
-                  if (f) addExtraDoc(docType, f)
+                  void takeFile(e.target.files?.[0], f => addExtraDoc(docType, f))
                   // ⚠️ איפוס הערך: בלעדיו בחירת אותו קובץ פעמיים ברצף
                   // אינה מפעילה onChange כלל.
                   e.target.value = ''
@@ -3697,7 +3705,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
               <Upload size={16} className="text-slate-400" />
               <span className="text-sm text-slate-500">לחץ להעלאת קובץ</span>
               <input type="file" accept={UPLOAD_ACCEPT} className="hidden"
-                onChange={e => setFile(e.target.files?.[0] ?? null)} />
+                onChange={e => { void takeFile(e.target.files?.[0], setFile); e.target.value = '' }} />
             </label>
             <p className="text-xs text-slate-400">{UPLOAD_HINT}</p>
             {existing && replacing && (
@@ -3757,7 +3765,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
             <label className="self-start inline-flex items-center gap-1 cursor-pointer text-xs font-bold text-[#2c6a4e] hover:underline">
               <Plus size={13} /> הוספת עמוד נוסף
               <input type="file" accept={UPLOAD_ACCEPT} className="hidden"
-                onChange={e => { const f = e.target.files?.[0]; if (f) addExtraDoc(docType, f); e.target.value = '' }} />
+                onChange={e => { void takeFile(e.target.files?.[0], f => addExtraDoc(docType, f)); e.target.value = '' }} />
             </label>
           </>
         ) : existing && !replacing ? (
@@ -3775,7 +3783,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
                 <b className="block text-sm font-semibold text-[#16213a]">לחצו להעלאה</b>
                 <small className="block text-xs text-[#6f6a5e] truncate">{isAppx ? 'כל העמודים שבהם רשומים הילדים' : 'צילום ברור של התעודה עצמה'}</small>
               </span>
-              <input type="file" accept={UPLOAD_ACCEPT} className="hidden" onChange={e => setFile(e.target.files?.[0] ?? null)} />
+              <input type="file" accept={UPLOAD_ACCEPT} className="hidden" onChange={e => { void takeFile(e.target.files?.[0], setFile); e.target.value = '' }} />
             </label>
             {existing && replacing && (
               <button type="button" onClick={() => setReplaceDoc(p => ({ ...p, [docType]: false }))}
@@ -6352,7 +6360,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
                         <Upload size={16} className="text-slate-400" />
                         <span className="text-sm text-slate-500">לחץ להעלאת מסמך אישור</span>
                         <input type="file" accept={UPLOAD_ACCEPT} className="hidden"
-                          onChange={e => setBirthCertFile(e.target.files?.[0] ?? null)} />
+                          onChange={e => { void takeFile(e.target.files?.[0], setBirthCertFile); e.target.value = '' }} />
                       </label>
                     )}
                   </Field>
@@ -6745,7 +6753,7 @@ export default function PublicPortalPage({ texts, editMode, onTextChange, forceS
                   ) : (
                     <label className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-300 rounded-lg px-3 py-4 text-sm text-slate-500 cursor-pointer hover:border-emerald-400 hover:bg-emerald-50/40">
                       <Upload size={16} /> לחץ להעלאת מסמך
-                      <input type="file" accept={UPLOAD_ACCEPT} className="hidden" onChange={e => setAidFile(e.target.files?.[0] ?? null)} />
+                      <input type="file" accept={UPLOAD_ACCEPT} className="hidden" onChange={e => { void takeFile(e.target.files?.[0], setAidFile); e.target.value = '' }} />
                     </label>
                   )}
                 </Field>
