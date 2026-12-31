@@ -75,6 +75,23 @@ const server = createServer(async (req, res) => {
 
 // יצירת קול ראשונה מורידה את המודלים — זמן תשובה ארוך מברירת המחדל.
 server.requestTimeout = 10 * 60_000
+// בדיקה עצמית בעלייה (YIDDISH_SELF_TEST=1): תרגום + קול אמיתיים, ותוצאה בלוג. גם מוריד את המודלים מראש.
+async function selfTest() {
+  const started = Date.now()
+  try {
+    const yiddish = await translate('ברוכים הבאים להיכל החתם סופר. לשמיעת עדכונים הקישו 1', GEMINI)
+    console.log(`[yiddish:self-test] translate ok ms=${Date.now() - started} text=${yiddish}`)
+    const t = Date.now()
+    const wav = await speak(yiddish)
+    const v = new DataView(wav.buffer, wav.byteOffset, wav.byteLength)
+    const head = wav.subarray(0, 4).toString('ascii') + '/' + wav.subarray(8, 12).toString('ascii')
+    console.log(`[yiddish:self-test] speak ok ms=${Date.now() - t} bytes=${wav.length} ${head} format=${v.getUint16(20, true)} channels=${v.getUint16(22, true)} rate=${v.getUint32(24, true)} bits=${v.getUint16(34, true)} seconds=${((wav.length - 44) / 16000).toFixed(1)}`)
+  } catch (e) {
+    console.error(`[yiddish:self-test] FAILED ms=${Date.now() - started}: ${e instanceof Error ? e.message : e}`)
+  }
+}
+if (process.env.YIDDISH_SELF_TEST === '1') setTimeout(selfTest, 1000)
+
 // '::' — הרשת הפרטית של Railway היא IPv6 בלבד. בסביבה בלי IPv6 נופלים ל-IPv4.
 const listen = (host) => server.listen(PORT, host, () => console.log(`[yiddish] מאזין ב-${host} פורט ${PORT}`))
 server.once('error', (e) => {
