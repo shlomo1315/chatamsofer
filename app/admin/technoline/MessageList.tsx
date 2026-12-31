@@ -1,6 +1,7 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import VoiceButton from './VoiceButton'
+import YiddishRow, { type YiddishView } from './YiddishRow'
 import { SOURCE_API, type MessageSource } from '@/lib/telephony/catalog'
 
 export type Meta = { key: string; label: string; defaultText: string; allowAudio?: boolean; placeholders?: string[]; hint?: string }
@@ -17,6 +18,19 @@ export default function MessageList({ source, data, onSaved, only }: {
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
   const metas = data.meta.filter((m) => !only || m.label.includes(only) || m.key.includes(only))
   const dirty = Object.keys(draft).length > 0
+  // יידיש — רק בנוסחי המרכזייה הראשית (תפריט, חגים, יולדות).
+  const withYiddish = source !== 'bookfair'
+  const [yiddish, setYiddish] = useState<Record<string, YiddishView>>({})
+
+  const [yiddishRev, setYiddishRev] = useState(0)
+
+  useEffect(() => {
+    if (!withYiddish) return
+    let alive = true
+    fetch(`/api/admin/phone/yiddish?source=${source}`).then((r) => r.json())
+      .then((j) => { if (alive && j?.entries) setYiddish(j.entries) }).catch(() => {})
+    return () => { alive = false }
+  }, [source, withYiddish, yiddishRev])
 
   async function save() {
     setBusy('save'); setNote(null)
@@ -27,6 +41,7 @@ export default function MessageList({ source, data, onSaved, only }: {
     setBusy('')
     if (!r.ok) return setNote({ ok: false, text: j.error ?? 'שגיאה בשמירה' })
     setDraft({}); onSaved(j.messages ?? messages); setNote({ ok: true, text: 'נשמר. נכנס לשיחה הבאה.' })
+    setYiddishRev((n) => n + 1) // נוסח עברי שהשתנה — היידיש שלו מסומן ולא מושמע
   }
 
   return (
@@ -47,6 +62,10 @@ export default function MessageList({ source, data, onSaved, only }: {
               </>}
               {missing.length > 0 && <span className="chip bad">חסר {missing.map((p) => `{${p}}`).join(' ')}</span>}
             </div>
+            {withYiddish && (
+              <YiddishRow source={source} msgKey={m.key} label={m.label} saved={yiddish[m.key]} hebrewDirty={draft[m.key] !== undefined}
+                onChange={(v) => setYiddish((p) => { const n = { ...p }; if (v) n[m.key] = v; else delete n[m.key]; return n })} />
+            )}
             {m.hint && <p className="hint">{m.hint}</p>}
           </div>
         )

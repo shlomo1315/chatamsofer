@@ -15,6 +15,7 @@ import { assignedCenterVars, spokenCenterName } from '@/lib/holidayCenterSpeech'
 import { fill } from './modules'
 import { uploadedFor } from './mainVoiceUpload'
 import { FIXED_PHRASES } from './fixedPhrases'
+import { applyYiddish } from './yiddish'
 import type { TlFile, TlResult } from './types'
 
 const INDEX_KEY = 'phone_voice_index'
@@ -187,6 +188,8 @@ export async function setVoiceSwitch(on: boolean, fetchImpl: typeof fetch = fetc
 
 /** מחליף {text} קבוע ושם מתקשר בקישור לקובץ הקול, כשקיים. כל כשל → טקסט. */
 export async function applyVoice(result: TlResult, call: { ext?: string; phone?: string } = {}): Promise<TlResult> {
+  // 🔴 31.12: קול ביידיש קודם לכל (תמיד, גם כשהמתג כבוי). קטע בלי יידיש בשלוחה — ממשיך כרגיל.
+  result = await applyYiddish(result, call.ext)
   // 🔴 06.12: קבצים שהועלו לשלוחה עצמה (fileName) — ראו mainVoiceUpload. קטע שלא הועלה נשאר טקסט.
   const up = call.ext ? await uploadedFor(call.ext, call.phone).catch(() => null) : null
   if (up) {
