@@ -80,6 +80,15 @@
 | `ELEVENLABS_VOICE_ID` | מזהה הקול |
 | `ELEVENLABS_MODEL_ID` | מזהה המודל |
 
+## 🗣️ 8א. יידיש במרכזייה (אופציונלי) — ראו services/yiddish/README.md
+
+| משתנה | איפה | תיאור |
+|---|---|---|
+| `YIDDISH_SERVICE_URL` | האתר | כתובת שירות היידיש (https). לא חובה: אפשר לחבר במסך טכנוליין → נוסחים |
+| `YIDDISH_SERVICE_SECRET` | השירות (ובאתר אם לא חוברו במסך) | סוד משותף, לפחות 24 תווים. `openssl rand -hex 32` |
+| `VOICE_MODEL_DIR` | השירות | תיקיית המודלים (כ-570MB) על נפח קבוע. ב-Dockerfile: `/data` |
+| `GEMINI_API_KEY` | השירות | אופציונלי: תרגום דרך Gemini. בלעדיו — התרגום החינמי של גוגל |
+
 ## ⚙️ 9. אוטומטי
 
 `NODE_ENV`
