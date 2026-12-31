@@ -84,17 +84,62 @@ export function alignParts(hebrew: string, yiddish: string): { he: string; yi: s
 export const yiddishHash = (yi: string) => createHash('sha1').update(`yiddish|${yi}`).digest('hex').slice(0, 16)
 
 // ── השירות ──
-async function callService(path: '/translate' | '/speak', text: string, timeoutMs: number): Promise<Response> {
-  const url = (process.env.YIDDISH_SERVICE_URL || '').replace(/\/$/, '')
-  const secret = process.env.YIDDISH_SERVICE_SECRET || ''
-  if (!url || !secret) throw new YiddishFailure('שירות היידיש לא מוגדר בשרת (YIDDISH_SERVICE_URL / YIDDISH_SERVICE_SECRET)', 503)
-  const res = await fetch(`${url}${path}`, {
+// כתובת וסוד: ממשתני הסביבה, ואם אין — מההגדרה הסודית במסד (נשמרת במסך טכנוליין).
+// ⚠️ המפתח מכיל "secret", ולכן is_secret_setting מסתיר אותו מקריאת צוות (RLS).
+export const CONFIG_KEY = 'yiddish_service_secret'
+export type ServiceConfig = { url: string; secret: string; from: 'env' | 'settings' }
+let configCache: { at: number; cfg: ServiceConfig | null } | null = null
+
+export async function serviceConfig(): Promise<ServiceConfig | null> {
+  const envUrl = (process.env.YIDDISH_SERVICE_URL || '').replace(/\/$/, '')
+  const envSecret = process.env.YIDDISH_SERVICE_SECRET || ''
+  if (envUrl && envSecret) return { url: envUrl, secret: envSecret, from: 'env' }
+  if (configCache && Date.now() - configCache.at < 60_000) return configCache.cfg
+  let cfg: ServiceConfig | null = null
+  try {
+    const db = getServiceClient()
+    const { data } = db ? await db.from('app_settings').select('value').eq('key', CONFIG_KEY).maybeSingle() : { data: null }
+    const v = data?.value ? JSON.parse(String(data.value)) as { url?: unknown; secret?: unknown } : null
+    if (typeof v?.url === 'string' && typeof v?.secret === 'string' && v.url && v.secret) {
+      cfg = { url: v.url.replace(/\/$/, ''), secret: v.secret, from: 'settings' }
+    }
+  } catch { cfg = null }
+  configCache = { at: Date.now(), cfg }
+  return cfg
+}
+
+async function rawCall(cfg: { url: string; secret: string }, path: string, text: string, timeoutMs: number) {
+  return fetch(`${cfg.url}${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-yiddish-secret': secret },
+    headers: { 'content-type': 'application/json', 'x-yiddish-secret': cfg.secret },
     body: JSON.stringify({ text }),
     cache: 'no-store',
     signal: AbortSignal.timeout(timeoutMs),
   }).catch(() => null)
+}
+
+/** שומר כתובת וסוד אחרי בדיקה חיה מול השירות (סוד שגוי ⇒ לא נשמר). */
+export async function saveServiceConfig(urlRaw: string, secretRaw: string): Promise<void> {
+  const url = String(urlRaw ?? '').trim().replace(/\/$/, '')
+  const secret = String(secretRaw ?? '').trim()
+  if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(url)) throw new YiddishFailure('כתובת לא תקינה — צריך https://… בלי נתיב')
+  if (secret.length < 24) throw new YiddishFailure('הסוד קצר מדי (לפחות 24 תווים)')
+  const res = await rawCall({ url, secret }, '/translate', 'שלום', 30_000)
+  if (!res) throw new YiddishFailure('השירות לא ענה בכתובת הזו', 502)
+  if (res.status === 403) throw new YiddishFailure('הסוד לא תואם לשירות', 400)
+  if (res.status === 404) throw new YiddishFailure('בכתובת הזו אין שירות יידיש', 400)
+  const db = getServiceClient()
+  if (!db) throw new YiddishFailure('אין חיבור למסד', 500)
+  const { error } = await db.from('app_settings').upsert(
+    { key: CONFIG_KEY, value: JSON.stringify({ url, secret }), updated_at: new Date().toISOString() }, { onConflict: 'key' })
+  if (error) throw new YiddishFailure('שגיאה בשמירה', 500)
+  configCache = null
+}
+
+async function callService(path: '/translate' | '/speak', text: string, timeoutMs: number): Promise<Response> {
+  const cfg = await serviceConfig()
+  if (!cfg) throw new YiddishFailure('שירות היידיש עוד לא מחובר — חברו אותו בתחתית רשימת הנוסחים', 503)
+  const res = await rawCall(cfg, path, text, timeoutMs)
   if (!res) throw new YiddishFailure('שירות היידיש לא ענה — נא לנסות שוב בעוד רגע', 502)
   if (!res.ok) {
     const j = (await res.json().catch(() => null)) as { error?: string } | null
@@ -281,4 +326,4 @@ export async function applyYiddish(result: TlResult, ext: string | undefined): P
 }
 
 /** לבדיקות בלבד. */
-export function resetYiddishCache() { mapCache = null }
+export function resetYiddishCache() { mapCache = null; configCache = null }

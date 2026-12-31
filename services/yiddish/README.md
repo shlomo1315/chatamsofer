@@ -8,18 +8,17 @@
 
 כל בקשה חייבת כותרת `x-yiddish-secret`. טקסט עד 1000 תווים.
 
-## העלאה ל-Railway (פעם אחת)
+## העלאה (Railway)
 
-1. בפרויקט של האתר: **New → GitHub Repo** → אותו ריפו, ובהגדרות השירות **Root Directory = `services/yiddish`** (נבנה מה-Dockerfile שבתיקייה). שם השירות: `yiddish`.
-2. **Volume**: לחבר נפח קבוע לשירות ב-`/data` (בלי זה המודלים, כ-570MB, יורדו מחדש בכל פריסה).
-3. משתנים לשירות:
-   - `YIDDISH_SERVICE_SECRET` = ערך אקראי (`openssl rand -hex 32`)
-   - `VOICE_MODEL_DIR=/data` (כבר מוגדר ב-Dockerfile)
-   - `GEMINI_API_KEY` (אופציונלי)
-4. **בלי דומיין ציבורי** — השירות זמין רק ברשת הפרטית של Railway.
-5. זיכרון: לפחות 2GB לשירות.
-6. משתנים לאתר: `YIDDISH_SERVICE_URL=http://yiddish.railway.internal:8080` ואותו `YIDDISH_SERVICE_SECRET`.
-7. רשת: השירות צריך גישה ל-`huggingface.co` ול-`translate.googleapis.com` (ול-`generativelanguage.googleapis.com` אם יש מפתח Gemini).
+האתר רץ ב-AWS, ולכן השירות מקבל כתובת https ציבורית — וכל בקשה בלי הסוד נדחית (403).
+
+1. פרויקט Railway נפרד, שירות מהריפו עם **Root Directory = `services/yiddish`** (נבנה מה-Dockerfile).
+2. **Volume** ב-`/data` (בלי זה המודלים, כ-570MB, יורדו מחדש בכל פריסה).
+3. משתנים: `YIDDISH_SERVICE_SECRET` (`openssl rand -hex 32`), ואופציונלי `GEMINI_API_KEY`.
+4. דומיין ציבורי (Generate Domain), זיכרון לפחות 2GB.
+5. באתר: מסך טכנוליין → נוסחים → בתחתית "חיבור לשירות היידיש": מדביקים כתובת וסוד. נבדק מול השירות לפני שמירה.
+   (לחלופין משתני סביבה `YIDDISH_SERVICE_URL` + `YIDDISH_SERVICE_SECRET`, שגוברים על המסך.)
+6. רשת: השירות צריך גישה ל-`huggingface.co` ול-`translate.googleapis.com`.
 
 ## איך זה עובד באתר
 

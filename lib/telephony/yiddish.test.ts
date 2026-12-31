@@ -37,7 +37,7 @@ vi.mock('@/lib/holidayPhoneMessages', () => ({ getHolidayMessages: async () => (
 vi.mock('@/lib/maternityPhoneMessages', () => ({ getMaternityMessages: async () => ({}), MATERNITY_MESSAGE_META: [] }))
 vi.mock('@/lib/elevenTts', () => ({ generateSpeech: vi.fn(), getElevenConfig: async () => null, listVoices: vi.fn(), saveElevenConfig: async () => true }))
 
-import { alignParts, splitTemplate, translateMessage, voiceMessage, revertMessage, resetYiddishCache, yiddishHash, YiddishFailure } from './yiddish'
+import { alignParts, splitTemplate, translateMessage, voiceMessage, revertMessage, resetYiddishCache, yiddishHash, YiddishFailure, saveServiceConfig, serviceConfig } from './yiddish'
 import { applyVoice } from './voiceFiles'
 import { syncMainVoiceUpload, resetUploadCache } from './mainVoiceUpload'
 import { buildWav, joinPhoneWavs, parseWav, phoneWavError } from './wav'
@@ -104,7 +104,22 @@ describe('תרגום', () => {
   })
   it('בלי הגדרת שירות: הודעה בעברית', async () => {
     delete process.env.YIDDISH_SERVICE_URL
-    await expect(translateMessage('menu', 'welcome')).rejects.toThrow(/לא מוגדר/)
+    await expect(translateMessage('menu', 'welcome')).rejects.toThrow(/לא מחובר/)
+  })
+  it('חיבור מהמסך: נבדק מול השירות, נשמר, ומשמש לתרגום', async () => {
+    delete process.env.YIDDISH_SERVICE_URL; delete process.env.YIDDISH_SERVICE_SECRET
+    await expect(saveServiceConfig('http://x.y', 's'.repeat(32))).rejects.toThrow(/https/)
+    await expect(saveServiceConfig('https://yi.example.app', 'short')).rejects.toThrow(/קצר/)
+    await saveServiceConfig('https://yi.example.app/', 'k'.repeat(32))
+    expect(JSON.parse(settings.get('yiddish_service_secret')!)).toEqual({ url: 'https://yi.example.app', secret: 'k'.repeat(32) })
+    expect(await serviceConfig()).toEqual({ url: 'https://yi.example.app', secret: 'k'.repeat(32), from: 'settings' })
+    await translateMessage('menu', 'welcome')
+    expect(sent.at(-1)?.secret).toBe('k'.repeat(32))
+  })
+  it('סוד שגוי: לא נשמר', async () => {
+    vi.stubGlobal('fetch', (async () => new Response('{}', { status: 403 })) as unknown as typeof fetch)
+    await expect(saveServiceConfig('https://yi.example.app', 'k'.repeat(32))).rejects.toThrow(/לא תואם/)
+    expect(settings.has('yiddish_service_secret')).toBe(false)
   })
   it('נוסח לא מוכר נדחה', async () => {
     await expect(translateMessage('menu', 'nope')).rejects.toBeInstanceOf(YiddishFailure)

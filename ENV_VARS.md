@@ -84,8 +84,8 @@
 
 | משתנה | איפה | תיאור |
 |---|---|---|
-| `YIDDISH_SERVICE_URL` | האתר | כתובת שירות היידיש ברשת הפרטית, למשל `http://yiddish.railway.internal:8080` |
-| `YIDDISH_SERVICE_SECRET` | האתר + השירות | סוד משותף, לפחות 24 תווים. `openssl rand -hex 32` |
+| `YIDDISH_SERVICE_URL` | האתר | כתובת שירות היידיש (https). לא חובה: אפשר לחבר במסך טכנוליין → נוסחים |
+| `YIDDISH_SERVICE_SECRET` | השירות (ובאתר אם לא חוברו במסך) | סוד משותף, לפחות 24 תווים. `openssl rand -hex 32` |
 | `VOICE_MODEL_DIR` | השירות | תיקיית המודלים (כ-570MB) על נפח קבוע. ב-Dockerfile: `/data` |
 | `GEMINI_API_KEY` | השירות | אופציונלי: תרגום דרך Gemini. בלעדיו — התרגום החינמי של גוגל |
 
